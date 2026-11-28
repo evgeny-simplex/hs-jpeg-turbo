@@ -575,9 +575,9 @@ gradient :: (Int, Int) -> Image PixelRGBA8
 gradient (w, h) = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 7 + y * 3) (fromIntegral $ x * y) (fromIntegral $ x + y * 11) (fromIntegral $ x * 5 + y * 13)) w h
 
 photo :: (Int, Int) -> Image PixelRGB8
-photo (w, h) = generateImage (\x y -> PixelRGB8 (shade x y 0 $ x `div` 18) (shade x y 1 $ y `div` 18) (shade x y 2 $ (x + y) `div` 36)) w h
+photo (w, h) = generateImage (\x y -> PixelRGB8 (shade x y 0 $ x `div` 20) (shade x y 1 $ y `div` 20) (shade x y 2 $ (x + y) `div` 40)) w h
   where
-    shade x y c level = fromIntegral $ level + (((y * w + x) * 3 + c) * 2654435761) `shiftR` 29 .&. 7
+    shade x y c level = fromIntegral $ level + (((y * w + x) * 3 + c) * 2654435761) `shiftR` 27 .&. 31
 
 turboJpeg :: TJ2.TJPF -> TJ2.TJSAMP -> TJ2.TJFLAG -> (Int, Int) -> V.Vector Word8 -> IO ByteString
 turboJpeg pixelFormat subsamp flags (w, h) pixels =
