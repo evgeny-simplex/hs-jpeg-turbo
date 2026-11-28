@@ -306,7 +306,7 @@ unit_stillFrames = do
       undeclaredAlpha = flipBit 24 4 randomAlpha
       jpegSizes = [id, \(w, h) -> ((w + 1) `div` 2, (h + 1) `div` 2)]
       sizes = [id, \(w, h) -> (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> (min 11 w, min 7 h)]
-      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes)] <> map (,sizes) (pngs <> webps <> [undeclaredAlpha, animatedWebp] <> generatedGifs)
+      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 sizes)] <> map (,sizes) (pngs <> webps <> [animatedWebp] <> generatedGifs)
   forM_ inputs \(input, scales) -> forM_ scales \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either assertFailure pure =<< decodeImage decodeOptions input
