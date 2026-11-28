@@ -183,7 +183,7 @@ unit_traps :: IO ()
 unit_traps = do
   loadSandboxByte defaultLimits {memoryLimitMB = 16} 0 >>= (@?= Right 0)
   loadSandboxByte defaultLimits {memoryLimitMB = 16} maxBound >>= (@?= Left "sandbox trap 1")
-  treeSandbox defaultLimits {memoryLimitMB = 16} 0 200 >>= (@?= Left "sandbox trap 10")
+  treeSandbox defaultLimits {memoryLimitMB = 16} maxBound 200 >>= (@?= Left "sandbox trap 10")
 
 unit_moduleOutputChecks :: IO ()
 unit_moduleOutputChecks = do
@@ -230,13 +230,13 @@ unit_neverEnding = do
   (budget, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 0} 100000000
   budget @?= Left "budget exceeded"
   assertBool ("budget stop after " <> show t1) $ t1 < 10
-  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100} 0
+  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100} maxBound
   deadline @?= Left "deadline exceeded"
   assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
   (recursion, t3) <- timed $ treeSandbox defaultLimits {timeoutMs = 0} 1000000 30
   recursion @?= Left "budget exceeded"
   assertBool ("recursion stop after " <> show t3) $ t3 < 1
-  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 0 30
+  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} maxBound 30
   recursionDeadline @?= Left "deadline exceeded"
   assertBool ("recursion deadline stop after " <> show t4) $ t4 >= 0.1 && t4 < 1
 

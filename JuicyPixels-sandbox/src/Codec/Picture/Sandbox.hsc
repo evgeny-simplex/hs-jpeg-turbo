@@ -85,7 +85,7 @@ defaultPerPixel = \case
   WebP -> 64
 
 unlimitedBudget :: Budget
-unlimitedBudget = Budget {base = 0, perByte = 0, perPixel = const 0}
+unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
 
 data Counted = Counted
   { decoded :: Either String (ImageHeader, DynamicImage, Metadata)
@@ -205,7 +205,7 @@ testCall limits budget call = withLimits limits unlimitedBudget {base = budget} 
 
 loadSandboxByte :: Limits -> Word32 -> IO (Either String Word32)
 loadSandboxByte limits address = with 0 \value -> do
-  r <- testCall limits 0 \l message -> sandboxLoad l address value message
+  r <- testCall limits maxBound \l message -> sandboxLoad l address value message
   traverse (const $ peek value) r
 
 spinSandbox :: Limits -> Word64 -> IO (Either String ())
@@ -218,12 +218,12 @@ treeSandbox limits budget depth = with 0 \value -> do
 
 readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either String ImageHeader)
 readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
-  r <- testCall limits 0 \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
+  r <- testCall limits maxBound \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
   either (pure . Left) (const $ readHeader header) r
 
 readSandboxOutput :: Limits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxOutput limits size format (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits 0 \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
+  testCall limits maxBound \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
 
 data Sandbox
 

@@ -33,7 +33,7 @@ static uint64_t setting(const char *name, uint64_t fallback)
 static void read_limits(void)
 {
   limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
-  limits.budget_base = setting("SANDBOX_BUDGET_BASE", 0);
+  limits.budget_base = setting("SANDBOX_BUDGET_BASE", UINT64_MAX);
   limits.budget_per_byte = setting("SANDBOX_BUDGET_PER_BYTE", 0);
   limits.check_interval = (uint32_t)setting("SANDBOX_INTERVAL", 4096);
   per_pixel = setting("SANDBOX_BUDGET_PER_PIXEL", 0);

@@ -27,7 +27,6 @@ struct w2c_env {
   uint64_t deadline_ns;
   uint32_t interval;
   uint32_t refuels;
-  int limited;
   int stopped;
 };
 
@@ -167,13 +166,11 @@ uint32_t w2c_env_refuel(struct w2c_env *env)
   uint64_t grant = env->interval;
 
   check_deadline(env);
-  if (env->limited) {
-    if (env->remaining == 0)
-      stop(env, SANDBOX_BUDGET);
-    if (grant > env->remaining)
-      grant = env->remaining;
-    env->remaining -= grant;
-  }
+  if (env->remaining == 0)
+    stop(env, SANDBOX_BUDGET);
+  if (grant > env->remaining)
+    grant = env->remaining;
+  env->remaining -= grant;
   env->granted += grant;
   env->refuels++;
   return (uint32_t)grant;
@@ -202,13 +199,11 @@ static void charge_bulk(struct w2c_env *env, uint32_t length)
 {
   const uint64_t iterations = length >> BULK_BYTES_PER_ITERATION_BITS;
 
-  if (env->limited) {
-    if (env->remaining < iterations)
-      reclaim_grant(env);
-    if (env->remaining < iterations)
-      stop(env, SANDBOX_BUDGET);
-    env->remaining -= iterations;
-  }
+  if (env->remaining < iterations)
+    reclaim_grant(env);
+  if (env->remaining < iterations)
+    stop(env, SANDBOX_BUDGET);
+  env->remaining -= iterations;
   env->charged += iterations;
 }
 
@@ -475,7 +470,6 @@ static int start(const sandbox_limits *limits, size_t size, sandbox **result)
   if (!init_key() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
-  session->env.limited = limits->budget_base || limits->budget_per_byte;
   session->env.remaining = add_product(limits->budget_base, limits->budget_per_byte, size);
   session->env.deadline_ns = limits->deadline_ns;
   session->env.interval = limits->check_interval;
@@ -615,8 +609,7 @@ int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t b
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
     return failure(session, SANDBOX_MEMORY_LIMIT);
-  if (session->env.limited)
-    session->env.remaining = add_product(session->env.remaining, budget_per_pixel, pixels);
+  session->env.remaining = add_product(session->env.remaining, budget_per_pixel, pixels);
   if ((status = guarded(session, decode, &call)) != 0)
     return status;
   return read_output(session, call.output, width, height, image);
