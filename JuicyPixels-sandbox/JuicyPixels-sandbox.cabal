@@ -19,6 +19,9 @@ license-files:
     cbits/licenses/miniz/LICENSE
     cbits/licenses/libwebp/COPYING
     cbits/licenses/libwebp/PATENTS
+    cbits/licenses/musl/COPYRIGHT
+    cbits/licenses/cloudlibc/LICENSE
+    cbits/licenses/emscripten/LICENSE
 build-type:     Simple
 extra-source-files:
     CHANGELOG.md
