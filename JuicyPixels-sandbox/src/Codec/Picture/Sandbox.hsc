@@ -20,7 +20,7 @@ module Codec.Picture.Sandbox
 
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Exception (bracket)
-import Control.Monad (when)
+import Control.Monad (forM, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
 import Data.ByteString (ByteString)
@@ -111,7 +111,7 @@ decodeImageCounted budget@Budget {perPixel} DecodeOptions {limits, maxPixels, ou
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
             checkStatus session decodeStatus
-            liftIO $ readImage imageHeader (width', height') input image
+            ExceptT $ readImage imageHeader (width', height') input image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
         memory <- if session == nullPtr then pure 0 else sandboxMemoryBytes session
         pure Counted {decoded = result, iterations = counted, linearMemoryBytes = memory}
@@ -127,24 +127,26 @@ readHeader header = do
     #{const FORMAT_WEBP} -> Right $ ImageHeader WebP width height
     _ -> Left "invalid sandbox output"
 
-readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (ImageHeader, DynamicImage, Metadata)
+readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
 readImage header@ImageHeader {format} (width, height) input image = do
   pixels <- #{peek sandbox_image, pixels} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
   icc <- bytes #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
   exifTiff <- bytes #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}
-  let (channels, dynamic) = case layout of
-        #{const LAYOUT_Y8} -> (1, ImageY8 . Image width height)
-        #{const LAYOUT_RGBA8} -> (4, ImageRGBA8 . Image width height)
-        #{const LAYOUT_CMYK8} -> (4, ImageCMYK8 . Image width height)
-        _ -> (3, ImageRGB8 . Image width height)
-      pixelBytes = width * height * channels
-  samples <- MV.unsafeNew pixelBytes
-  MV.unsafeWith samples \destination -> copyBytes destination pixels pixelBytes
-  let metadata = case format of
+  let pixelLayout = case layout of
+        #{const LAYOUT_Y8} -> Right (1, ImageY8 . Image width height)
+        #{const LAYOUT_RGB8} -> Right (3, ImageRGB8 . Image width height)
+        #{const LAYOUT_RGBA8} -> Right (4, ImageRGBA8 . Image width height)
+        #{const LAYOUT_CMYK8} -> Right (4, ImageCMYK8 . Image width height)
+        _ -> Left "invalid sandbox output"
+      metadata = case format of
         JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif segments}
         _ -> Metadata {iccProfile = icc, exif = exifTiff}
-  (header,,metadata) . dynamic <$> V.unsafeFreeze samples
+  forM pixelLayout \(channels, dynamic) -> do
+    let pixelBytes = width * height * channels
+    samples <- MV.unsafeNew pixelBytes
+    MV.unsafeWith samples \destination -> copyBytes destination pixels pixelBytes
+    (header,,metadata) . dynamic <$> V.unsafeFreeze samples
   where
     segments = jpegSegments $ B.drop 2 input
     bytes peekAddress peekSize = do
