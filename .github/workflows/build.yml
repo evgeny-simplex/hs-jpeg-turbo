@@ -130,7 +130,11 @@ jobs:
 
       - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        run: cabal test --enable-tests --test-show-details=direct --constraint 'JuicyPixels-sandbox +grow-memory' JuicyPixels-sandbox
+        run: |
+          rm -rf dist-newstyle/build/*/*/JuicyPixels-sandbox-*
+          cabal test --enable-tests --test-show-details=direct --constraint 'JuicyPixels-sandbox +grow-memory' JuicyPixels-sandbox
+          lib=$(find dist-newstyle -name 'libHSJuicyPixels-sandbox-*.a' -not -name '*_p.a')
+          if nm -A "$lib" | grep -E ' U _?mmap$'; then exit 1; fi
 
       - name: Build mozjpeg with CMake (Linux, macOS)
         if: runner.os != 'Windows'
