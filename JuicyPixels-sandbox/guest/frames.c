@@ -77,40 +77,25 @@ static uint8_t cmyk_channel(uint32_t ink, uint32_t key)
   return (uint8_t)((255 - ink) * (255 - key) / 255);
 }
 
-static void premultiply(const Image *image, size_t count, uint8_t *out)
+static void premultiply(const Image *image, size_t count)
 {
-  const uint8_t *p = image->pixels;
+  uint8_t *p = image->pixels;
   size_t i;
 
   switch (image->layout) {
-  case LAYOUT_Y8:
-    for (i = 0; i < count; i++, p++, out += 4) {
-      out[0] = out[1] = out[2] = p[0];
-      out[3] = 255;
-    }
-    break;
-  case LAYOUT_RGB8:
-    for (i = 0; i < count; i++, p += 3, out += 4) {
-      out[0] = p[0];
-      out[1] = p[1];
-      out[2] = p[2];
-      out[3] = 255;
-    }
-    break;
   case LAYOUT_RGBA8:
-    for (i = 0; i < count; i++, p += 4, out += 4) {
-      out[0] = multiply(p[0], p[3]);
-      out[1] = multiply(p[1], p[3]);
-      out[2] = multiply(p[2], p[3]);
-      out[3] = p[3];
+    for (i = 0; i < count; i++, p += 4) {
+      p[0] = multiply(p[0], p[3]);
+      p[1] = multiply(p[1], p[3]);
+      p[2] = multiply(p[2], p[3]);
     }
     break;
   case LAYOUT_CMYK8:
-    for (i = 0; i < count; i++, p += 4, out += 4) {
-      out[0] = cmyk_channel(p[0], p[3]);
-      out[1] = cmyk_channel(p[1], p[3]);
-      out[2] = cmyk_channel(p[2], p[3]);
-      out[3] = 255;
+    for (i = 0; i < count; i++, p += 4) {
+      p[0] = cmyk_channel(p[0], p[3]);
+      p[1] = cmyk_channel(p[1], p[3]);
+      p[2] = cmyk_channel(p[2], p[3]);
+      p[3] = 255;
     }
     break;
   }
@@ -124,21 +109,14 @@ void frames_close(void)
   memset(&frames, 0, sizeof(frames));
 }
 
-const char *frames_still(Image *image, uint32_t width, uint32_t height)
+void frames_still(Image *image, uint32_t width, uint32_t height)
 {
-  const size_t count = (size_t)width * height;
-
   memset(&frames, 0, sizeof(frames));
   frames.width = width;
   frames.height = height;
-  frames.pixels = image->layout == LAYOUT_RGBA8 ? image->pixels : malloc(count * 4);
-  if (!frames.pixels)
-    return "image is too large";
-  premultiply(image, count, frames.pixels);
-  if (frames.pixels != image->pixels)
-    free(image->pixels);
+  frames.pixels = image->pixels;
+  premultiply(image, (size_t)width * height);
   image->pixels = NULL;
-  return NULL;
 }
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata)

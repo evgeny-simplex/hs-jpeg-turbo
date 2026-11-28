@@ -56,7 +56,7 @@ static int scaled_size(int w, int h, uint32_t width, uint32_t height)
   return 0;
 }
 
-const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, Image *image)
+const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
 {
   tjhandle tj = open_decompressor();
   int w, h, colorspace, format;
@@ -71,8 +71,8 @@ const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32
   if (!error && !scaled_size(w, h, width, height))
     error = "invalid decode options";
   if (!error) {
-    format = colorspace == TJCS_GRAY ? TJPF_GRAY : colorspace == TJCS_CMYK || colorspace == TJCS_YCCK ? TJPF_CMYK : TJPF_RGB;
-    image->layout = format == TJPF_GRAY ? LAYOUT_Y8 : format == TJPF_CMYK ? LAYOUT_CMYK8 : LAYOUT_RGB8;
+    format = colorspace == TJCS_CMYK || colorspace == TJCS_YCCK ? TJPF_CMYK : four_channels ? TJPF_RGBA : colorspace == TJCS_GRAY ? TJPF_GRAY : TJPF_RGB;
+    image->layout = format == TJPF_GRAY ? LAYOUT_Y8 : format == TJPF_CMYK ? LAYOUT_CMYK8 : format == TJPF_RGBA ? LAYOUT_RGBX8 : LAYOUT_RGB8;
     bytes = (size_t)width * height * tjPixelSize[format];
     if (!(image->pixels = malloc(bytes)))
       error = "image is too large";

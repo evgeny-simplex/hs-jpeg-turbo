@@ -52,7 +52,7 @@ static const char *read_icc_profile(spng_ctx *ctx, Image *image)
   return NULL;
 }
 
-const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image)
+const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   spng_ctx *ctx;
   struct spng_ihdr ihdr;
@@ -68,9 +68,9 @@ const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
     if (rc && rc != SPNG_ECHUNKAVAIL)
       error = spng_error(rc);
     alpha = rc != SPNG_ECHUNKAVAIL || ihdr.color_type == SPNG_COLOR_TYPE_GRAYSCALE_ALPHA || ihdr.color_type == SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
-    format = alpha ? SPNG_FMT_RGBA8 : SPNG_FMT_RGB8;
-    channels = alpha ? 4 : 3;
-    image->layout = alpha ? LAYOUT_RGBA8 : LAYOUT_RGB8;
+    format = alpha || four_channels ? SPNG_FMT_RGBA8 : SPNG_FMT_RGB8;
+    channels = alpha || four_channels ? 4 : 3;
+    image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   }
   if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
     error = "image is too large";

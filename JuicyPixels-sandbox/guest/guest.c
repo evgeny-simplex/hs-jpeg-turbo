@@ -106,15 +106,15 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t data, uint32
   return ADDRESS(&header);
 }
 
-static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, Image *image)
+static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
 {
   switch (image_format(bytes, size)) {
   case FORMAT_JPEG:
-    return jpeg_decode(bytes, size, width, height, memory_mb, image);
+    return jpeg_decode(bytes, size, width, height, memory_mb, four_channels, image);
   case FORMAT_PNG:
-    return png_decode(bytes, size, width, height, image);
+    return png_decode(bytes, size, width, height, four_channels, image);
   case FORMAT_WEBP:
-    return webp_decode(bytes, size, width, height, image);
+    return webp_decode(bytes, size, width, height, four_channels, image);
   case FORMAT_GIF:
     return gif_decode(bytes, size, width, height, image);
   default:
@@ -125,7 +125,7 @@ static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t widt
 __attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t data, uint32_t size, uint32_t width, uint32_t height, uint32_t memory_mb)
 {
   Image image = {0};
-  const char *error = decode_image((const uint8_t *)(uintptr_t)data, size, width, height, memory_mb, &image);
+  const char *error = decode_image((const uint8_t *)(uintptr_t)data, size, width, height, memory_mb, 0, &image);
 
   output.message = ADDRESS(error);
   output.width = width;
@@ -147,9 +147,9 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
   const char *error;
 
   if (playback == PLAYBACK_STILL) {
-    error = decode_image(bytes, size, width, height, memory_mb, &image);
+    error = decode_image(bytes, size, width, height, memory_mb, 1, &image);
     if (!error)
-      error = frames_still(&image, width, height);
+      frames_still(&image, width, height);
   } else {
     error = frames_animate(bytes, size, image_format(bytes, size), width, height, &image);
   }

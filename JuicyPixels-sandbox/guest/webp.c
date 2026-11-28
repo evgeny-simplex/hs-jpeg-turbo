@@ -73,19 +73,20 @@ static void read_chunk(const WebPDemuxer *demux, const char *fourcc, const uint8
 }
 
 static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height,
-                                int animated, Image *image)
+                                int animated, int four_channels, Image *image)
 {
   WebPDecoderConfig config;
   VP8StatusCode status;
-  size_t channels, stride, bytes, offset;
-  int x, y, w, h;
+  size_t channels, stride, bytes, offset, i;
+  int x, y, w, h, alpha;
 
   if (!WebPInitDecoderConfig(&config))
     return status_error(VP8_STATUS_INVALID_PARAM);
   if ((status = WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &config.input)) != VP8_STATUS_OK)
     return status_error(status);
-  channels = animated || config.input.has_alpha ? 4 : 3;
-  image->layout = channels == 4 ? LAYOUT_RGBA8 : LAYOUT_RGB8;
+  alpha = animated || config.input.has_alpha;
+  channels = alpha || four_channels ? 4 : 3;
+  image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
   scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
   stride = width * channels;
@@ -105,10 +106,13 @@ static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width,
   }
   if ((status = WebPDecode(iter->fragment.bytes, iter->fragment.size, &config)) != VP8_STATUS_OK)
     return status_error(status);
+  if (image->layout == LAYOUT_RGBX8)
+    for (i = 3; i < bytes; i += 4)
+      image->pixels[i] = 255;
   return NULL;
 }
 
-const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image)
+const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   WebPDemuxer *demux;
   WebPIterator iter;
@@ -124,7 +128,7 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
     if (!WebPDemuxGetFrame(demux, 1, &iter)) {
       error = "invalid WebP container";
     } else {
-      error = decode_frame(&iter, canvas_width, canvas_height, width, height, animated, image);
+      error = decode_frame(&iter, canvas_width, canvas_height, width, height, animated, four_channels, image);
       WebPDemuxReleaseIterator(&iter);
     }
   }

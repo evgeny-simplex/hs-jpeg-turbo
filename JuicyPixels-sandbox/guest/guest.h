@@ -7,6 +7,8 @@
 
 #define SANDBOX_MAX_SIDE 16384
 
+enum { LAYOUT_RGBX8 = 5 };
+
 typedef struct {
   uint8_t *pixels;
   uint32_t layout;
@@ -27,15 +29,15 @@ typedef struct {
 
 const char *jpeg_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height);
 
-const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, Image *image);
+const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image);
 
 const char *png_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height);
 
-const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image);
+const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
 const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops);
 
-const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image);
+const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
 const char *webp_animation(const uint8_t *data, size_t size, Animation *animation, Image *metadata);
 
@@ -45,7 +47,7 @@ const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
 
 const char *gif_animation(const uint8_t *data, size_t size, Animation *animation);
 
-const char *frames_still(Image *image, uint32_t width, uint32_t height);
+void frames_still(Image *image, uint32_t width, uint32_t height);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata);
 

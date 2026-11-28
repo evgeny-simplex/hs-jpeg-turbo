@@ -296,13 +296,17 @@ unit_concurrent = do
 unit_stillFrames :: IO ()
 unit_stillFrames = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  pngs <- mapM (B.readFile . (pngDir </>)) ["basn6a08.png", "basn2c08.png", "basn0g08.png", "tbrn2c08.png"]
+  pngs <- mapM (B.readFile . (pngDir </>)) ["basn6a08.png", "basn2c08.png", "basn0g08.png", "tbrn2c08.png", "basn2c16.png", "basn0g02.png", "basn0g16.png", "basn3p02.png", "basn3p08.png", "basi0g04.png", "basi2c08.png"]
   webps <- mapM (\file -> B.readFile . (</> file) =<< getEnv "WEBP_TEST_DATA") ["test.webp", "lossy_alpha1.webp", "lossless1.webp"]
+  randomAlpha <- B.readFile . (</> "lossless_big_random_alpha.webp") =<< getEnv "WEBP_TEST_DATA"
+  decodeImage (options defaultLimits Right) randomAlpha >>= assertBool "lossless_big_random_alpha.webp: translucent pixels" . either (const False) (\(_, image, _) -> translucent image)
   animatedWebp <- head <$> webpAnimations
   let cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> PixelCMYK8 (fromIntegral $ x * 7) (fromIntegral $ y * 11) 40 (fromIntegral $ x + y)) 37 23)
+      grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 37 23)
+      undeclaredAlpha = flipBit 24 4 randomAlpha
       jpegSizes = [id, \(w, h) -> ((w + 1) `div` 2, (h + 1) `div` 2)]
       sizes = [id, \(w, h) -> (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> (min 11 w, min 7 h)]
-      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes)] <> map (,sizes) (pngs <> webps <> [animatedWebp] <> generatedGifs)
+      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes)] <> map (,sizes) (pngs <> webps <> [undeclaredAlpha, animatedWebp] <> generatedGifs)
   forM_ inputs \(input, scales) -> forM_ scales \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either assertFailure pure =<< decodeImage decodeOptions input
@@ -321,6 +325,7 @@ unit_stillFrames = do
     hasAlpha = \case
       ImageRGBA8 _ -> True
       _ -> False
+    translucent = V.any (/= 255) . V.ifilter (\i _ -> i `mod` 4 == 3) . imageData . convertRGBA8
 
 unit_fullSizeStillFrames :: IO ()
 unit_fullSizeStillFrames = do

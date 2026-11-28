@@ -164,17 +164,17 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
   }
 }
 
-static const char *native_decode(uint32_t format, const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image)
+static const char *native_decode(uint32_t format, const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   switch (format) {
   case FORMAT_JPEG:
-    return jpeg_decode(data, size, width, height, (uint32_t)(limits.memory_limit >> 20), image);
+    return jpeg_decode(data, size, width, height, (uint32_t)(limits.memory_limit >> 20), four_channels, image);
   case FORMAT_PNG:
-    return png_decode(data, size, width, height, image);
+    return png_decode(data, size, width, height, four_channels, image);
   case FORMAT_GIF:
     return gif_decode(data, size, width, height, image);
   default:
-    return webp_decode(data, size, width, height, image);
+    return webp_decode(data, size, width, height, four_channels, image);
   }
 }
 
@@ -189,7 +189,7 @@ static void decode(const uint8_t *data, size_t size, uint32_t max_side, Result *
   error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames);
   if (!error) {
     output_size(r->format, r->image_width, r->image_height, max_side, &w, &h);
-    error = native_decode(r->format, data, size, w, h, &image);
+    error = native_decode(r->format, data, size, w, h, 0, &image);
     r->width = w;
     r->height = h;
   }
@@ -284,8 +284,8 @@ static int open_frames(const uint8_t *data, size_t size, uint32_t max_side, Anim
     if (a->frames > 1) {
       error = frames_animate(data, size, a->format, a->width, a->height, &image);
     } else {
-      if (!(error = native_decode(a->format, data, size, a->width, a->height, &image)))
-        error = frames_still(&image, a->width, a->height);
+      if (!(error = native_decode(a->format, data, size, a->width, a->height, 1, &image)))
+        frames_still(&image, a->width, a->height);
       free(image.pixels);
       if (a->format == FORMAT_PNG)
         free((void *)image.icc);
