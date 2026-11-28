@@ -90,7 +90,6 @@ unlimitedBudget = Budget {base = 0, perByte = 0, perPixel = const 0}
 data Counted = Counted
   { decoded :: Either String (ImageHeader, DynamicImage, Metadata)
   , iterations :: Word64
-  , linearMemoryBytes :: Word64
   }
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
@@ -113,8 +112,7 @@ decodeImageCounted budget@Budget {perPixel} DecodeOptions {limits, maxPixels, ou
             checkStatus session decodeStatus
             ExceptT $ readImage imageHeader (width', height') input image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
-        memory <- if session == nullPtr then pure 0 else sandboxMemoryBytes session
-        pure Counted {decoded = result, iterations = counted, linearMemoryBytes = memory}
+        pure Counted {decoded = result, iterations = counted}
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -241,8 +239,6 @@ foreign import ccall safe "sandbox_close" sandboxClose :: Ptr Sandbox -> IO ()
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
-
-foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr Sandbox -> IO Word64
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
