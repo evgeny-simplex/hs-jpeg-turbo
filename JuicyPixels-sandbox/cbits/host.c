@@ -582,7 +582,7 @@ static int copy_bytes(sandbox *session, uint32_t address, uint64_t size, uint64_
 
 static int read_output(sandbox *session, uint32_t address, uint32_t width, uint32_t height, sandbox_image *image)
 {
-  uint32_t message, channels;
+  uint32_t message, layout, channels;
   int status;
 
   if (!in_memory(session, address, OUTPUT_SIZE))
@@ -590,12 +590,13 @@ static int read_output(sandbox *session, uint32_t address, uint32_t width, uint3
   message = read_u32(session, address);
   if (message != 0)
     return decoder_failure(session, message);
-  channels = layout_channels(session->header.format, read_u32(session, address + 12));
+  layout = read_u32(session, address + 12);
+  channels = layout_channels(session->header.format, layout);
   if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || channels == 0)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   image->width = width;
   image->height = height;
-  image->layout = read_u32(session, address + 12);
+  image->layout = layout;
   image->icc_size = read_u32(session, address + 24);
   image->exif_size = read_u32(session, address + 32);
   if ((status = copy_bytes(session, read_u32(session, address + 16), (uint64_t)width * height * channels, SIZE_MAX, &image->pixels)) ||
