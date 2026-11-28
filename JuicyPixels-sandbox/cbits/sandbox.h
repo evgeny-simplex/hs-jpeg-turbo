@@ -36,11 +36,11 @@ typedef struct {
 } sandbox_header;
 
 typedef struct {
-  uint8_t *pixels;
+  const uint8_t *pixels;
   uint32_t layout;
-  uint8_t *icc;
+  const uint8_t *icc;
   uint32_t icc_size;
-  uint8_t *exif;
+  const uint8_t *exif;
   uint32_t exif_size;
 } sandbox_image;
 

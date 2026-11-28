@@ -29,8 +29,9 @@ import Data.ByteString.Unsafe qualified as BU
 import Data.Maybe (listToMaybe)
 import Data.List (sortOn)
 import Data.Vector.Storable qualified as V
+import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaBytes, castPtr, finalizerFree, free, newForeignPtr, nullPtr, peek, peekByteOff, pokeByteOff, with)
+import Foreign (Ptr, allocaBytes, castPtr, copyBytes, nullPtr, peek, peekByteOff, pokeByteOff, with)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
 
@@ -137,11 +138,13 @@ readImage header@ImageHeader {format} (width, height) input image = do
         #{const LAYOUT_RGBA8} -> (4, ImageRGBA8 . Image width height)
         #{const LAYOUT_CMYK8} -> (4, ImageCMYK8 . Image width height)
         _ -> (3, ImageRGB8 . Image width height)
-  samples <- (\fp -> V.unsafeFromForeignPtr0 fp (width * height * channels)) <$> newForeignPtr finalizerFree (pixels :: Ptr Word8)
+      pixelBytes = width * height * channels
+  samples <- MV.unsafeNew pixelBytes
+  MV.unsafeWith samples \destination -> copyBytes destination pixels pixelBytes
   let metadata = case format of
         JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif segments}
         _ -> Metadata {iccProfile = icc, exif = exifTiff}
-  pure (header, dynamic samples, metadata)
+  (header,,metadata) . dynamic <$> V.unsafeFreeze samples
   where
     segments = jpegSegments $ B.drop 2 input
     bytes peekAddress peekSize = do
@@ -149,7 +152,7 @@ readImage header@ImageHeader {format} (width, height) input image = do
       size <- peekSize image :: IO Word32
       if address == nullPtr
         then pure Nothing
-        else Just <$> B.packCStringLen (castPtr address, fromIntegral size) <* free address
+        else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
 jpegExif :: [(Word8, ByteString)] -> Maybe ByteString
 jpegExif segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
