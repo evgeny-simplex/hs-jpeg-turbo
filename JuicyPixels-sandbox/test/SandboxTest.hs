@@ -57,12 +57,12 @@ unit_jpeg = do
   where
     compareScales (file, jpeg) =
       JPEG.readJpegHeader jpeg >>= \case
-        Left e -> [Left e] <$ (sandboxed (fullSize jpeg) jpeg >>= assertBool (file <> ": refused natively, " <> e) . isLeft)
+        Left e -> [Left e] <$ (sandboxedWith defaultLimits Right jpeg >>= assertBool (file <> ": refused natively, " <> e) . isLeft)
         Right JPEG.JpegHeader {JPEG.jpegWidth, JPEG.jpegHeight} ->
           forM [(JPEG.Full, 1), (JPEG.Half, 2), (JPEG.Quarter, 4), (JPEG.Eighth, 8)] \(scale, d) -> do
             let size = (scaled d jpegWidth, scaled d jpegHeight)
             native <- fmap samples <$> JPEG.decodeJpeg (JPEG.DecodeOptions scale maxImagePixels 1024) jpeg
-            sandbox <- fmap (samples . fst) <$> sandboxed (const $ Right size) jpeg
+            sandbox <- fmap (samples . fst) <$> sandboxedWith defaultLimits (const $ Right size) jpeg
             native <$ sameResult (file <> " at 1/" <> show d) native sandbox
     scaled d side = (side + d - 1) `div` d
 
@@ -75,7 +75,7 @@ unit_jpegMetadata = do
       icc n part = (0xE2, "ICC_PROFILE\0" <> B.pack [n, 2] <> part)
       app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
       segment (marker, body) = let len = B.length body + 2 in B.pack [0xFF, marker, fromIntegral (len `shiftR` 8), fromIntegral len] <> body
-      metadata segments = fmap snd <$> sandboxed (fullSize jpeg) (B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg)
+      metadata segments = fmap snd <$> sandboxedWith defaultLimits Right (B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg)
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
@@ -88,7 +88,7 @@ unit_png = do
     png <- B.readFile file
     forM_ pngSizes \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 size) png
-      sandbox <- sandboxed (size . headerSize) png
+      sandbox <- sandboxedWith defaultLimits size png
       sameResult (file <> " " <> show (either (const Nothing) (Just . dims . fst) native)) (samples . fst <$> native) (samples . fst <$> sandbox)
       case (native, sandbox) of
         (Right (_, icc), Right (_, Metadata {iccProfile})) -> assertEqual (file <> ": ICC profile") icc iccProfile
@@ -104,7 +104,7 @@ unit_pngGenerated = do
     png <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 6 True icc) (gradient imageSize)
     forM_ (imageSize : sizes) \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 (const $ Right size)) png
-      sandbox <- sandboxed (const $ Right size) png
+      sandbox <- sandboxedWith defaultLimits (const $ Right size) png
       sameResult (show imageSize <> " at " <> show size) (samples . fst <$> native) (samples . fst <$> sandbox)
       fmap snd native @?= Right icc
       fmap (iccProfile . snd) sandbox @?= Right icc
@@ -118,7 +118,7 @@ unit_webp = do
     webp <- B.readFile file
     forM_ [(0 :: Int, Right), (scaledTolerance, \(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2)), (scaledTolerance, \(w, h) -> Right (max 1 $ w `div` 7, max 1 $ h `div` 5))] \(tolerance, size) -> do
       native <- Webp.decodeWebp (Webp.DecodeOptions 128 size) webp
-      sandbox <- sandboxed (size . headerSize) webp
+      sandbox <- sandboxedWith defaultLimits size webp
       case (native, sandbox) of
         (Right (n, Webp.Metadata {Webp.iccProfile = icc, Webp.exif = payload}), Right (s, metadata)) -> do
           assertBool (file <> " at " <> show (dims n) <> ": " <> difference (samples n) (samples s) <> ", more than " <> show tolerance) $ closeTo tolerance (samples n) (samples s)
@@ -134,7 +134,7 @@ unit_webpMetadata = do
       webp flags = riff [vp8x flags (128, 128), chunk "ICCP" profile, B.drop 12 still, chunk "EXIF" payload]
   forM_ [(0x28, Metadata (Just profile) (Just payload)), (0, Metadata Nothing Nothing)] \(flags, expected) -> do
     native <- Webp.decodeWebp (Webp.DecodeOptions 128 Right) (webp flags)
-    sandbox <- sandboxed (fullSize $ webp flags) (webp flags)
+    sandbox <- sandboxedWith defaultLimits Right (webp flags)
     fmap (\(_, Webp.Metadata icc payload') -> Metadata icc payload') native @?= Right expected
     fmap snd sandbox @?= Right expected
 
@@ -149,7 +149,7 @@ unit_truncatedAndChanged = do
         truncated = [(0, "truncated to " <> show (n * k `div` 32), B.take (n * k `div` 32) input) | k <- [0 .. 31]]
         changed = [(changedTolerance, "bit " <> show (k `mod` 8) <> " flipped at " <> show (n * k `div` 32), flipBit (n * k `div` 32) k input) | k <- [0 .. 31]]
     forM_ (truncated <> changed) \(tolerance, change, input') -> do
-      sandbox <- sandboxed (fullSize input') input'
+      sandbox <- sandboxedWith defaultLimits Right input'
       native <- nativeDecode input'
       case (native, sandbox) of
         (Right n', Right (s, _)) -> assertBool (name <> " " <> change <> ": " <> difference n' (samples s)) $ closeTo tolerance n' (samples s)
@@ -271,17 +271,11 @@ webpFiles = do
 options :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> DecodeOptions
 options l size = DecodeOptions {limits = l, maxPixels = maxImagePixels, outputSize = size . headerSize}
 
-sandboxed :: (ImageHeader -> Either String (Int, Int)) -> ByteString -> IO (Either String (DynamicImage, Metadata))
-sandboxed size input = fmap withoutHeader <$> decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = size} input
-
 sandboxedWith :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> ByteString -> IO (Either String (DynamicImage, Metadata))
 sandboxedWith l size input = fmap withoutHeader <$> decodeImage (options l size) input
 
 withoutHeader :: (ImageHeader, DynamicImage, Metadata) -> (DynamicImage, Metadata)
 withoutHeader (_, img, metadata) = (img, metadata)
-
-fullSize :: ByteString -> ImageHeader -> Either String (Int, Int)
-fullSize _ = Right . headerSize
 
 headerSize :: ImageHeader -> (Int, Int)
 headerSize ImageHeader {width, height} = (width, height)
