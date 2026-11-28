@@ -200,7 +200,6 @@ withLimits Limits {memoryLimitMB, timeoutMs, checkInterval} Budget {base, perByt
 
 testCall :: Limits -> Word64 -> (Ptr () -> CString -> IO CInt) -> IO (Either String ())
 testCall limits budget call = withLimits limits unlimitedBudget {base = budget} \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
-  pokeByteOff message 0 (0 :: Word8)
   status <- call l message
   if status == 0 then pure (Right ()) else Left <$> peekCAString message
 
