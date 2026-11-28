@@ -10,7 +10,8 @@ import Codec.Picture.Webp qualified as Webp
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, replicateM, unless, void)
+import Control.Monad (forM, forM_, replicateM, void)
+import Data.Bifunctor (bimap, first)
 import Data.Bits (shiftL, shiftR, xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -63,7 +64,7 @@ unit_jpeg = do
             let size = (scaled d jpegWidth, scaled d jpegHeight)
             native <- fmap samples <$> JPEG.decodeJpeg (JPEG.DecodeOptions scale maxImagePixels 1024) jpeg
             sandbox <- fmap (samples . fst) <$> sandboxedWith defaultLimits (const $ Right size) jpeg
-            native <$ sameResult (file <> " at 1/" <> show d) native sandbox
+            native <$ sameResult 0 (file <> " at 1/" <> show d) ((,()) <$> native) ((,()) <$> sandbox)
     scaled d side = (side + d - 1) `div` d
 
 unit_jpegMetadata :: IO ()
@@ -89,10 +90,7 @@ unit_png = do
     forM_ pngSizes \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 size) png
       sandbox <- sandboxedWith defaultLimits size png
-      sameResult (file <> " " <> show (either (const Nothing) (Just . dims . fst) native)) (samples . fst <$> native) (samples . fst <$> sandbox)
-      case (native, sandbox) of
-        (Right (_, icc), Right (_, Metadata {iccProfile})) -> assertEqual (file <> ": ICC profile") icc iccProfile
-        _ -> pure ()
+      sameResult 0 (file <> " " <> show (either (const Nothing) (Just . dims . fst) native)) (first samples <$> native) (bimap samples iccProfile <$> sandbox)
   where
     pngSizes = [Right, \(w, h) -> Right (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> Right (min 11 w, min 7 h), const $ Right (1, 1)]
 
@@ -105,9 +103,8 @@ unit_pngGenerated = do
     forM_ (imageSize : sizes) \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 (const $ Right size)) png
       sandbox <- sandboxedWith defaultLimits (const $ Right size) png
-      sameResult (show imageSize <> " at " <> show size) (samples . fst <$> native) (samples . fst <$> sandbox)
+      sameResult 0 (show imageSize <> " at " <> show size) (first samples <$> native) (bimap samples iccProfile <$> sandbox)
       fmap snd native @?= Right icc
-      fmap (iccProfile . snd) sandbox @?= Right icc
 
 unit_webp :: IO ()
 unit_webp = do
@@ -119,12 +116,7 @@ unit_webp = do
     forM_ [(0 :: Int, Right), (scaledTolerance, \(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2)), (scaledTolerance, \(w, h) -> Right (max 1 $ w `div` 7, max 1 $ h `div` 5))] \(tolerance, size) -> do
       native <- Webp.decodeWebp (Webp.DecodeOptions 128 size) webp
       sandbox <- sandboxedWith defaultLimits size webp
-      case (native, sandbox) of
-        (Right (n, Webp.Metadata {Webp.iccProfile = icc, Webp.exif = payload}), Right (s, metadata)) -> do
-          assertBool (file <> " at " <> show (dims n) <> ": " <> difference (samples n) (samples s) <> ", more than " <> show tolerance) $ closeTo tolerance (samples n) (samples s)
-          assertEqual (file <> ": metadata") (Metadata icc payload) metadata
-        (Left _, Left _) -> pure ()
-        _ -> assertFailure $ file <> ": native " <> outcome native <> ", sandbox " <> outcome sandbox
+      sameResult tolerance (file <> " at " <> show (either (const Nothing) (Just . dims . fst) native)) (bimap samples (\(Webp.Metadata icc payload) -> Metadata icc payload) <$> native) (first samples <$> sandbox)
 
 unit_webpMetadata :: IO ()
 unit_webpMetadata = do
@@ -303,9 +295,11 @@ samples = \case
 dims :: DynamicImage -> (Int, Int)
 dims image = let (_, w, h, _) = samples image in (w, h)
 
-sameResult :: String -> Either String Samples -> Either String Samples -> IO ()
-sameResult name native sandbox = case (native, sandbox) of
-  (Right n, Right s) -> unless (n == s) $ assertFailure $ name <> ": samples differ"
+sameResult :: (Eq m, Show m) => Int -> String -> Either String (Samples, m) -> Either String (Samples, m) -> IO ()
+sameResult tolerance name native sandbox = case (native, sandbox) of
+  (Right (n, m), Right (s, m')) -> do
+    assertBool (name <> ": " <> difference n s <> ", more than " <> show tolerance) $ closeTo tolerance n s
+    assertEqual (name <> ": metadata") m m'
   (Left _, Left _) -> pure ()
   _ -> assertFailure $ name <> ": native " <> outcome native <> ", sandbox " <> outcome sandbox
 
