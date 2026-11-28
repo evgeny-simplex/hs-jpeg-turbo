@@ -1,6 +1,6 @@
 module SandboxTest where
 
-import Codec.Picture (DynamicImage(..), Image(..), Palette, Pixel8, PixelCMYK8(..), PixelRGB8(..), PixelRGBA8(..), convertRGBA8, generateImage)
+import Codec.Picture (DynamicImage(..), Image(..), Palette, Pixel8, PixelCMYK8(..), PixelRGB8(..), PixelRGBA8(..), convertRGBA8, encodePng, generateImage)
 import Codec.Picture.Gif (GifDisposalMethod(..), GifEncode(..), GifFrame(..), GifLooping(..), encodeComplexGifImage)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Types (convertImage, extractLumaPlane)
@@ -12,7 +12,7 @@ import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import Control.Exception (bracket, evaluate)
 import Control.Monad (forM, forM_, replicateM, unless)
-import Data.Bits (shiftL, shiftR, xor, (.|.))
+import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
@@ -322,6 +322,18 @@ unit_stillFrames = do
       ImageRGBA8 _ -> True
       _ -> False
 
+unit_fullSizeStillFrames :: IO ()
+unit_fullSizeStillFrames = do
+  let size = (4320, 4320)
+      rgb = photo size
+  jpeg <- turboJpeg TJ2.TJPF_RGB TJ2.TJSAMP_420 mempty size (imageData rgb)
+  outcomes <- forM [("JPEG", jpeg), ("PNG", BL.toStrict $ encodePng rgb)] \(name, input) -> do
+    (_, image, _) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) input
+    opened <- openFrames (options defaultLimits {memoryLimitMB = 128} Right) (const Still) input
+    frame <- either (pure . Left) (\frames -> readFrame frames PremultipliedRGBA size <* closeFrames frames) opened
+    pure (name <> " of " <> show (B.length input) <> " bytes", (== (premultiplied image, 0)) <$> frame)
+  assertEqual "frames within 128 MiB, equal to the decoded images" [(name, Right True) | (name, _) <- outcomes] outcomes
+
 unit_frameRows :: IO ()
 unit_frameRows = do
   png <- B.readFile $ pngDir </> "basn6a08.png"
@@ -556,6 +568,11 @@ largePng = either fail pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothi
 
 gradient :: (Int, Int) -> Image PixelRGBA8
 gradient (w, h) = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 7 + y * 3) (fromIntegral $ x * y) (fromIntegral $ x + y * 11) (fromIntegral $ x * 5 + y * 13)) w h
+
+photo :: (Int, Int) -> Image PixelRGB8
+photo (w, h) = generateImage (\x y -> PixelRGB8 (shade x y 0 $ x `div` 18) (shade x y 1 $ y `div` 18) (shade x y 2 $ (x + y) `div` 36)) w h
+  where
+    shade x y c level = fromIntegral $ level + (((y * w + x) * 3 + c) * 2654435761) `shiftR` 29 .&. 7
 
 turboJpeg :: TJ2.TJPF -> TJ2.TJSAMP -> TJ2.TJFLAG -> (Int, Int) -> V.Vector Word8 -> IO ByteString
 turboJpeg pixelFormat subsamp flags (w, h) pixels =
