@@ -20,7 +20,7 @@ module Codec.Picture.Sandbox
 
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Exception (bracket)
-import Control.Monad (forM, when)
+import Control.Monad (forM, guard, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
 import Data.ByteString (ByteString)
@@ -132,7 +132,7 @@ readImage header@ImageHeader {format} (width, height) input image = do
   pixels <- #{peek sandbox_image, pixels} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
   icc <- bytes #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
-  exifTiff <- bytes #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}
+  tiff <- bytes #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}
   let pixelLayout = case layout of
         #{const LAYOUT_Y8} -> Right (1, ImageY8 . Image width height)
         #{const LAYOUT_RGB8} -> Right (3, ImageRGB8 . Image width height)
@@ -140,8 +140,8 @@ readImage header@ImageHeader {format} (width, height) input image = do
         #{const LAYOUT_CMYK8} -> Right (4, ImageCMYK8 . Image width height)
         _ -> Left "invalid sandbox output"
       metadata = case format of
-        JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif segments}
-        _ -> Metadata {iccProfile = icc, exif = exifTiff}
+        JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = exifTiff segments}
+        _ -> Metadata {iccProfile = icc, exif = tiff}
   forM pixelLayout \(channels, dynamic) -> do
     let pixelBytes = width * height * channels
     samples <- MV.unsafeNew pixelBytes
@@ -156,16 +156,15 @@ readImage header@ImageHeader {format} (width, height) input image = do
         then pure Nothing
         else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
-jpegExif :: [(Word8, ByteString)] -> Maybe ByteString
-jpegExif segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
+exifTiff :: [(Word8, ByteString)] -> Maybe ByteString
+exifTiff segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
 
 jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
 jpegIccProfile segments = do
   chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk iccSegments
   let profile = B.concat [chunk | (_, _, chunk) <- chunks]
-  if [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
-    then Just profile
-    else Nothing
+  guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
+  pure profile
   where
     iccSegments = [segment | (0xE2, segment) <- segments, "ICC_PROFILE\0" `B.isPrefixOf` segment]
     iccChunk segment
