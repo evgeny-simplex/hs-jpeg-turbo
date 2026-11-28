@@ -107,8 +107,8 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, uint32_t max_s
     r->status = sandbox_decode(session, w, h, per_pixel, &image);
     if (r->status == 0) {
       r->pixels = image.pixels;
-      r->width = image.width;
-      r->height = image.height;
+      r->width = w;
+      r->height = h;
       r->channels = layout_channels(image.layout);
       free(image.icc);
       free(image.exif);

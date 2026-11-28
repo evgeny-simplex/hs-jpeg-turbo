@@ -594,8 +594,6 @@ static int read_output(sandbox *session, uint32_t address, uint32_t width, uint3
   channels = layout_channels(session->header.format, layout);
   if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || channels == 0)
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  image->width = width;
-  image->height = height;
   image->layout = layout;
   image->icc_size = read_u32(session, address + 24);
   image->exif_size = read_u32(session, address + 32);

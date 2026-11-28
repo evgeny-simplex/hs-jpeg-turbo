@@ -110,7 +110,7 @@ decodeImageCounted budget@Budget {perPixel} DecodeOptions {limits, maxPixels, ou
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
             checkStatus session decodeStatus
-            liftIO $ readImage imageHeader input image
+            liftIO $ readImage imageHeader (width', height') input image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
         memory <- if session == nullPtr then pure 0 else sandboxMemoryBytes session
         pure Counted {decoded = result, iterations = counted, linearMemoryBytes = memory}
@@ -126,11 +126,9 @@ readHeader header = do
     #{const FORMAT_WEBP} -> Right $ ImageHeader WebP width height
     _ -> Left "invalid sandbox output"
 
-readImage :: ImageHeader -> ByteString -> Ptr () -> IO (ImageHeader, DynamicImage, Metadata)
-readImage header@ImageHeader {format} input image = do
+readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (ImageHeader, DynamicImage, Metadata)
+readImage header@ImageHeader {format} (width, height) input image = do
   pixels <- #{peek sandbox_image, pixels} image
-  width <- fromIntegral @Word32 <$> #{peek sandbox_image, width} image
-  height <- fromIntegral @Word32 <$> #{peek sandbox_image, height} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
   icc <- bytes #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
   exifTiff <- bytes #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}

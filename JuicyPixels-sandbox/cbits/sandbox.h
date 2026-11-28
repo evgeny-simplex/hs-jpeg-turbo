@@ -37,8 +37,6 @@ typedef struct {
 
 typedef struct {
   uint8_t *pixels;
-  uint32_t width;
-  uint32_t height;
   uint32_t layout;
   uint8_t *icc;
   uint32_t icc_size;
