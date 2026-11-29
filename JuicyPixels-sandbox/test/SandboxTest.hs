@@ -744,7 +744,7 @@ gifWiderThanCanvas repeats = "GIF89a" <> le 2 16 <> le 2 16 <> B.pack [0xF0, 0, 
   where
     image (w, h) codes = "," <> le 2 0 <> le 2 0 <> le 2 w <> le 2 h <> B.pack [0, 2] <> foldMap block (chunksOf 255 $ packedCodes codes) <> B.singleton 0
     block bytes = B.singleton (fromIntegral $ B.length bytes) <> bytes
-    run = (4, 3) : longer 0 6 3 <> replicate repeats (4095, 12) <> [(5, 12)]
+    run = (4, 3) : longer 0 (6 :: Int) 3 <> replicate repeats (4095, 12) <> [(5, 12)]
     longer code next size = (code, size) : if code == 4095 then [] else longer (if code == 0 then 6 else code + 1) next' size'
       where
         next' = min 4096 (next + 1)
