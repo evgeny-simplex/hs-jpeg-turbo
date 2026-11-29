@@ -173,7 +173,7 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
   case FORMAT_PNG:
     return png_decode(data, size, width, height, four_channels, image);
   case FORMAT_GIF:
-    return gif_decode(data, size, width, height, image);
+    return gif_decode(data, size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }

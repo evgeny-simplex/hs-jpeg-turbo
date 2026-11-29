@@ -7,7 +7,7 @@
 
 #define SANDBOX_MAX_SIDE 16384
 
-enum { LAYOUT_RGBX8 = 5 };
+enum { LAYOUT_RGBX8 = 5, LAYOUT_RGBA8_PREMULTIPLIED = 6 };
 
 typedef struct {
   uint8_t *pixels;
@@ -43,7 +43,7 @@ const char *webp_animation(const uint8_t *data, size_t size, Animation *animatio
 
 const char *gif_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops);
 
-const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image);
+const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
 const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, uint32_t *width, uint32_t *height);
 

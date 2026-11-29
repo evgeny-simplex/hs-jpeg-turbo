@@ -40,7 +40,7 @@ static void unpremultiply(uint8_t *pixels, size_t count)
       pixels[c] = pixels[3] ? (uint8_t)(pixels[c] >= pixels[3] ? 255 : (pixels[c] * 255u + pixels[3] / 2u) / pixels[3]) : 0;
 }
 
-const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image)
+const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   uint32_t canvas_width, canvas_height;
   const char *error = gif_first_frame(data, size, &image->pixels, &canvas_width, &canvas_height);
@@ -49,7 +49,9 @@ const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
     error = "invalid decode options";
   if (!error && (width != canvas_width || height != canvas_height))
     error = scale_pixels(image->pixels, canvas_width, canvas_height, image->pixels, width, height);
-  if (!error) {
+  if (!error && four_channels) {
+    image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
+  } else if (!error) {
     unpremultiply(image->pixels, (size_t)width * height);
     image->layout = LAYOUT_RGBA8;
   }

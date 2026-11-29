@@ -116,7 +116,7 @@ static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t widt
   case FORMAT_WEBP:
     return webp_decode(bytes, size, width, height, four_channels, image);
   case FORMAT_GIF:
-    return gif_decode(bytes, size, width, height, image);
+    return gif_decode(bytes, size, width, height, four_channels, image);
   default:
     return "unsupported image format";
   }
@@ -154,7 +154,7 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
     error = frames_animate(bytes, size, image_format(bytes, size), width, height, &image);
   }
   start.message = ADDRESS(error);
-  start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8;
+  start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
   start.icc = ADDRESS(image.icc);
   start.icc_size = (uint32_t)image.icc_size;
   start.exif = ADDRESS(image.exif);
