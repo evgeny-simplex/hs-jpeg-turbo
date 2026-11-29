@@ -84,10 +84,18 @@ unit_jpegMetadata = do
       icc n part = (0xE2, "ICC_PROFILE\0" <> B.pack [n, 2] <> part)
       app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
       segment (marker, body) = let len = B.length body + 2 in B.pack [0xFF, marker, fromIntegral (len `shiftR` 8), fromIntegral len] <> body
-      metadata segments = fmap snd <$> sandboxedWith defaultLimits Right (B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg)
+      metadata segments = do
+        let input = B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg
+        decoded <- fmap snd <$> sandboxedWith defaultLimits Right input
+        frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) input
+        closeFrames frames
+        exif <$> decoded @?= Right (jpegExif input)
+        exif (framesMetadata frames) @?= jpegExif input
+        pure decoded
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
+  metadata [(0xE1, "http://ns.adobe.com/xap/1.0/\0"), (0xE1, "Exif\0\0" <> tiff), (0xE1, "Exif\0\0" <> B.reverse tiff)] >>= (@?= Right (Metadata Nothing (Just tiff)))
 
 unit_png :: IO ()
 unit_png = do

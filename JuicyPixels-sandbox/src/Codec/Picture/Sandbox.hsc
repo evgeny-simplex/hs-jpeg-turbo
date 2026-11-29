@@ -5,6 +5,7 @@ module Codec.Picture.Sandbox
   , defaultLimits
   , DecodeOptions(..)
   , Metadata(..)
+  , jpegExif
   , decodeImage
   , Playback(..)
   , PixelFormat(..)
@@ -247,13 +248,13 @@ peekBytes record peekAddress peekSize = do
 
 imageMetadata :: ImageFormat -> ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
 imageMetadata format input icc tiff = case format of
-  JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = exifTiff segments}
+  JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif input}
   _ -> Metadata {iccProfile = icc, exif = tiff}
   where
     segments = jpegSegments $ B.drop 2 input
 
-exifTiff :: [(Word8, ByteString)] -> Maybe ByteString
-exifTiff segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
+jpegExif :: ByteString -> Maybe ByteString
+jpegExif input = listToMaybe [B.drop 6 segment | (0xE1, segment) <- jpegSegments $ B.drop 2 input, "Exif\0\0" `B.isPrefixOf` segment]
 
 jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
 jpegIccProfile segments = do
