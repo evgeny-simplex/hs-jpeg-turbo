@@ -11,7 +11,8 @@ import Codec.Picture.Webp qualified as Webp
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import Control.Exception (bracket, evaluate)
-import Control.Monad (forM, forM_, replicateM, unless)
+import Control.Monad (forM, forM_, replicateM, void)
+import Data.Bifunctor (bimap, first)
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -65,13 +66,13 @@ unit_jpeg = do
   where
     compareScales (file, jpeg) =
       JPEG.readJpegHeader jpeg >>= \case
-        Left e -> [Left e] <$ (sandboxed (fullSize jpeg) jpeg >>= assertBool (file <> ": refused natively, " <> e) . isLeft)
+        Left e -> [Left e] <$ (sandboxedWith defaultLimits Right jpeg >>= assertBool (file <> ": refused natively, " <> e) . isLeft)
         Right JPEG.JpegHeader {JPEG.jpegWidth, JPEG.jpegHeight} ->
           forM [(JPEG.Full, 1), (JPEG.Half, 2), (JPEG.Quarter, 4), (JPEG.Eighth, 8)] \(scale, d) -> do
             let size = (scaled d jpegWidth, scaled d jpegHeight)
             native <- fmap samples <$> JPEG.decodeJpeg (JPEG.DecodeOptions scale maxImagePixels 1024) jpeg
-            sandbox <- fmap (samples . fst) <$> sandboxed (const $ Right size) jpeg
-            native <$ sameResult (file <> " at 1/" <> show d) native sandbox
+            sandbox <- fmap (samples . fst) <$> sandboxedWith defaultLimits (const $ Right size) jpeg
+            native <$ sameResult 0 (file <> " at 1/" <> show d) ((,()) <$> native) ((,()) <$> sandbox)
     scaled d side = (side + d - 1) `div` d
 
 unit_jpegMetadata :: IO ()
@@ -83,7 +84,7 @@ unit_jpegMetadata = do
       icc n part = (0xE2, "ICC_PROFILE\0" <> B.pack [n, 2] <> part)
       app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
       segment (marker, body) = let len = B.length body + 2 in B.pack [0xFF, marker, fromIntegral (len `shiftR` 8), fromIntegral len] <> body
-      metadata segments = fmap snd <$> sandboxed (fullSize jpeg) (B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg)
+      metadata segments = fmap snd <$> sandboxedWith defaultLimits Right (B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg)
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
@@ -96,11 +97,8 @@ unit_png = do
     png <- B.readFile file
     forM_ pngSizes \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 size) png
-      sandbox <- sandboxed (size . headerSize) png
-      sameResult (file <> " " <> show (either (const Nothing) (Just . dims . fst) native)) (samples . fst <$> native) (samples . fst <$> sandbox)
-      case (native, sandbox) of
-        (Right (_, icc), Right (_, Metadata {iccProfile})) -> assertEqual (file <> ": ICC profile") icc iccProfile
-        _ -> pure ()
+      sandbox <- sandboxedWith defaultLimits size png
+      sameResult 0 (file <> " " <> show (either (const Nothing) (Just . dims . fst) native)) (first samples <$> native) (bimap samples iccProfile <$> sandbox)
   where
     pngSizes = [Right, \(w, h) -> Right (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> Right (min 11 w, min 7 h), const $ Right (1, 1)]
 
@@ -112,10 +110,9 @@ unit_pngGenerated = do
     png <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 6 True icc) (gradient imageSize)
     forM_ (imageSize : sizes) \size -> do
       native <- Spng.decodePng (Spng.DecodeOptions maxImagePixels 128 (const $ Right size)) png
-      sandbox <- sandboxed (const $ Right size) png
-      sameResult (show imageSize <> " at " <> show size) (samples . fst <$> native) (samples . fst <$> sandbox)
+      sandbox <- sandboxedWith defaultLimits (const $ Right size) png
+      sameResult 0 (show imageSize <> " at " <> show size) (first samples <$> native) (bimap samples iccProfile <$> sandbox)
       fmap snd native @?= Right icc
-      fmap (iccProfile . snd) sandbox @?= Right icc
 
 unit_webp :: IO ()
 unit_webp = do
@@ -126,13 +123,8 @@ unit_webp = do
     webp <- B.readFile file
     forM_ [(0 :: Int, Right), (scaledTolerance, \(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2)), (scaledTolerance, \(w, h) -> Right (max 1 $ w `div` 7, max 1 $ h `div` 5))] \(tolerance, size) -> do
       native <- Webp.decodeWebp (Webp.DecodeOptions 128 size) webp
-      sandbox <- sandboxed (size . headerSize) webp
-      case (native, sandbox) of
-        (Right (n, Webp.Metadata {Webp.iccProfile = icc, Webp.exif = payload}), Right (s, metadata)) -> do
-          assertBool (file <> " at " <> show (dims n) <> ": " <> difference (samples n) (samples s) <> ", more than " <> show tolerance) $ closeTo tolerance (samples n) (samples s)
-          assertEqual (file <> ": metadata") (Metadata icc payload) metadata
-        (Left _, Left _) -> pure ()
-        _ -> assertFailure $ file <> ": native " <> outcome native <> ", sandbox " <> outcome sandbox
+      sandbox <- sandboxedWith defaultLimits size webp
+      sameResult tolerance (file <> " at " <> show (either (const Nothing) (Just . dims . fst) native)) (bimap samples (\(Webp.Metadata icc payload) -> Metadata icc payload) <$> native) (first samples <$> sandbox)
 
 unit_webpMetadata :: IO ()
 unit_webpMetadata = do
@@ -142,7 +134,7 @@ unit_webpMetadata = do
       webp flags = riff [vp8x flags (128, 128), chunk "ICCP" profile, B.drop 12 still, chunk "EXIF" payload]
   forM_ [(0x28, Metadata (Just profile) (Just payload)), (0, Metadata Nothing Nothing)] \(flags, expected) -> do
     native <- Webp.decodeWebp (Webp.DecodeOptions 128 Right) (webp flags)
-    sandbox <- sandboxed (fullSize $ webp flags) (webp flags)
+    sandbox <- sandboxedWith defaultLimits Right (webp flags)
     fmap (\(_, Webp.Metadata icc payload') -> Metadata icc payload') native @?= Right expected
     fmap snd sandbox @?= Right expected
 
@@ -157,7 +149,7 @@ unit_truncatedAndChanged = do
         truncated = [(0, "truncated to " <> show (n * k `div` 32), B.take (n * k `div` 32) input) | k <- [0 .. 31]]
         changed = [(changedTolerance, "bit " <> show (k `mod` 8) <> " flipped at " <> show (n * k `div` 32), flipBit (n * k `div` 32) k input) | k <- [0 .. 31]]
     forM_ (truncated <> changed) \(tolerance, change, input') -> do
-      sandbox <- sandboxed (fullSize input') input'
+      sandbox <- sandboxedWith defaultLimits Right input'
       native <- nativeDecode input'
       case (native, sandbox) of
         (Right n', Right (s, _)) -> assertBool (name <> " " <> change <> ": " <> difference n' (samples s)) $ closeTo tolerance n' (samples s)
@@ -167,31 +159,29 @@ unit_truncatedAndChanged = do
 unit_limits :: IO ()
 unit_limits = do
   png <- largePng
-  sandboxedWith defaultLimits {memoryLimitMB = 16} Right png >>= (@?= Left "image is too large") . void'
+  sandboxedWith defaultLimits {memoryLimitMB = 16} Right png >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right png >>= assertBool "decoded within 256 MiB" . not . isLeft
   let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 2000 1000
   progressive <- turboJpeg TJ2.TJPF_RGB TJ2.TJSAMP_444 TJ2.TJFLAG_PROGRESSIVE (2000, 1000) (imageData rgb)
-  sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive >>= (@?= Left "image is too large") . void'
+  sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right progressive >>= assertBool "progressive JPEG decoded within 256 MiB" . not . isLeft
-  sandboxedWith defaultLimits {timeoutMs = 1} Right png >>= (@?= Left "deadline exceeded") . void'
+  sandboxedWith defaultLimits {timeoutMs = 1} Right png >>= (@?= Left "deadline exceeded") . void
   counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) png
-  void' (decoded counted) @?= Left "budget exceeded"
-  sandboxedWith defaultLimits (\(w, h) -> Right (w + 1, h)) png >>= (@?= Left "invalid decode options") . void'
+  void (decoded counted) @?= Left "budget exceeded"
+  sandboxedWith defaultLimits (\(w, h) -> Right (w + 1, h)) png >>= (@?= Left "invalid decode options") . void
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  sandboxedWith defaultLimits (\(w, h) -> Right (w - 1, h)) jpeg >>= (@?= Left "invalid decode options") . void'
-  decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) >>= (@?= Left "image is too large") . void'
-  sandboxedWith defaultLimits Right "BM" >>= (@?= Left "unsupported image format") . void'
+  sandboxedWith defaultLimits (\(w, h) -> Right (w - 1, h)) jpeg >>= (@?= Left "invalid decode options") . void
+  decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits Right "BM" >>= (@?= Left "unsupported image format") . void
   ok <- decodeImageCounted defaultBudget (options defaultLimits Right) jpeg
   assertBool "iterations counted" $ iterations ok > 0
   (\(header, _, _) -> header) <$> decoded ok @?= Right (ImageHeader JPEG 227 149 1 1)
-  where
-    void' = fmap (const ())
 
 unit_traps :: IO ()
 unit_traps = do
   loadSandboxByte defaultLimits {memoryLimitMB = 16} 0 >>= (@?= Right 0)
   loadSandboxByte defaultLimits {memoryLimitMB = 16} maxBound >>= (@?= Left "sandbox trap 1")
-  treeSandbox defaultLimits {memoryLimitMB = 16} 0 200 >>= (@?= Left "sandbox trap 10")
+  treeSandbox defaultLimits {memoryLimitMB = 16} maxBound 200 >>= (@?= Left "sandbox trap 10")
 
 unit_moduleOutputChecks :: IO ()
 unit_moduleOutputChecks = do
@@ -270,13 +260,13 @@ unit_neverEnding = do
   (budget, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 0} 100000000
   budget @?= Left "budget exceeded"
   assertBool ("budget stop after " <> show t1) $ t1 < 10
-  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100} 0
+  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100} maxBound
   deadline @?= Left "deadline exceeded"
   assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
   (recursion, t3) <- timed $ treeSandbox defaultLimits {timeoutMs = 0} 1000000 30
   recursion @?= Left "budget exceeded"
   assertBool ("recursion stop after " <> show t3) $ t3 < 1
-  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 0 30
+  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} maxBound 30
   recursionDeadline @?= Left "deadline exceeded"
   assertBool ("recursion deadline stop after " <> show t4) $ t4 >= 0.1 && t4 < 1
 
@@ -437,10 +427,10 @@ unit_frameLimits = do
   wide <- evaluate $ gifWiderThanCanvas 1000000
   deadlined <- either assertFailure pure =<< openFramesWithBudget unlimitedBudget (options defaultLimits {timeoutMs = 100} Right) (const Animation) wide
   threadDelay 200000
-  (first, t1) <- timedFrame deadlined (16, 16)
-  assertBool ("the 1x1 frame decoded within its own deadline after the session's, " <> show t1 <> " s") $ isRight first
-  (second, t2) <- timedFrame deadlined (16, 16)
-  second @?= Left "deadline exceeded"
+  (firstFrame, t1) <- timedFrame deadlined (16, 16)
+  assertBool ("the 1x1 frame decoded within its own deadline after the session's, " <> show t1 <> " s") $ isRight firstFrame
+  (secondFrame, t2) <- timedFrame deadlined (16, 16)
+  secondFrame @?= Left "deadline exceeded"
   assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
   animation <- evaluate $ gifOf (64, 48) LoopingForever [gifFrame (0, 0) (64, 48) Nothing DisposalAny \x y -> fromIntegral (x + y + k) | k <- [0 .. 9]]
   long <- either assertFailure pure =<< openFrames (options defaultLimits {timeoutMs = 50} Right) (const Animation) animation
@@ -463,11 +453,11 @@ unit_frameSessions = do
       Left e -> assertFailure e
   forM_ frames \f -> do
     rewindFrames f
-    first <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
+    firstFrame <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
     _ <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
     rewindFrames f
     again <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
-    again @?= first
+    again @?= firstFrame
     closeFrames f
   results <- replicateM 8 do
     done <- newEmptyMVar
@@ -493,17 +483,11 @@ webpFiles = do
 options :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> DecodeOptions
 options l size = DecodeOptions {limits = l, maxPixels = maxImagePixels, outputSize = size . headerSize}
 
-sandboxed :: (ImageHeader -> Either String (Int, Int)) -> ByteString -> IO (Either String (DynamicImage, Metadata))
-sandboxed size input = fmap withoutHeader <$> decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = size} input
-
 sandboxedWith :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> ByteString -> IO (Either String (DynamicImage, Metadata))
 sandboxedWith l size input = fmap withoutHeader <$> decodeImage (options l size) input
 
 withoutHeader :: (ImageHeader, DynamicImage, Metadata) -> (DynamicImage, Metadata)
 withoutHeader (_, img, metadata) = (img, metadata)
-
-fullSize :: ByteString -> ImageHeader -> Either String (Int, Int)
-fullSize _ = Right . headerSize
 
 headerSize :: ImageHeader -> (Int, Int)
 headerSize ImageHeader {width, height} = (width, height)
@@ -533,9 +517,11 @@ samples = \case
 dims :: DynamicImage -> (Int, Int)
 dims image = let (_, w, h, _) = samples image in (w, h)
 
-sameResult :: String -> Either String Samples -> Either String Samples -> IO ()
-sameResult name native sandbox = case (native, sandbox) of
-  (Right n, Right s) -> unless (n == s) $ assertFailure $ name <> ": samples differ"
+sameResult :: (Eq m, Show m) => Int -> String -> Either String (Samples, m) -> Either String (Samples, m) -> IO ()
+sameResult tolerance name native sandbox = case (native, sandbox) of
+  (Right (n, m), Right (s, m')) -> do
+    assertBool (name <> ": " <> difference n s <> ", more than " <> show tolerance) $ closeTo tolerance n s
+    assertEqual (name <> ": metadata") m m'
   (Left _, Left _) -> pure ()
   _ -> assertFailure $ name <> ": native " <> outcome native <> ", sandbox " <> outcome sandbox
 

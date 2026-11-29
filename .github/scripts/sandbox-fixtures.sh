@@ -11,9 +11,7 @@ tmp=$RUNNER_TEMP/fixtures
 
 rm -rf "$out" "$tmp"
 mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/animations" "$out/gif-suite" "$tmp/calibration"
-git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$tmp/libwebp-test-data"
-git -C "$tmp/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
-cp "$tmp"/libwebp-test-data/*.webp "$out/webp/"
+cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
 git clone --quiet https://github.com/robert-ancell/pygif "$tmp/pygif"
 git -C "$tmp/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
 cp "$tmp"/pygif/test-suite/*.gif "$out/gif-suite/"

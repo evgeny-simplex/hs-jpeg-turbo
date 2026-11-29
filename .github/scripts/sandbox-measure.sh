@@ -113,7 +113,7 @@ stops() {
   expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
   expect "$sandbox" limit
   if [ "$(uname)" = Linux ]; then
-    for failure in limit growth copy; do
+    for failure in limit growth; do
       expect "$sandbox" memory $failure "$FIXTURES/workloads/photo-2560x1440.jpg"
     done
   fi

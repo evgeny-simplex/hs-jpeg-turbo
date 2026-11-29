@@ -107,18 +107,22 @@ jobs:
           nm -A -g "$lib" | grep -E 'jsimd\.o.* T _?jsimd_can_'
 
       - &webp-test-data
-        name: Clone libwebp test data, encode tall WebP files with their source pixels
+        name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - &webp-tall
+        name: Encode tall WebP files with their source pixels
         env:
           CC: ${{ env.ghc_cc }}
           LDFLAGS: ${{ env.ghc_ldflags }}
         run: |
-          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
-          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
           libwebp=JuicyPixels-libwebp/cbits/libwebp
           mkdir -p dist-newstyle
           "${CC:-cc}" -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c ${LDFLAGS:-} -lm -o dist-newstyle/webp-encode.exe
-          dist-newstyle/webp-encode.exe "$RUNNER_TEMP/libwebp-test-data"
-          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+          dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
 
       - name: Clone the GIF test suite of pygif
         run: |
@@ -136,7 +140,11 @@ jobs:
 
       - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        run: cabal test --enable-tests --test-show-details=direct --constraint 'JuicyPixels-sandbox +grow-memory' JuicyPixels-sandbox
+        run: |
+          rm -rf dist-newstyle/build/*/*/JuicyPixels-sandbox-*
+          cabal test --enable-tests --test-show-details=direct --constraint 'JuicyPixels-sandbox +grow-memory' JuicyPixels-sandbox
+          lib=$(find dist-newstyle -name 'libHSJuicyPixels-sandbox-*.a' -not -name '*_p.a')
+          if nm -A "$lib" | grep -E ' U _?mmap$'; then exit 1; fi
 
       - name: Build mozjpeg with CMake (Linux, macOS)
         if: runner.os != 'Windows'
@@ -208,28 +216,35 @@ jobs:
           submodules: true
 
       - &wasm-tools
-        name: Download wasi-sdk 34, wabt 1.0.42 and the SSE2 headers of Emscripten 6.0.13
+        name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, and the SSE2 headers and licence of Emscripten 6.0.13
         run: |
           tools=$RUNNER_TEMP/tools
-          mkdir -p "$tools/wasi-sdk" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten"
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten"
           curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
           curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
           curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
           for header in xmmintrin.h emmintrin.h; do
             curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
           done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
           sha256sum --check <<EOF
           b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b  $tools/wasi-libc/musl-COPYRIGHT
+          c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0  $tools/wasi-libc/cloudlibc-LICENSE
           84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131  $tools/wabt.tar.gz
           a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30  $tools/wabt-src.tar.xz
           9d3ebd5ec58e07bc97a788cd0ef21559adcbbc5f11bb779eb1864f45f8d167b9  $tools/emscripten/xmmintrin.h
           ca357b61aa173bd5e617bc0b149c0165b57d21210787eeff5367175dfe63c947  $tools/emscripten/emmintrin.h
+          620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86  $tools/emscripten/LICENSE
           EOF
           tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
           tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
           tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
           {
             echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
             echo "WABT=$tools/wabt"
             echo "WABT_SRC=$tools/wabt-src"
             echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
@@ -345,6 +360,8 @@ jobs:
 
       - *webp-test-data
 
+      - *webp-tall
+
       - name: Compare WebP files decoded by the armv7 and aarch64 builds, decode changed files with sanitizers
         run: bash .github/scripts/webp-check.sh
 
@@ -363,10 +380,7 @@ jobs:
           name: sandbox-fixtures
           path: ${{ runner.temp }}/sandbox-fixtures
 
-      - name: Clone libwebp test data
-        run: |
-          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
-          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+      - *webp-test-data
 
       - name: Install clang
         run: |
@@ -376,7 +390,6 @@ jobs:
       - name: Decode truncated and changed images and animations in the sandbox with address and undefined behaviour sanitizers
         env:
           CC: clang-18
-          WEBP_TEST_DATA: ${{ runner.temp }}/libwebp-test-data
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
         run: bash .github/scripts/sandbox-sanitize.sh
 
@@ -388,6 +401,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: true
+
+      - *webp-test-data
 
       - name: Encode the workloads and the largest picked images, copy the libwebp test data
         run: bash .github/scripts/sandbox-fixtures.sh "$RUNNER_TEMP/sandbox-fixtures"

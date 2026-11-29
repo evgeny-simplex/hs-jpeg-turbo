@@ -33,7 +33,7 @@ static uint64_t setting(const char *name, uint64_t fallback)
 static void read_limits(void)
 {
   limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
-  limits.budget_base = setting("SANDBOX_BUDGET_BASE", 0);
+  limits.budget_base = setting("SANDBOX_BUDGET_BASE", UINT64_MAX);
   limits.budget_per_byte = setting("SANDBOX_BUDGET_PER_BYTE", 0);
   limits.check_interval = (uint32_t)setting("SANDBOX_INTERVAL", 4096);
   per_pixel = setting("SANDBOX_BUDGET_PER_PIXEL", 0);
@@ -106,12 +106,13 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, uint32_t max_s
     output_size(header.format, header.width, header.height, max_side, &w, &h);
     r->status = sandbox_decode(session, w, h, per_pixel, &image);
     if (r->status == 0) {
-      r->pixels = image.pixels;
-      r->width = image.width;
-      r->height = image.height;
+      r->width = w;
+      r->height = h;
       r->channels = layout_channels(image.layout);
-      free(image.icc);
-      free(image.exif);
+      if ((r->pixels = malloc((size_t)w * h * r->channels)))
+        memcpy(r->pixels, image.pixels, (size_t)w * h * r->channels);
+      else
+        r->status = SANDBOX_OUT_OF_MEMORY;
     }
   }
   if (session) {
@@ -245,8 +246,6 @@ static int open_frames(const uint8_t *data, size_t size, uint32_t max_side, Anim
     output_size(header.format, header.width, header.height, max_side, &a->width, &a->height);
     a->status = sandbox_start(a->session, a->width, a->height, header.frames > 1 ? PLAYBACK_ANIMATION : PLAYBACK_STILL, call_deadline(), per_pixel,
                               &info);
-    free(info.icc);
-    free(info.exif);
   }
   return session_status(a);
 }
@@ -638,7 +637,7 @@ static int memory(const char *failure, const char *path)
   unsigned char *data = read_file(path, &size);
   Result full, r;
   sandbox *session = open_and_decode(data, size, 16384, &limits, &full);
-  int expected = SANDBOX_OUT_OF_MEMORY, grown = 0, failed;
+  int expected = SANDBOX_OUT_OF_MEMORY, failed;
 
   getrlimit(RLIMIT_DATA, &initial);
   limited = initial;
@@ -647,14 +646,11 @@ static int memory(const char *failure, const char *path)
     expected = SANDBOX_MEMORY_LIMIT;
   } else if (!strcmp(failure, "growth")) {
     limited.rlim_cur = data_bytes() + full.memory / 2;
-  } else if (!strcmp(failure, "copy")) {
-    limited.rlim_cur = data_bytes() + full.memory + (uint64_t)full.width * full.height * full.channels / 2;
-    grown = 1;
   }
   setrlimit(RLIMIT_DATA, &limited);
   sandbox_close(open_and_decode(data, size, 16384, &session_limits, &r));
   setrlimit(RLIMIT_DATA, &initial);
-  failed = full.status != 0 || r.status != expected || (r.memory == full.memory) != grown;
+  failed = full.status != 0 || r.status != expected || r.memory == full.memory;
   printf("memory %s\t%s\tstatus %d %s\tlinear memory %llu of %llu bytes\n", failure, base_name(path), r.status, r.message, (unsigned long long)r.memory,
          (unsigned long long)full.memory);
   free(r.pixels);
@@ -794,7 +790,7 @@ static int run(int argc, char **argv)
   fprintf(stderr, "usage: %s check DIR MAXSIDE FILE... | time REPEAT MAXSIDE FILE... | count MAXSIDE FILE... | count-changed MAXSIDE FILE... | "
                   "frames DIR MAXSIDE FILE... | frames-time REPEAT MAXSIDE FILE... | frames-count MAXSIDE FILE... | frames-count-changed MAXSIDE FILE... | "
                   "spin REPEAT | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth|copy FILE | concurrent THREADS FILE\n",
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE\n",
           argv[0]);
   return 2;
 }

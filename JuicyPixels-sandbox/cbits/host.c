@@ -29,7 +29,6 @@ struct w2c_env {
   uint64_t deadline_ns;
   uint32_t interval;
   uint32_t refuels;
-  int limited;
   int stopped;
 };
 
@@ -175,13 +174,11 @@ uint32_t w2c_env_refuel(struct w2c_env *env)
   uint64_t grant = env->interval;
 
   check_deadline(env);
-  if (env->limited) {
-    if (env->remaining == 0)
-      stop(env, SANDBOX_BUDGET);
-    if (grant > env->remaining)
-      grant = env->remaining;
-    env->remaining -= grant;
-  }
+  if (env->remaining == 0)
+    stop(env, SANDBOX_BUDGET);
+  if (grant > env->remaining)
+    grant = env->remaining;
+  env->remaining -= grant;
   env->granted += grant;
   env->refuels++;
   return (uint32_t)grant;
@@ -210,13 +207,11 @@ static void charge_bulk(struct w2c_env *env, uint32_t length)
 {
   const uint64_t iterations = length >> BULK_BYTES_PER_ITERATION_BITS;
 
-  if (env->limited) {
-    if (env->remaining < iterations)
-      reclaim_grant(env);
-    if (env->remaining < iterations)
-      stop(env, SANDBOX_BUDGET);
-    env->remaining -= iterations;
-  }
+  if (env->remaining < iterations)
+    reclaim_grant(env);
+  if (env->remaining < iterations)
+    stop(env, SANDBOX_BUDGET);
+  env->remaining -= iterations;
   env->charged += iterations;
 }
 
@@ -485,7 +480,6 @@ static int start(const sandbox_limits *limits, size_t size, sandbox **result)
   *result = session;
   session->budget_base = limits->budget_base;
   session->budget_per_byte = limits->budget_per_byte;
-  session->env.limited = limits->budget_base || limits->budget_per_byte;
   session->env.remaining = add_product(limits->budget_base, limits->budget_per_byte, size);
   session->env.deadline_ns = limits->deadline_ns;
   session->env.interval = limits->check_interval;
@@ -579,45 +573,38 @@ static uint32_t layout_channels(uint32_t format, uint32_t layout)
   }
 }
 
-static int copy_bytes(sandbox *session, uint32_t address, uint64_t size, uint64_t limit, uint8_t **copy)
+static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, uint64_t limit, const uint8_t **bytes)
 {
-  *copy = NULL;
+  *bytes = NULL;
   if (address == 0 && size == 0)
-    return 0;
+    return 1;
   if (size > limit || !in_memory(session, address, size))
-    return SANDBOX_INVALID_OUTPUT;
-  if (!(*copy = malloc(size ? (size_t)size : 1)))
-    return SANDBOX_OUT_OF_MEMORY;
-  memcpy(*copy, session->env.memory.data + address, (size_t)size);
-  return 0;
+    return 0;
+  *bytes = session->env.memory.data + address;
+  return 1;
 }
 
 static int read_output(sandbox *session, uint32_t address, uint32_t width, uint32_t height, sandbox_image *image)
 {
-  uint32_t message, channels;
-  int status;
+  uint32_t message, layout, channels;
 
   if (!in_memory(session, address, OUTPUT_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
     return decoder_failure(session, message);
-  channels = layout_channels(session->header.format, read_u32(session, address + 12));
+  layout = read_u32(session, address + 12);
+  channels = layout_channels(session->header.format, layout);
   if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || channels == 0)
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  image->width = width;
-  image->height = height;
-  image->layout = read_u32(session, address + 12);
+  image->layout = layout;
   image->icc_size = read_u32(session, address + 24);
   image->exif_size = read_u32(session, address + 32);
-  if ((status = copy_bytes(session, read_u32(session, address + 16), (uint64_t)width * height * channels, SIZE_MAX, &image->pixels)) ||
-      (status = copy_bytes(session, read_u32(session, address + 20), image->icc_size, MAX_METADATA, &image->icc)) ||
-      (status = copy_bytes(session, read_u32(session, address + 28), image->exif_size, session->size, &image->exif))) {
-    free(image->pixels);
-    free(image->icc);
-    free(image->exif);
+  if (!guest_bytes(session, read_u32(session, address + 16), (uint64_t)width * height * channels, SIZE_MAX, &image->pixels) ||
+      !guest_bytes(session, read_u32(session, address + 20), image->icc_size, MAX_METADATA, &image->icc) ||
+      !guest_bytes(session, read_u32(session, address + 28), image->exif_size, session->size, &image->exif)) {
     memset(image, 0, sizeof(*image));
-    return failure(session, status);
+    return failure(session, SANDBOX_INVALID_OUTPUT);
   }
   return 0;
 }
@@ -634,8 +621,7 @@ int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t b
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
     return failure(session, SANDBOX_MEMORY_LIMIT);
-  if (session->env.limited)
-    session->env.remaining = add_product(session->env.remaining, budget_per_pixel, pixels);
+  session->env.remaining = add_product(session->env.remaining, budget_per_pixel, pixels);
   if ((status = guarded(session, decode, &call)) != 0)
     return status;
   return read_output(session, call.output, width, height, image);
@@ -670,7 +656,6 @@ static void start_frames(sandbox *session, void *argument)
 static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
 {
   uint32_t message, alpha;
-  int status;
 
   if (!in_memory(session, address, START_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -683,12 +668,10 @@ static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames
   frames->alpha = alpha;
   frames->icc_size = read_u32(session, address + 12);
   frames->exif_size = read_u32(session, address + 20);
-  if ((status = copy_bytes(session, read_u32(session, address + 8), frames->icc_size, MAX_METADATA, &frames->icc)) ||
-      (status = copy_bytes(session, read_u32(session, address + 16), frames->exif_size, session->size, &frames->exif))) {
-    free(frames->icc);
-    free(frames->exif);
+  if (!guest_bytes(session, read_u32(session, address + 8), frames->icc_size, MAX_METADATA, &frames->icc) ||
+      !guest_bytes(session, read_u32(session, address + 16), frames->exif_size, session->size, &frames->exif)) {
     memset(frames, 0, sizeof(*frames));
-    return failure(session, status);
+    return failure(session, SANDBOX_INVALID_OUTPUT);
   }
   return 0;
 }
@@ -867,11 +850,6 @@ static void read_placed_output(sandbox *session, void *argument)
   place(session, placed);
   session->header.format = placed->format;
   placed->status = read_output(session, placed->address, placed->width, placed->height, &image);
-  if (placed->status == 0) {
-    free(image.pixels);
-    free(image.icc);
-    free(image.exif);
-  }
 }
 
 static int run_test(const sandbox_limits *limits, size_t size, Call call, void *argument, char *message)
@@ -938,10 +916,6 @@ static void read_placed_start(sandbox *session, void *argument)
 
   place(session, placed);
   placed->status = read_start(session, placed->address, &frames);
-  if (placed->status == 0) {
-    free(frames.icc);
-    free(frames.exif);
-  }
 }
 
 int sandbox_read_start(const sandbox_limits *limits, uint32_t size, uint32_t address, const uint8_t *data, uint32_t length, char *message)

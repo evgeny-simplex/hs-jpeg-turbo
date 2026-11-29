@@ -34,7 +34,7 @@ module Codec.Picture.Sandbox
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError)
-import Control.Monad (when)
+import Control.Monad (forM, guard, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
 import Data.ByteString (ByteString)
@@ -43,8 +43,9 @@ import Data.ByteString.Unsafe qualified as BU
 import Data.Maybe (listToMaybe)
 import Data.List (sortOn)
 import Data.Vector.Storable qualified as V
+import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, Ptr, allocaBytes, castPtr, finalizeForeignPtr, finalizerFree, free, newForeignPtr, nullPtr, peek, peekByteOff, pokeByteOff, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, newForeignPtr, nullPtr, peek, peekByteOff, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
 
@@ -116,12 +117,11 @@ defaultPerPixel = \case
   GIF -> 64
 
 unlimitedBudget :: Budget
-unlimitedBudget = Budget {base = 0, perByte = 0, perPixel = const 0}
+unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
 
 data Counted = Counted
   { decoded :: Either String (ImageHeader, DynamicImage, Metadata)
   , iterations :: Word64
-  , linearMemoryBytes :: Word64
   }
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
@@ -138,10 +138,9 @@ decodeImageCounted budget@Budget {perPixel} DecodeOptions {limits, maxPixels, ou
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
             checkStatus session decodeStatus
-            liftIO $ readImage imageHeader input image
+            ExceptT $ readImage imageHeader (width', height') input image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
-        memory <- if session == nullPtr then pure 0 else sandboxMemoryBytes session
-        pure Counted {decoded = result, iterations = counted, linearMemoryBytes = memory}
+        pure Counted {decoded = result, iterations = counted}
 
 checkedHeader :: Int -> (ImageHeader -> Either String (Int, Int)) -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT String IO (ImageHeader, (Int, Int))
 checkedHeader maxPixels outputSize session status header = do
@@ -170,14 +169,14 @@ openFramesWithBudget budget@Budget {perPixel} DecodeOptions {limits, maxPixels, 
         startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode $ playback imageHeader) deadline (perPixel format) frames
         checkStatus s startStatus
         alpha <- liftIO (#{peek sandbox_frames, alpha} frames :: IO Word32)
-        icc <- liftIO $ takeBytes frames #{peek sandbox_frames, icc} #{peek sandbox_frames, icc_size}
-        exifTiff <- liftIO $ takeBytes frames #{peek sandbox_frames, exif} #{peek sandbox_frames, exif_size}
+        icc <- liftIO $ peekBytes frames #{peek sandbox_frames, icc} #{peek sandbox_frames, icc_size}
+        tiff <- liftIO $ peekBytes frames #{peek sandbox_frames, exif} #{peek sandbox_frames, exif_size}
         framesSession <- liftIO $ newMVar (Just session)
         pure
           Frames
             { framesHeader = imageHeader
             , framesAlpha = alpha /= 0
-            , framesMetadata = imageMetadata format input icc exifTiff
+            , framesMetadata = imageMetadata format input icc tiff
             , framesSession
             , framesTimeoutMs = timeoutMs limits
             , framesRate = perPixel format
@@ -219,47 +218,48 @@ readHeader header = do
     #{const FORMAT_GIF} -> Right $ imageHeader GIF
     _ -> Left "invalid sandbox output"
 
-readImage :: ImageHeader -> ByteString -> Ptr () -> IO (ImageHeader, DynamicImage, Metadata)
-readImage header@ImageHeader {format} input image = do
+readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
+readImage header@ImageHeader {format} (width, height) input image = do
   pixels <- #{peek sandbox_image, pixels} image
-  width <- fromIntegral @Word32 <$> #{peek sandbox_image, width} image
-  height <- fromIntegral @Word32 <$> #{peek sandbox_image, height} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
-  icc <- takeBytes image #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
-  exifTiff <- takeBytes image #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}
-  let (channels, dynamic) = case layout of
-        #{const LAYOUT_Y8} -> (1, ImageY8 . Image width height)
-        #{const LAYOUT_RGBA8} -> (4, ImageRGBA8 . Image width height)
-        #{const LAYOUT_CMYK8} -> (4, ImageCMYK8 . Image width height)
-        _ -> (3, ImageRGB8 . Image width height)
-  samples <- (\fp -> V.unsafeFromForeignPtr0 fp (width * height * channels)) <$> newForeignPtr finalizerFree (pixels :: Ptr Word8)
-  pure (header, dynamic samples, imageMetadata format input icc exifTiff)
+  icc <- peekBytes image #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
+  tiff <- peekBytes image #{peek sandbox_image, exif} #{peek sandbox_image, exif_size}
+  let pixelLayout = case layout of
+        #{const LAYOUT_Y8} -> Right (1, ImageY8 . Image width height)
+        #{const LAYOUT_RGB8} -> Right (3, ImageRGB8 . Image width height)
+        #{const LAYOUT_RGBA8} -> Right (4, ImageRGBA8 . Image width height)
+        #{const LAYOUT_CMYK8} -> Right (4, ImageCMYK8 . Image width height)
+        _ -> Left "invalid sandbox output"
+  forM pixelLayout \(channels, dynamic) -> do
+    let pixelBytes = width * height * channels
+    samples <- MV.unsafeNew pixelBytes
+    MV.unsafeWith samples \destination -> copyBytes destination pixels pixelBytes
+    (header,,imageMetadata format input icc tiff) . dynamic <$> V.unsafeFreeze samples
 
-takeBytes :: Ptr () -> (Ptr () -> IO (Ptr Word8)) -> (Ptr () -> IO Word32) -> IO (Maybe ByteString)
-takeBytes record peekAddress peekSize = do
+peekBytes :: Ptr () -> (Ptr () -> IO (Ptr Word8)) -> (Ptr () -> IO Word32) -> IO (Maybe ByteString)
+peekBytes record peekAddress peekSize = do
   address <- peekAddress record
   size <- peekSize record
   if address == nullPtr
     then pure Nothing
-    else Just <$> B.packCStringLen (castPtr address, fromIntegral size) <* free address
+    else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
 imageMetadata :: ImageFormat -> ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
-imageMetadata format input icc exifTiff = case format of
-  JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif segments}
-  _ -> Metadata {iccProfile = icc, exif = exifTiff}
+imageMetadata format input icc tiff = case format of
+  JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = exifTiff segments}
+  _ -> Metadata {iccProfile = icc, exif = tiff}
   where
     segments = jpegSegments $ B.drop 2 input
 
-jpegExif :: [(Word8, ByteString)] -> Maybe ByteString
-jpegExif segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
+exifTiff :: [(Word8, ByteString)] -> Maybe ByteString
+exifTiff segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
 
 jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
 jpegIccProfile segments = do
   chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk iccSegments
   let profile = B.concat [chunk | (_, _, chunk) <- chunks]
-  if [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
-    then Just profile
-    else Nothing
+  guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
+  pure profile
   where
     iccSegments = [segment | (0xE2, segment) <- segments, "ICC_PROFILE\0" `B.isPrefixOf` segment]
     iccChunk segment
@@ -301,13 +301,12 @@ deadlineAfter timeoutMs
 
 testCall :: Limits -> Word64 -> (Ptr () -> CString -> IO CInt) -> IO (Either String ())
 testCall limits budget call = withLimits limits unlimitedBudget {base = budget} \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
-  pokeByteOff message 0 (0 :: Word8)
   status <- call l message
   if status == 0 then pure (Right ()) else Left <$> peekCAString message
 
 loadSandboxByte :: Limits -> Word32 -> IO (Either String Word32)
 loadSandboxByte limits address = with 0 \value -> do
-  r <- testCall limits 0 \l message -> sandboxLoad l address value message
+  r <- testCall limits maxBound \l message -> sandboxLoad l address value message
   traverse (const $ peek value) r
 
 spinSandbox :: Limits -> Word64 -> IO (Either String ())
@@ -320,20 +319,20 @@ treeSandbox limits budget depth = with 0 \value -> do
 
 readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either String ImageHeader)
 readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
-  r <- testCall limits 0 \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
+  r <- testCall limits maxBound \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
   either (pure . Left) (const $ readHeader header) r
 
 readSandboxOutput :: Limits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxOutput limits size format (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits 0 \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
+  testCall limits maxBound \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
 
 readSandboxStart :: Limits -> Word32 -> Word32 -> ByteString -> IO (Either String ())
 readSandboxStart limits size address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits 0 \l message -> sandboxReadStart l size address (castPtr buf) (fromIntegral len) message
+  testCall limits maxBound \l message -> sandboxReadStart l size address (castPtr buf) (fromIntegral len) message
 
 readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits 0 \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
+  testCall limits maxBound \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
 
 data Sandbox
 
@@ -356,8 +355,6 @@ foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sand
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
-
-foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr Sandbox -> IO Word64
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
