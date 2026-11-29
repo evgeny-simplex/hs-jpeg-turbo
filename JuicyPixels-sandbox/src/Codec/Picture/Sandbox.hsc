@@ -230,11 +230,12 @@ readImage header@ImageHeader {format} (width, height) input image = do
         #{const LAYOUT_RGBA8} -> Right (4, ImageRGBA8 . Image width height)
         #{const LAYOUT_CMYK8} -> Right (4, ImageCMYK8 . Image width height)
         _ -> Left "invalid sandbox output"
+      metadata = imageMetadata format input icc tiff
   forM pixelLayout \(channels, dynamic) -> do
     let pixelBytes = width * height * channels
     samples <- MV.unsafeNew pixelBytes
     MV.unsafeWith samples \destination -> copyBytes destination pixels pixelBytes
-    (header,,imageMetadata format input icc tiff) . dynamic <$> V.unsafeFreeze samples
+    (header,,metadata) . dynamic <$> V.unsafeFreeze samples
 
 peekBytes :: Ptr () -> (Ptr () -> IO (Ptr Word8)) -> (Ptr () -> IO Word32) -> IO (Maybe ByteString)
 peekBytes record peekAddress peekSize = do
