@@ -190,9 +190,10 @@ unit_moduleOutputChecks :: IO ()
 unit_moduleOutputChecks = do
   header [0, 1, 100, 200, 1, 1] "" >>= (@?= Right (ImageHeader JPEG 100 200 1 1))
   header [0, 4, 100, 200, 3, 0] "" >>= (@?= Right (ImageHeader GIF 100 200 3 0))
+  header [0, 4, 100, 200, 3, 65536] "" >>= (@?= Right (ImageHeader GIF 100 200 3 65536))
   header [at + 24, 1, 1, 1, 1, 1] "unsupported image format\0" >>= (@?= Left "unsupported image format")
   forM_
-    [[0, 0, 1, 1, 1, 1], [0, 5, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
+    [[0, 0, 1, 1, 1, 1], [0, 5, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [0, 4, 1, 1, 3, 65537], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
     \fields -> header fields "\0" >>= (@?= Left "invalid sandbox output")
   readSandboxHeader limits maxBound (words32 [0, 1, 1, 1, 1, 1]) >>= (@?= Left "invalid sandbox output")
   forM_ [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (3, 2), (3, 3), (4, 3)] \(format, layout) ->
@@ -237,11 +238,13 @@ unit_moduleOutputChecks = do
     \(size, fields) -> start size fields "\0" >>= (@?= Left "invalid sandbox output")
   readSandboxStart limits 0 maxBound (words32 [0, 0, 0, 0, 0, 0]) >>= (@?= Left "invalid sandbox output")
   frame (2, 3) [0, 2, 3, pixels, 40] "" >>= (@?= Right ())
+  frame (2, 3) [0, 2, 3, pixels, 16777215] "" >>= (@?= Right ())
   frame (2, 3) [at + 20, 2, 3, pixels, 40] "bad code\0" >>= (@?= Left "bad code")
   forM_
     [ ((2, 3), [0, 3, 3, pixels, 40])
     , ((2, 3), [0, 2, 2, pixels, 40])
     , ((2, 3), [0, 2, 3, maxBound - 8, 40])
+    , ((2, 3), [0, 2, 3, pixels, 16777216])
     , ((1024, 1024), [0, 1024, 1024, pixels, 40])
     , ((2, 3), [maxBound, 2, 3, pixels, 40])
     , ((2, 3), [at + 20, 2, 3, pixels, 40])

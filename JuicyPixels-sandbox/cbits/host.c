@@ -18,6 +18,8 @@
 #define MAX_METADATA (64u << 20)
 #define MAX_SIDE 65535
 #define MAX_OUTPUT_PIXELS ((1u << 30) - 1)
+#define MAX_LOOPS (1u << 16)
+#define MAX_DURATION_MS ((1u << 24) - 1)
 #define BULK_CHUNK (1u << 16)
 #define BULK_BYTES_PER_ITERATION_BITS 8
 
@@ -525,7 +527,7 @@ static int read_header(sandbox *session, uint32_t address, sandbox_header *heade
   header->frames = read_u32(session, address + 16);
   header->loops = read_u32(session, address + 20);
   if (header->format < FORMAT_JPEG || header->format > FORMAT_GIF || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
-      header->height > MAX_SIDE || header->frames < 1)
+      header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   session->header = *header;
   return 0;
@@ -729,7 +731,7 @@ static int read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_
 {
   const uint32_t width = session->frame_width, height = session->frame_height;
   const size_t row = (size_t)width * 4;
-  uint32_t message, source, y;
+  uint32_t message, source, milliseconds, y;
 
   if (!in_memory(session, address, FRAME_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -737,11 +739,13 @@ static int read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_
   if (message != 0)
     return decoder_failure(session, message);
   source = read_u32(session, address + 12);
-  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || !in_memory(session, source, (uint64_t)row * height))
+  milliseconds = read_u32(session, address + 16);
+  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || !in_memory(session, source, (uint64_t)row * height) ||
+      milliseconds > MAX_DURATION_MS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   for (y = 0; y < height; y++)
     copy_row(pixels + y * row_bytes, session->env.memory.data + source + y * row, width, order);
-  *duration = read_u32(session, address + 16);
+  *duration = milliseconds;
   return 0;
 }
 

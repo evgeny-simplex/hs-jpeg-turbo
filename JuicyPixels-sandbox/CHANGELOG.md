@@ -12,6 +12,7 @@
 - decodeImageCounted and openFramesWithBudget apply every Budget as a count of iterations, a zero one included; unlimitedBudget is maxBound iterations.
 - The C of the module compiles only with WASM_RT_MEMCHECK_BOUNDS_CHECK=1 and WASM_RT_STACK_DEPTH_COUNT=1, the cc-options of the library.
 - Outputs of 2^30 pixels or more are refused with "image is too large".
+- Loop counts above 65536, the largest of GIF, and frame durations above 2^24 - 1 ms, the largest of WebP, are refused with "invalid sandbox output".
 - A growth of the linear memory beyond memoryLimitMB returns "image is too large"; a failed allocation of the host, or of a growth below memoryLimitMB, returns "out of memory".
 - Memory limits above PTRDIFF_MAX bytes, 2048 MiB or more on 32-bit targets, are refused with "invalid argument".
 - The C is compiled at -O3 for Android and Apple aarch64 and at -O2 elsewhere: with the clang of the Android aarch64 build, WebP decodes at 4.2 times the native time at -O2 and 1.8 to 1.9 at -O3.
