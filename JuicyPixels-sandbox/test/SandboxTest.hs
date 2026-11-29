@@ -347,12 +347,12 @@ unit_frameRows = do
     V.slice (y * stride) (w * 4) rows @?= V.slice (y * w * 4) (w * 4) expected
     V.slice (y * stride + w * 4) 12 rows @?= V.replicate 12 0xA5
   closeFrames frames
-  withoutResult <$> readFrame frames PremultipliedRGBA (w, h) >>= (@?= Left "image is closed")
+  void <$> readFrame frames PremultipliedRGBA (w, h) >>= (@?= Left "image is closed")
   stopped <- still
   VM.unsafeWith buffer (\p -> nextFrame stopped PremultipliedRGBA p (w * 4 - 1)) >>= (@?= Left "invalid argument")
-  withoutResult <$> readFrame stopped PremultipliedRGBA (w, h) >>= (@?= Left "invalid argument")
+  void <$> readFrame stopped PremultipliedRGBA (w, h) >>= (@?= Left "invalid argument")
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  withoutResult <$> openFrames (options defaultLimits Right) (const Animation) jpeg >>= (@?= Left "invalid decode options")
+  void <$> openFrames (options defaultLimits Right) (const Animation) jpeg >>= (@?= Left "invalid decode options")
 
 unit_webpAnimation :: IO ()
 unit_webpAnimation = do
@@ -426,7 +426,7 @@ unit_frameLimits = do
   budgeted <- either assertFailure pure =<< openFramesWithBudget unlimitedBudget {base = 500000} (options defaultLimits {timeoutMs = 0} Right) (const Animation) dots
   small <- replicateM 100 $ readFrame budgeted PremultipliedRGBA (1024, 1024)
   assertBool "each 1x1 frame decoded within its own budget" $ all isRight small
-  replicateM 2 (withoutResult <$> readFrame budgeted PremultipliedRGBA (1024, 1024)) >>= (@?= replicate 2 (Left "budget exceeded"))
+  replicateM 2 (void <$> readFrame budgeted PremultipliedRGBA (1024, 1024)) >>= (@?= replicate 2 (Left "budget exceeded"))
   wide <- evaluate $ gifWiderThanCanvas 1000000
   deadlined <- either assertFailure pure =<< openFramesWithBudget unlimitedBudget (options defaultLimits {timeoutMs = 100} Right) (const Animation) wide
   threadDelay 200000
@@ -441,7 +441,7 @@ unit_frameLimits = do
   assertBool ("an animation read in " <> show t3 <> " s, longer than one deadline") $ t3 > 0.05
   assertBool "every frame decoded" $ all isRight read'
   where
-    timedFrame frames size = timed $ withoutResult <$> readFrame frames PremultipliedRGBA size
+    timedFrame frames size = timed $ void <$> readFrame frames PremultipliedRGBA size
     noise x y = fromIntegral ((x * 1103515245 + y * 12345 + x * y * 2654435761) `shiftR` 11)
 
 unit_frameSessions :: IO ()
@@ -598,9 +598,6 @@ timed action = do
   result <- action
   end <- getMonotonicTimeNSec
   pure (result, fromIntegral (end - start) / 1e9)
-
-withoutResult :: Either String a -> Either String ()
-withoutResult = fmap (const ())
 
 readFrame :: Frames -> PixelFormat -> (Int, Int) -> IO (Either String (V.Vector Word8, Int))
 readFrame frames pixelFormat (w, h) = do
