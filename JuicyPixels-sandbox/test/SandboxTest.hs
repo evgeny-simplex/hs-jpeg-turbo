@@ -330,9 +330,9 @@ unit_gifStillFrames = forM_ generatedGifs \gif -> forM_ [id, halve, \(w, h) -> (
 
 unit_fullSizeStillFrames :: IO ()
 unit_fullSizeStillFrames = do
-  let size@(w, _) = (4320, 4320)
+  let size = (4320, 4320)
       rgb = photo size
-      gif = gifOf size LoopingNever [gifFrame (0, 0) size Nothing DisposalAny \x y -> fromIntegral (((y * w + x) * 2654435761) `shiftR` 24)]
+      gif = gifOf size LoopingNever [gifFrame (0, 0) size Nothing DisposalAny noise]
   jpeg <- turboJpeg TJ2.TJPF_RGB TJ2.TJSAMP_420 mempty size (imageData rgb)
   outcomes <- forM [("JPEG", jpeg), ("PNG", BL.toStrict $ encodePng rgb), ("GIF", gif)] \(name, input) -> do
     (_, image, _) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) input
@@ -451,7 +451,6 @@ unit_frameLimits = do
   assertBool "every frame decoded" $ all isRight read'
   where
     timedFrame frames size = timed $ void <$> readFrame frames PremultipliedRGBA size
-    noise x y = fromIntegral ((x * 1103515245 + y * 12345 + x * y * 2654435761) `shiftR` 11)
 
 unit_frameSessions :: IO ()
 unit_frameSessions = do
@@ -719,6 +718,9 @@ gifPalette = generateImage (\i _ -> PixelRGB8 (fromIntegral i) (fromIntegral $ i
 gifFrame :: (Int, Int) -> (Int, Int) -> Maybe Int -> GifDisposalMethod -> (Int -> Int -> Pixel8) -> GifFrame
 gifFrame (x, y) (w, h) transparent disposal pixel =
   GifFrame {gfXOffset = x, gfYOffset = y, gfPalette = Nothing, gfTransparent = transparent, gfDelay = 4, gfDisposal = disposal, gfPixels = generateImage pixel w h}
+
+noise :: Int -> Int -> Pixel8
+noise x y = fromIntegral ((x * 1103515245 + y * 12345 + x * y * 2654435761) `shiftR` 11)
 
 generatedGifs :: [ByteString]
 generatedGifs =
