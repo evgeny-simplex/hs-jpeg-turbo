@@ -124,7 +124,8 @@ jobs:
           "${CC:-cc}" -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c ${LDFLAGS:-} -lm -o dist-newstyle/webp-encode.exe
           dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
 
-      - name: Clone the GIF test suite of pygif
+      - &gif-test-suite
+        name: Clone the GIF test suite of pygif
         run: |
           git clone --quiet https://github.com/robert-ancell/pygif "$RUNNER_TEMP/pygif"
           git -C "$RUNNER_TEMP/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
@@ -364,7 +365,9 @@ jobs:
 
       - *webp-test-data
 
-      - name: Encode the workloads and the largest picked images, copy the libwebp test data
+      - *gif-test-suite
+
+      - name: Encode the workloads, the animations and the largest picked images, copy the libwebp test data and the GIF test suite
         run: bash .github/scripts/sandbox-fixtures.sh "$RUNNER_TEMP/sandbox-fixtures"
 
       - name: Decode the corpus in the reference build of the sandbox

@@ -12,9 +12,7 @@ tmp=$RUNNER_TEMP/fixtures
 rm -rf "$out" "$tmp"
 mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/animations" "$out/gif-suite" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
-git clone --quiet https://github.com/robert-ancell/pygif "$tmp/pygif"
-git -C "$tmp/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
-cp "$tmp"/pygif/test-suite/*.gif "$out/gif-suite/"
+cp "$GIF_TEST_SUITE"/*.gif "$out/gif-suite/"
 python3 -I .github/scripts/gif-workloads.py "$out/animations"
 curl -fsSL -o "$tmp/$release.tar.gz" "$url"
 echo "1c5ffab71efecefa0e3c23516c3a3a1dccb45cc310ae1095c6f14ae268e38067  $tmp/$release.tar.gz" | sha256sum --check
