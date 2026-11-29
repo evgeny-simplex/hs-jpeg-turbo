@@ -11,7 +11,7 @@ import Codec.Picture.Webp qualified as Webp
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import Control.Exception (bracket, evaluate)
-import Control.Monad (forM, forM_, replicateM, void)
+import Control.Monad (forM, forM_, join, replicateM, void)
 import Data.Bifunctor (bimap, first)
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
@@ -298,8 +298,7 @@ unit_stillFrames = do
       grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 37 23)
       undeclaredAlpha = flipBit 24 4 randomAlpha
       jpegSizes = [id, \(w, h) -> ((w + 1) `div` 2, (h + 1) `div` 2)]
-      sizes = [id, \(w, h) -> (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> (min 11 w, min 7 h)]
-      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 sizes)] <> map (,sizes) (pngs <> webps <> [animatedWebp] <> generatedGifs)
+      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 frameScales)] <> map (,frameScales) (pngs <> webps <> [animatedWebp] <> generatedGifs)
   forM_ inputs \(input, scales) -> forM_ scales \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either assertFailure pure =<< decodeImage decodeOptions input
@@ -321,12 +320,14 @@ unit_stillFrames = do
     translucent = V.any (/= 255) . V.ifilter (\i _ -> i `mod` 4 == 3) . imageData . convertRGBA8
 
 unit_gifStillFrames :: IO ()
-unit_gifStillFrames = forM_ generatedGifs \gif -> forM_ [id, halve, \(w, h) -> (min 11 w, min 7 h)] \scale -> do
-  frames <- either assertFailure pure =<< openFrames (options defaultLimits (Right . scale)) (const Still) gif
-  let size = scale $ headerSize $ framesHeader frames
-  still <- readFrame frames PremultipliedRGBA size <* closeFrames frames
-  animation <- sandboxFrames scale gif
-  assertEqual ("GIF still at " <> show size <> ": the first frame of the animation") (fst . head . snd <$> animation) (fst <$> still)
+unit_gifStillFrames = do
+  dir <- getEnv "GIF_TEST_SUITE"
+  suite <- mapM B.readFile =<< testFiles dir ".gif"
+  forM_ (zip [1 :: Int ..] $ suite <> generatedGifs) \(n, gif) -> forM_ frameScales \scale -> do
+    still <- openFrames (options defaultLimits (Right . scale)) (const Still) gif >>= traverse \frames ->
+      readFrame frames PremultipliedRGBA (scale $ headerSize $ framesHeader frames) <* closeFrames frames
+    animation <- sandboxFrameResults scale gif
+    assertEqual ("GIF " <> show n <> ": the still and the first frame of the animation") (fst <$> (animation >>= head . snd)) (fst <$> join still)
 
 unit_fullSizeStillFrames :: IO ()
 unit_fullSizeStillFrames = do
@@ -412,9 +413,9 @@ unit_gifConformance = do
 unit_gifNative :: IO ()
 unit_gifNative = do
   dir <- getEnv "GIF_TEST_SUITE"
-  suite <- mapM (B.readFile . (dir </>)) . sort . filter (".gif" `isSuffixOf`) =<< listDirectory dir
+  suite <- mapM B.readFile =<< testFiles dir ".gif"
   let tolerance = if nativeNeon then 3 else 0
-  forM_ (zip [1 :: Int ..] $ suite <> generatedGifs) \(n, gif) -> forM_ [(0, id), (tolerance, halve), (tolerance, \(w, h) -> (min 11 w, min 7 h))] \(close, scale) ->
+  forM_ (zip [1 :: Int ..] $ suite <> generatedGifs) \(n, gif) -> forM_ (zip (0 : repeat tolerance) frameScales) \(close, scale) ->
     sandboxFrameResults scale gif >>= \case
       Left e -> nativeGifFrames (1, 1) 0 gif >>= assertBool ("GIF " <> show n <> ": refused in the sandbox, " <> e <> ", opened natively") . isLeft
       Right (header@ImageHeader {frameCount}, frames) -> do
@@ -665,6 +666,9 @@ swapRedBlue rgba = V.imap (\i _ -> rgba V.! (i - i `mod` 4 + [2, 1, 0, 3] !! (i 
 
 halve :: (Int, Int) -> (Int, Int)
 halve (w, h) = (max 1 $ w `div` 2, max 1 $ h `div` 2)
+
+frameScales :: [(Int, Int) -> (Int, Int)]
+frameScales = [id, halve, \(w, h) -> (min 11 w, min 7 h)]
 
 halfDifferences :: Int -> V.Vector Word8 -> V.Vector Word8 -> V.Vector Double
 halfDifferences w canvas = V.imap deviation
