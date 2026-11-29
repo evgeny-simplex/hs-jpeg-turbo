@@ -4,13 +4,13 @@ The GIF decoder of the module is Wuffs.
 
 | Decoder | Version | Glue |
 |---|---|---|
-| Wuffs | 0.3.6 at 3bbda65f, the commit of Chrome 158 | guest/gif.c |
-| libnsgif | b9e3b0aa of 2026-11-18 | .github/scripts/gif-nsgif.c |
-| giflib | 5.2.2 | .github/scripts/gif-giflib.c |
+| Wuffs | 0.3.6 at 3bbda65f, the commit of Chrome 158 | [guest/gif.c](https://github.com/evgeny-simplex/hs-jpeg-turbo/blob/91655caf44bb02ada8bd0ec7670893ded1a3e7e7/JuicyPixels-sandbox/guest/gif.c) |
+| libnsgif | b9e3b0aa of 2026-11-18 | [.github/scripts/gif-nsgif.c](https://github.com/evgeny-simplex/hs-jpeg-turbo/blob/91655caf44bb02ada8bd0ec7670893ded1a3e7e7/.github/scripts/gif-nsgif.c) |
+| giflib | 5.2.2 | [.github/scripts/gif-giflib.c](https://github.com/evgeny-simplex/hs-jpeg-turbo/blob/91655caf44bb02ada8bd0ec7670893ded1a3e7e7/.github/scripts/gif-giflib.c) |
 
 Each glue returns the frames composited on a transparent canvas, so that the module is the same apart from the decoder.
 
-Measured in run [46140881885](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/46140881885), job "GIF decoders compared in the sandbox", at 91655ca, on Linux x86-64 (ubuntu-24.04), by .github/scripts/gif-compare.sh.
+Measured in run [46140881885](https://github.com/evgeny-simplex/hs-jpeg-turbo/actions/runs/46140881885), job "GIF decoders compared in the sandbox", at [91655ca](https://github.com/evgeny-simplex/hs-jpeg-turbo/commit/91655caf44bb02ada8bd0ec7670893ded1a3e7e7), on Linux x86-64 (ubuntu-24.04), by [.github/scripts/gif-compare.sh](https://github.com/evgeny-simplex/hs-jpeg-turbo/blob/91655caf44bb02ada8bd0ec7670893ded1a3e7e7/.github/scripts/gif-compare.sh).
 
 ## Conformance
 
