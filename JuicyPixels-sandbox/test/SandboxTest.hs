@@ -320,12 +320,21 @@ unit_stillFrames = do
       _ -> False
     translucent = V.any (/= 255) . V.ifilter (\i _ -> i `mod` 4 == 3) . imageData . convertRGBA8
 
+unit_gifStillFrames :: IO ()
+unit_gifStillFrames = forM_ generatedGifs \gif -> forM_ [id, halve, \(w, h) -> (min 11 w, min 7 h)] \scale -> do
+  frames <- either assertFailure pure =<< openFrames (options defaultLimits (Right . scale)) (const Still) gif
+  let size = scale $ headerSize $ framesHeader frames
+  still <- readFrame frames PremultipliedRGBA size <* closeFrames frames
+  animation <- sandboxFrames scale gif
+  assertEqual ("GIF still at " <> show size <> ": the first frame of the animation") (fst . head . snd <$> animation) (fst <$> still)
+
 unit_fullSizeStillFrames :: IO ()
 unit_fullSizeStillFrames = do
-  let size = (4320, 4320)
+  let size@(w, _) = (4320, 4320)
       rgb = photo size
+      gif = gifOf size LoopingNever [gifFrame (0, 0) size Nothing DisposalAny \x y -> fromIntegral (((y * w + x) * 2654435761) `shiftR` 24)]
   jpeg <- turboJpeg TJ2.TJPF_RGB TJ2.TJSAMP_420 mempty size (imageData rgb)
-  outcomes <- forM [("JPEG", jpeg), ("PNG", BL.toStrict $ encodePng rgb)] \(name, input) -> do
+  outcomes <- forM [("JPEG", jpeg), ("PNG", BL.toStrict $ encodePng rgb), ("GIF", gif)] \(name, input) -> do
     (_, image, _) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) input
     opened <- openFrames (options defaultLimits {memoryLimitMB = 128} Right) (const Still) input
     frame <- either (pure . Left) (\frames -> readFrame frames PremultipliedRGBA size <* closeFrames frames) opened
