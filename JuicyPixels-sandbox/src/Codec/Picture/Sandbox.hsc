@@ -13,6 +13,8 @@ module Codec.Picture.Sandbox
   , framesHeader
   , framesAlpha
   , framesMetadata
+  , framesPlayback
+  , framesSize
   , openFrames
   , nextFrame
   , rewindFrames
@@ -96,6 +98,8 @@ data Frames = Frames
   { framesHeader :: ImageHeader
   , framesAlpha :: Bool
   , framesMetadata :: Metadata
+  , framesPlayback :: Playback
+  , framesSize :: (Int, Int)
   , framesSession :: MVar (Maybe (ForeignPtr Sandbox))
   , framesTimeoutMs :: Int
   , framesRate :: Word64
@@ -164,10 +168,11 @@ openFramesWithBudget budget@Budget {perPixel} DecodeOptions {limits, maxPixels, 
   where
     open sessionPtr status = (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)
     start session status header s = do
-      (imageHeader@ImageHeader {format}, (width', height')) <- checkedHeader maxPixels outputSize s status header
+      (imageHeader@ImageHeader {format}, framesSize@(width', height')) <- checkedHeader maxPixels outputSize s status header
+      let framesPlayback = playback imageHeader
       ExceptT $ allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter (timeoutMs limits)
-        startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode $ playback imageHeader) deadline (perPixel format) frames
+        startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode framesPlayback) deadline (perPixel format) frames
         checkStatus s startStatus
         alpha <- liftIO (#{peek sandbox_frames, alpha} frames :: IO Word32)
         icc <- liftIO $ peekBytes frames #{peek sandbox_frames, icc} #{peek sandbox_frames, icc_size}
@@ -178,6 +183,8 @@ openFramesWithBudget budget@Budget {perPixel} DecodeOptions {limits, maxPixels, 
             { framesHeader = imageHeader
             , framesAlpha = alpha /= 0
             , framesMetadata = imageMetadata format input icc tiff
+            , framesPlayback
+            , framesSize
             , framesSession
             , framesTimeoutMs = timeoutMs limits
             , framesRate = perPixel format

@@ -336,7 +336,7 @@ unit_gifStillFrames = do
   suite <- mapM B.readFile =<< testFiles dir ".gif"
   forM_ (zip [1 :: Int ..] $ suite <> generatedGifs) \(n, gif) -> forM_ frameScales \scale -> do
     still <- openFrames (options defaultLimits (Right . scale)) (const Still) gif >>= traverse \frames ->
-      readFrame frames PremultipliedRGBA (scale $ headerSize $ framesHeader frames) <* closeFrames frames
+      readFrame frames PremultipliedRGBA (framesSize frames) <* closeFrames frames
     animation <- sandboxFrameResults scale gif
     assertEqual ("GIF " <> show n <> ": the still and the first frame of the animation") (fst <$> (animation >>= head . snd)) (fst <$> join still)
 
@@ -374,6 +374,17 @@ unit_frameRows = do
   void <$> readFrame stopped PremultipliedRGBA (w, h) >>= (@?= Left "invalid argument")
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   void <$> openFrames (options defaultLimits Right) (const Animation) jpeg >>= (@?= Left "invalid decode options")
+
+unit_framesPlaybackAndSize :: IO ()
+unit_framesPlaybackAndSize = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  png <- B.readFile $ pngDir </> "basn6a08.png"
+  let gif = head generatedGifs
+  forM_ [(jpeg, Still, (114, 75), 0), (png, Still, (16, 16), 0), (gif, Still, (32, 24), 0), (gif, Animation, (32, 24), 40)] \(input, playback, size, duration) -> do
+    frames <- either assertFailure pure =<< openFrames (options defaultLimits (\(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2))) (const playback) input
+    (framesPlayback frames, framesSize frames) @?= (playback, size)
+    fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) >>= (@?= Right duration)
+    closeFrames frames
 
 unit_webpAnimation :: IO ()
 unit_webpAnimation = do
@@ -469,17 +480,17 @@ unit_frameSessions = do
   animated <- (: generatedGifs) . head <$> webpAnimations
   expected <- mapM (sandboxFrames id) animated
   frames <- forM animated \input -> either assertFailure pure =<< openFrames (options defaultLimits Right) (const Animation) input
-  interleaved <- forM [0 .. 2 * maximum (map (frameCount . framesHeader) frames) - 1] \_ -> forM frames \f -> readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
+  interleaved <- forM [0 .. 2 * maximum (map (frameCount . framesHeader) frames) - 1] \_ -> forM frames \f -> readFrame f PremultipliedRGBA (framesSize f)
   forM_ (zip3 [1 :: Int ..] expected (transpose interleaved)) \(n, decoded, frames') ->
     case decoded of
       Right (_, single) -> assertEqual ("animation " <> show n <> " read with the others, twice") (map Right $ take (length frames') $ cycle single) frames'
       Left e -> assertFailure e
   forM_ frames \f -> do
     rewindFrames f
-    firstFrame <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
-    _ <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
+    firstFrame <- readFrame f PremultipliedRGBA (framesSize f)
+    _ <- readFrame f PremultipliedRGBA (framesSize f)
     rewindFrames f
-    again <- readFrame f PremultipliedRGBA (headerSize $ framesHeader f)
+    again <- readFrame f PremultipliedRGBA (framesSize f)
     again @?= firstFrame
     closeFrames f
   results <- replicateM 8 do
@@ -635,7 +646,7 @@ sandboxFrameResults scale input =
     Left e -> pure $ Left e
     Right frames -> do
       let header@ImageHeader {frameCount} = framesHeader frames
-      decoded <- replicateM frameCount $ readFrame frames PremultipliedRGBA (scale $ headerSize header)
+      decoded <- replicateM frameCount $ readFrame frames PremultipliedRGBA (framesSize frames)
       closeFrames frames
       pure $ Right (header, upToFailure decoded)
 
