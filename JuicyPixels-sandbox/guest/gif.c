@@ -158,13 +158,13 @@ static void close_gif(void *state)
   free(gif);
 }
 
-const char *gif_animation(const uint8_t *data, size_t size, Animation *animation)
+static const char *open_canvas(const uint8_t *data, size_t size, Gif **result)
 {
   wuffs_base__pixel_config config;
   wuffs_base__status status;
   uint32_t loops;
-  Gif *gif;
-  const char *error = open_gif(data, size, &gif, &loops);
+  const char *error = open_gif(data, size, result, &loops);
+  Gif *gif = *result;
 
   if (!error && !(gif->canvas = calloc((size_t)gif->width * gif->height, 4)))
     error = "image is too large";
@@ -173,6 +173,35 @@ const char *gif_animation(const uint8_t *data, size_t size, Animation *animation
     status = wuffs_base__pixel_buffer__set_from_slice(&gif->buffer, &config, wuffs_base__make_slice_u8(gif->canvas, (size_t)gif->width * gif->height * 4));
     error = wuffs_base__status__message(&status);
   }
+  return error;
+}
+
+const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, uint32_t *width, uint32_t *height)
+{
+  wuffs_base__status status;
+  Gif *gif;
+  const char *error = open_canvas(data, size, &gif);
+
+  if (!error) {
+    status = wuffs_gif__decoder__decode_frame(&gif->decoder, &gif->buffer, &gif->source, WUFFS_BASE__PIXEL_BLEND__SRC_OVER, wuffs_base__empty_slice_u8(), NULL);
+    if (wuffs_base__status__is_error(&status))
+      error = wuffs_base__status__message(&status);
+  }
+  if (!error) {
+    *canvas = gif->canvas;
+    *width = gif->width;
+    *height = gif->height;
+    gif->canvas = NULL;
+  }
+  close_gif(gif);
+  return error;
+}
+
+const char *gif_animation(const uint8_t *data, size_t size, Animation *animation)
+{
+  Gif *gif;
+  const char *error = open_canvas(data, size, &gif);
+
   if (error) {
     close_gif(gif);
     return error;

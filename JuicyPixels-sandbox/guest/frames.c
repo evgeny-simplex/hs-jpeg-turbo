@@ -42,28 +42,17 @@ static void unpremultiply(uint8_t *pixels, size_t count)
 
 const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Image *image)
 {
-  Animation animation;
-  const uint8_t *canvas;
-  uint32_t duration;
-  const char *error = gif_animation(data, size, &animation);
+  uint32_t canvas_width, canvas_height;
+  const char *error = gif_first_frame(data, size, &image->pixels, &canvas_width, &canvas_height);
 
-  if (error)
-    return error;
-  if (width < 1 || width > animation.width || height < 1 || height > animation.height)
+  if (!error && (width < 1 || width > canvas_width || height < 1 || height > canvas_height))
     error = "invalid decode options";
-  if (!error)
-    error = animation.next(animation.state, &canvas, &duration);
-  if (!error && !(image->pixels = malloc((size_t)width * height * 4)))
-    error = "image is too large";
-  if (!error && width == animation.width && height == animation.height)
-    memcpy(image->pixels, canvas, (size_t)width * height * 4);
-  else if (!error)
-    error = scale_pixels(canvas, animation.width, animation.height, image->pixels, width, height);
+  if (!error && (width != canvas_width || height != canvas_height))
+    error = scale_pixels(image->pixels, canvas_width, canvas_height, image->pixels, width, height);
   if (!error) {
     unpremultiply(image->pixels, (size_t)width * height);
     image->layout = LAYOUT_RGBA8;
   }
-  animation.close(animation.state);
   return error;
 }
 
