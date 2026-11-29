@@ -135,8 +135,11 @@ unit_webpMetadata = do
   forM_ [(0x28, Metadata (Just profile) (Just payload)), (0, Metadata Nothing Nothing)] \(flags, expected) -> do
     native <- Webp.decodeWebp (Webp.DecodeOptions 128 Right) (webp flags)
     sandbox <- sandboxedWith defaultLimits Right (webp flags)
+    frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) (webp flags)
     fmap (\(_, Webp.Metadata icc payload') -> Metadata icc payload') native @?= Right expected
     fmap snd sandbox @?= Right expected
+    framesMetadata frames @?= expected
+    closeFrames frames
 
 unit_truncatedAndChanged :: IO ()
 unit_truncatedAndChanged = do
