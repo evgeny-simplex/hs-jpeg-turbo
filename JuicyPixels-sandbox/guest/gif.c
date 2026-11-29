@@ -42,11 +42,9 @@ static const char *reset(Gif *gif, wuffs_base__image_config *image)
   return status.repr ? "no image in GIF" : NULL;
 }
 
-static const char *open_gif(const uint8_t *data, size_t size, Gif **result, uint32_t *loops)
+static const char *open_gif(const uint8_t *data, size_t size, Gif **result)
 {
   wuffs_base__image_config image;
-  wuffs_base__frame_config frame;
-  wuffs_base__status status;
   Gif *gif = calloc(1, sizeof(*gif));
   const char *error;
 
@@ -63,23 +61,33 @@ static const char *open_gif(const uint8_t *data, size_t size, Gif **result, uint
     return "no image in GIF";
   if (gif->width > SANDBOX_MAX_SIDE || gif->height > SANDBOX_MAX_SIDE)
     return "image side exceeds 16384";
+  return NULL;
+}
+
+static const char *count_frames(Gif *gif)
+{
+  wuffs_base__frame_config frame;
+  wuffs_base__status status;
+
   while (!(status = wuffs_gif__decoder__decode_frame_config(&gif->decoder, &frame, &gif->source)).repr)
     gif->frames++;
   if (gif->frames == 0)
     return wuffs_base__status__is_error(&status) ? wuffs_base__status__message(&status) : "no image in GIF";
-  *loops = gif->frames > 1 ? wuffs_gif__decoder__num_animation_loops(&gif->decoder) : 1;
-  return reset(gif, &image);
+  return NULL;
 }
 
 const char *gif_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops)
 {
   Gif *gif;
-  const char *error = open_gif(data, size, &gif, loops);
+  const char *error = open_gif(data, size, &gif);
 
+  if (!error)
+    error = count_frames(gif);
   if (!error) {
     *width = gif->width;
     *height = gif->height;
     *frames = (uint32_t)gif->frames;
+    *loops = gif->frames > 1 ? wuffs_gif__decoder__num_animation_loops(&gif->decoder) : 1;
   }
   free(gif);
   return error;
@@ -162,8 +170,7 @@ static const char *open_canvas(const uint8_t *data, size_t size, Gif **result)
 {
   wuffs_base__pixel_config config;
   wuffs_base__status status;
-  uint32_t loops;
-  const char *error = open_gif(data, size, result, &loops);
+  const char *error = open_gif(data, size, result);
   Gif *gif = *result;
 
   if (!error && !(gif->canvas = calloc((size_t)gif->width * gif->height, 4)))
@@ -184,8 +191,8 @@ const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, 
 
   if (!error) {
     status = wuffs_gif__decoder__decode_frame(&gif->decoder, &gif->buffer, &gif->source, WUFFS_BASE__PIXEL_BLEND__SRC_OVER, wuffs_base__empty_slice_u8(), NULL);
-    if (wuffs_base__status__is_error(&status))
-      error = wuffs_base__status__message(&status);
+    if (status.repr)
+      error = wuffs_base__status__is_error(&status) ? wuffs_base__status__message(&status) : "no image in GIF";
   }
   if (!error) {
     *canvas = gif->canvas;
@@ -199,9 +206,14 @@ const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, 
 
 const char *gif_animation(const uint8_t *data, size_t size, Animation *animation)
 {
+  wuffs_base__image_config image;
   Gif *gif;
   const char *error = open_canvas(data, size, &gif);
 
+  if (!error)
+    error = count_frames(gif);
+  if (!error)
+    error = reset(gif, &image);
   if (error) {
     close_gif(gif);
     return error;
