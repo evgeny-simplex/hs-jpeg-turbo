@@ -88,9 +88,9 @@ unit_jpegMetadata = do
         let input = B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg
         decoded <- fmap snd <$> sandboxedWith defaultLimits Right input
         frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) input
-        closeFrames frames
         exif <$> decoded @?= Right (jpegExif input)
         exif (framesMetadata frames) @?= jpegExif input
+        closeFrames frames
         pure decoded
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
