@@ -28,13 +28,15 @@ workloads=
 calibration=
 largest=
 concurrent=
+conformance_animations=
 animations=
 if [ "${BUILD_ONLY:-}" != 1 ]; then
   conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/*)
   corpus="$conformance $(ls "$FIXTURES"/workloads/*)"
   changed=$(ls $jpeg/mozjpeg/testimages/testorig.jpg $jpeg/mozjpeg/testimages/testimgari.jpg $spng/libspng/tests/images/basn6a08.png \
     $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp)
-  animations=$(ls "$FIXTURES"/animations/* "$FIXTURES"/gif-suite/*)
+  conformance_animations=$(ls "$FIXTURES"/gif-suite/* "$FIXTURES"/generated/webp-animation-*)
+  animations="$conformance_animations $(ls "$FIXTURES"/animations/*)"
   workloads=$(ls "$FIXTURES"/workloads/*)
   calibration=$(ls "$FIXTURES"/calibration/*)
   largest=$(ls "$FIXTURES"/largest/*)
@@ -103,6 +105,7 @@ check() {
   for size in $sizes; do
     mkdir -p "$out/check-$variant-$name-$size"
     "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $conformance
+    "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size $conformance_animations
   done
   if [ $variant = sandbox ] || [ "$measure" = true ]; then
     mkdir -p "$out/check-$variant-$name-4320"

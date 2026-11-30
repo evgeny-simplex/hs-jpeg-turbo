@@ -8,7 +8,7 @@ library=$(sed -n '/^library$/,/^$/p' $package/$package.cabal)
 options=$(echo "$library" | sed -n 's/^  cc-options: //p')
 sources=$(echo "$library" | grep -oE 'cbits/[^ ]+\.c' | sed "s|^|$package/|")
 inputs=$(ls jpeg-turbo/cbits/mozjpeg/testimages/*.jpg JuicyPixels-spng/cbits/libspng/tests/images/*.png "$WEBP_TEST_DATA"/*.webp)
-animations=$(ls "$FIXTURES"/animations/*.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif)
+animations=$(ls "$FIXTURES"/animations/*.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif "$FIXTURES"/generated/webp-animation-*)
 changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/logo-1630x466-alpha.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif)
 
 sanitize() {

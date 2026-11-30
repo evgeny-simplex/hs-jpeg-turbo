@@ -45,9 +45,27 @@ def vp8x(flags, width, height):
     return riff_chunk(b"VP8X", bytes([flags, 0, 0, 0]) + le(3, width - 1) + le(3, height - 1))
 
 
+def webp_animation(name, width, height, loops, frames):
+    anmf = [
+        riff_chunk(b"ANMF", le(3, x // 2) + le(3, y // 2) + le(3, w - 1) + le(3, h - 1) + le(3, duration) + bytes([flags]) + payload)
+        for (x, y), (w, h), flags, duration, payload in frames
+    ]
+    write_webp(name, [vp8x(0x12, width, height), riff_chunk(b"ANIM", le(4, 0) + le(2, loops))] + anmf)
+
+
 def animation(name, width, height, frames):
-    anmf = [riff_chunk(b"ANMF", le(3, x // 2) + le(3, y // 2) + le(3, w - 1) + le(3, h - 1) + le(3, 100) + b"\0" + still[12:]) for (x, y), (w, h), still in frames]
-    write_webp(name, [vp8x(0x12, width, height), riff_chunk(b"ANIM", le(4, 0) + le(2, 0))] + anmf)
+    webp_animation(name, width, height, 0, [(offset, size, 0, 100, still[12:]) for offset, size, still in frames])
+
+
+def image_chunks(webp):
+    found, rest = [], webp[12:]
+    while len(rest) >= 8:
+        total = 8 + int.from_bytes(rest[4:8], "little")
+        total += total % 2
+        if rest[:4] in (b"ALPH", b"VP8 ", b"VP8L"):
+            found.append(rest[:total])
+        rest = rest[total:]
+    return b"".join(found)
 
 
 def write_png(path, side, row_filter):
@@ -98,6 +116,24 @@ write_webp("webp-iccp-exif.webp", [vp8x(0x28, 128, 128), riff_chunk(b"ICCP", pro
 write_webp("webp-iccp-exif-without-flags.webp", [vp8x(0, 128, 128), riff_chunk(b"ICCP", profile), stills["test.webp"][12:], riff_chunk(b"EXIF", payload)])
 animation("webp-animation-160x150.webp", 160, 150, [((16, 8), (128, 128), stills["test.webp"]), ((0, 0), (31, 13), stills["small_31x13.webp"])])
 animation("webp-animation-37x13.webp", 37, 13, [((2, 0), (31, 13), stills["small_31x13.webp"])])
+
+conformance = []
+with open(os.path.join(out, "libwebp_tests.md5")) as f:
+    for line in f:
+        base, extension = os.path.splitext(line.split()[1])
+        if extension in (".pam", ".ppm") and base not in conformance:
+            conformance.append(base)
+for k in range(0, len(conformance), 4):
+    group = []
+    for file in conformance[k : k + 4]:
+        path = os.path.join(out, "webp", file)
+        with open(path, "rb") as f:
+            group.append((Image.open(path).size, image_chunks(f.read())))
+    placed = list(zip([(0, 0), (2, 0), (0, 2), (4, 4)], [0, 1, 2, 3], [100, 0, 10, 1000], group))
+    width = max(x + w for (x, _), _, _, ((w, _), _) in placed)
+    height = max(y + h for (_, y), _, _, ((_, h), _) in placed)
+    frames = [(offset, size, flags, duration, payload) for offset, flags, duration, (size, payload) in placed]
+    webp_animation(f"webp-animation-conformance-{k // 4 + 1:02}.webp", width + width % 2, height + height % 2, 3, frames)
 
 animations = os.path.join(out, "animations")
 small = source.resize((480, 270), Image.LANCZOS)
