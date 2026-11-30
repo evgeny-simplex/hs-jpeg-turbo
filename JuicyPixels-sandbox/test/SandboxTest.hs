@@ -245,12 +245,12 @@ unit_pngSizes = do
   sandboxedWith defaultLimits Right (pngFile [ihdr 16384 16384 16 6, idat (B.replicate 2 0), iend]) >>= (@?= Left "image is too large") . void
 
 unit_pngScaledMemory :: IO ()
-unit_pngScaledMemory = forM_ limits \(input, size, refusedMB, decodedMB) -> do
+unit_pngScaledMemory = forM_ cases \(input, size, refusedMB, decodedMB) -> do
   let decode memory = fmap (dimensions . fst) <$> sandboxedWith defaultLimits {memoryLimitMB = memory} (const $ Right size) input
   decode decodedMB >>= (@?= Right size)
   decode refusedMB >>= (@?= Left "image is too large")
   where
-    limits =
+    cases =
       [ (blank, (2048, 2048), 16, 64)
       , (blank, (1024, 1024), 2, 16)
       , (blankInterlaced, (2048, 2048), 16, 64)
