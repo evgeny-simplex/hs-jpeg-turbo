@@ -27,7 +27,6 @@ import Data.Vector.Storable qualified as V
 import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, alloca, castPtr, free, peek)
 import Foreign.C.Types (CUChar, CULong(..))
-import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -691,7 +690,9 @@ le n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [0 .. n - 1]]
 
 timed :: IO a -> IO (a, Double)
 timed action = do
-  start <- getMonotonicTimeNSec
+  start <- sandboxNowNs
   result <- action
-  end <- getMonotonicTimeNSec
+  end <- sandboxNowNs
   pure (result, fromIntegral (end - start) / 1e9)
+
+foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
