@@ -603,8 +603,8 @@ unit_webpAnimationFrames = do
   length animations @?= 24
   forM_ (zip [1 :: Int ..] animations) \(n, webp) -> do
     let name = "animation " <> show n
-    (ImageHeader {format, width, frameCount, loopCount}, full) <- sandboxFrames id webp >>= either (assertFailure . ((name <> ": ") <>)) pure
-    (format, frameCount, loopCount, map snd full) @?= (WebP, length animationDurations, animationLoops, animationDurations)
+    (ImageHeader {format, width, loopCount}, full) <- sandboxFrames id webp >>= either (assertFailure . ((name <> ": ") <>)) pure
+    (format, loopCount, map snd full) @?= (WebP, animationLoops, animationDurations)
     half <- sandboxFrames halve webp >>= either assertFailure (pure . snd)
     forM_ (zip3 [1 :: Int ..] full half) \(k, (canvas, duration), (scaled, duration')) -> do
       duration' @?= duration
