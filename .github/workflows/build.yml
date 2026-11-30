@@ -332,7 +332,7 @@ jobs:
 
       - *webp-test-data
 
-      - name: Encode the workloads and the largest picked images, copy the libwebp test data
+      - name: Encode the workloads, the largest picked images and the generated images, copy the libwebp test data and md5s
         run: bash .github/scripts/sandbox-fixtures.sh "$RUNNER_TEMP/sandbox-fixtures"
 
       - name: Decode the corpus in the reference build of the sandbox
