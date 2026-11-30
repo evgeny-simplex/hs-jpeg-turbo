@@ -605,7 +605,7 @@ unit_webpAnimationFrames = do
     let name = "animation " <> show n
     (ImageHeader {format, width, loopCount}, full) <- sandboxFrames id webp >>= either (assertFailure . ((name <> ": ") <>)) pure
     (format, loopCount, map snd full) @?= (WebP, animationLoops, animationDurations)
-    half <- sandboxFrames halve webp >>= either assertFailure (pure . snd)
+    half <- sandboxFrames halve webp >>= either (assertFailure . ((name <> " at half size: ") <>)) (pure . snd)
     forM_ (zip3 [1 :: Int ..] full half) \(k, (canvas, duration), (scaled, duration')) -> do
       duration' @?= duration
       let largest = V.maximum $ halfDifferences width canvas scaled
