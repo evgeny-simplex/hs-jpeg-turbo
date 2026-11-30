@@ -96,8 +96,6 @@ test-suite JuicyPixels-sandbox-test
       tasty-discover:tasty-discover
   build-depends:
       JuicyPixels
-    , JuicyPixels-jpeg-turbo
-    , JuicyPixels-libwebp
     , JuicyPixels-sandbox
     , JuicyPixels-spng
     , base >=4.7 && <5

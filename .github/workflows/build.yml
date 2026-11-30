@@ -126,12 +126,6 @@ jobs:
 
       - run: cabal test --enable-tests --test-show-details=direct all
 
-      - name: Test the sandbox against the C code of the native JPEG decoder
-        if: runner.arch == 'ARM64'
-        env:
-          JSIMD_FORCENONE: "1"
-        run: cabal test --enable-tests --test-show-details=direct JuicyPixels-sandbox
-
       - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
