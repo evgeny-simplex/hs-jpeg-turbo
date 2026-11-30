@@ -9,7 +9,7 @@ import Codec.Picture.Sandbox
 import Codec.Picture.Spng qualified as Spng
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (bracket, finally)
+import Control.Exception (finally)
 import Control.Monad (forM, forM_, replicateM, void)
 import Crypto.Hash.MD5 qualified as MD5
 import Data.Bifunctor (bimap)
@@ -25,14 +25,13 @@ import Data.Either (isLeft, isRight)
 import Data.List (isSuffixOf, nub, sort, transpose)
 import Data.Vector.Storable qualified as V
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, alloca, castPtr, free, nullPtr, peek, with)
+import Foreign (Ptr, alloca, castPtr, free, peek)
 import Foreign.C.Types (CUChar, CULong)
 import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeBaseName, (</>))
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, (@?=))
-import TurboJPEG2 qualified as TJ2
 
 type Samples = (String, Int, Int, V.Vector Word8)
 
@@ -72,6 +71,16 @@ unit_jpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
       _ -> assertFailure "not decoded as RGB"
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
+
+unit_jpegArithmetic :: IO ()
+unit_jpegArithmetic = do
+  arithmetic <- B.readFile $ jpegDir </> "testimgari.jpg"
+  huffman <- B.readFile $ jpegDir </> "testimgint.jpg"
+  forM_ [1, 2, 4, 8] \d -> do
+    let size (w, h) = Right ((w + d - 1) `div` d, (h + d - 1) `div` d)
+    actual <- fmap (samples . fst) <$> sandboxedWith defaultLimits size arithmetic
+    expected <- fmap (samples . fst) <$> sandboxedWith defaultLimits size huffman
+    assertBool ("arithmetic-coded JPEG decoded differently at 1/" <> show d) $ isRight actual && actual == expected
 
 unit_jpegUnsupported :: IO ()
 unit_jpegUnsupported = do
@@ -354,8 +363,7 @@ unit_limits = do
   png <- largePng
   sandboxedWith defaultLimits {memoryLimitMB = 16} Right png >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right png >>= assertBool "decoded within 256 MiB" . not . isLeft
-  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 2000 1000
-  progressive <- turboJpeg TJ2.TJPF_RGB TJ2.TJSAMP_444 TJ2.TJFLAG_PROGRESSIVE (2000, 1000) (imageData rgb)
+  progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
   sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right progressive >>= assertBool "progressive JPEG decoded within 256 MiB" . not . isLeft
   sandboxedWith defaultLimits {timeoutMs = 1} Right png >>= (@?= Left "deadline exceeded") . void
@@ -601,16 +609,6 @@ largePng :: IO ByteString
 largePng = either fail pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) image
   where
     image = generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
-
-turboJpeg :: TJ2.TJPF -> TJ2.TJSAMP -> TJ2.TJFLAG -> (Int, Int) -> V.Vector Word8 -> IO ByteString
-turboJpeg pixelFormat subsamp flags (w, h) pixels =
-  bracket TJ2.tjInitCompress TJ2.tjDestroy \tj -> with nullPtr \jpegPtr -> with 0 \sizePtr -> V.unsafeWith pixels \source -> do
-    rc <- TJ2.tjCompress2 tj (castPtr source) (fromIntegral w) 0 (fromIntegral h) pixelFormat jpegPtr sizePtr subsamp 90 flags
-    jpeg <- peek jpegPtr
-    size <- peek sizePtr
-    bytes <- if rc == 0 then B.packCStringLen (castPtr jpeg, fromIntegral size) else pure B.empty
-    TJ2.tjFree jpeg
-    if rc == 0 then pure bytes else assertFailure "JPEG encoding failed"
 
 netpbmFile :: DynamicImage -> Maybe (String, ByteString)
 netpbmFile = \case

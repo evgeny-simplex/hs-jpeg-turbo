@@ -40,14 +40,9 @@ if [ "${BUILD_ONLY:-}" != 1 ]; then
     "$FIXTURES"/largest/largest-16384x16384.jpg "$FIXTURES"/largest/lossy-8192x8192.webp "$FIXTURES"/largest/paeth-4096x4096-rgba16.png)
 fi
 
-cabal_sources() {
-  sed -n "s|^ *cbits/\\($2\\)$|\\1|p" "$1" | sed "s|^|$(dirname "$1")/cbits/|"
-}
-
 jpeg_native() {
   local arch=$1
-  cabal_sources jpeg-turbo/jpeg-turbo.cabal 'mozjpeg/[a-z0-9_-]*\.c'
-  cabal_sources jpeg-turbo/jpeg-turbo.cabal 'wrapper/[a-z0-9_-]*\.c'
+  cat $package/guest/mozjpeg.txt
   case $arch in
     aarch64) sed -n '/if arch(aarch64)/,/if arch(arm)/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p" ;;
     arm) echo $jpeg/mozjpeg/simd/arm/aarch32/jsimd.c ;;

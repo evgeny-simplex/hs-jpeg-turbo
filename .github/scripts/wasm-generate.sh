@@ -26,7 +26,7 @@ spng_sources() {
 }
 
 jpeg_sources() {
-  sed -n 's|^ *cbits/\(mozjpeg/[a-z0-9_-]*\.c\)$|\1|p; s|^ *cbits/\(wrapper/[a-z0-9_-]*\.c\)$|\1|p' jpeg-turbo/jpeg-turbo.cabal | sed "s|^|$jpeg/|"
+  cat $package/guest/mozjpeg.txt
   echo $package/guest/jpeg.c
 }
 
