@@ -14,15 +14,25 @@ package=JuicyPixels-sandbox
 webp=JuicyPixels-libwebp/cbits/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
+arm=false
+case $(uname -m) in
+  aarch64 | arm*) arm=true ;;
+esac
 sandbox_flags="-DSANDBOX -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits -I $package/cbits/wasm2c"
 sandbox_sources="$package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
+sizes="128 16 1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
+conformance=
 corpus=
+changed=
 workloads=
 calibration=
 largest=
 concurrent=
 if [ "${BUILD_ONLY:-}" != 1 ]; then
-  corpus=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/workloads/*)
+  conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/*)
+  corpus="$conformance $(ls "$FIXTURES"/workloads/*)"
+  changed=$(ls $jpeg/mozjpeg/testimages/testorig.jpg $jpeg/mozjpeg/testimages/testimgari.jpg $spng/libspng/tests/images/basn6a08.png \
+    $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp)
   workloads=$(ls "$FIXTURES"/workloads/*)
   calibration=$(ls "$FIXTURES"/calibration/*)
   largest=$(ls "$FIXTURES"/largest/*)
@@ -84,15 +94,29 @@ expect() {
 }
 
 check() {
-  local variant=$1 name=$2 side
-  for side in 16384 64; do
-    mkdir -p "$out/check-$variant-$name-$side"
-    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$side" $side $corpus $calibration
+  local variant=$1 name=$2 size
+  for size in 16384 64; do
+    mkdir -p "$out/check-$variant-$name-$size"
+    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $corpus $calibration
+  done
+  "$out/$variant-$name.exe" check-changed "$out/check-$variant-$name-16384" 16384 $changed
+  for size in $sizes; do
+    mkdir -p "$out/check-$variant-$name-$size"
+    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $conformance
   done
   if [ $variant = sandbox ] || [ "$measure" = true ]; then
     mkdir -p "$out/check-$variant-$name-4320"
     "$out/$variant-$name.exe" check "$out/check-$variant-$name-4320" 4320 $largest
   fi
+}
+
+check_jpeg_c_paths() {
+  local name=$1 size
+  for size in 16384 128 64 16; do
+    mkdir -p "$out/check-native-c-$name-$size"
+    JSIMD_FORCENONE=1 "$out/native-$name.exe" check "$out/check-native-c-$name-$size" $size $(printf '%s\n' $conformance | grep '\.jpg$')
+  done
+  JSIMD_FORCENONE=1 "$out/native-$name.exe" check-changed "$out/check-native-c-$name-16384" 16384 $(printf '%s\n' $changed | grep '\.jpg$')
 }
 
 stops() {
@@ -142,9 +166,12 @@ for config in "$@"; do
 
   export SANDBOX_STACK_KB=256
   check native "$name"
+  if [ "$arm" = true ]; then
+    check_jpeg_c_paths "$name"
+  fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference and the native outputs"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the native outputs and the md5s of the test data"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -155,7 +182,8 @@ for config in "$@"; do
     else
       expect $python -I .github/scripts/sandbox-compare.py reference "$FIXTURES/reference.tsv" "$out" "$name"
     fi
-    $python -I .github/scripts/sandbox-compare.py native "$out" "$name"
+    expect $python -I .github/scripts/sandbox-compare.py native "$out" "$name" "$(uname -m)"
+    expect $python -I .github/scripts/sandbox-compare.py md5 "$out" "$name" "$FIXTURES/libwebp_tests.md5" .github/scripts/libjpeg-turbo.md5
     echo
     echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo
@@ -164,9 +192,7 @@ for config in "$@"; do
     echo '```'
     echo
   } | tee -a "$summary"
-  for side in 16384 64 4320; do
-    rm -rf "$out/check-native-$name-$side" "$out/check-sandbox-$name-$side"
-  done
+  rm -rf "$out"/check-*
   unset SANDBOX_STACK_KB
   if [ "$measure" != true ]; then
     continue

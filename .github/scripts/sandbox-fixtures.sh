@@ -9,9 +9,12 @@ url=https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$rele
 images=https://raw.githubusercontent.com/simplex-chat/simplex-chat/8f5dfa3d4e305ec73d55c864c98f01f5db9967ba/tests/fixtures
 tmp=$RUNNER_TEMP/fixtures
 
+testimages=jpeg-turbo/cbits/mozjpeg/testimages
+
 rm -rf "$out" "$tmp"
-mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$tmp/calibration"
+mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
+cp "$WEBP_TEST_DATA/libwebp_tests.md5" "$out/"
 curl -fsSL -o "$tmp/$release.tar.gz" "$url"
 echo "1c5ffab71efecefa0e3c23516c3a3a1dccb45cc310ae1095c6f14ae268e38067  $tmp/$release.tar.gz" | sha256sum --check
 tar -xzf "$tmp/$release.tar.gz" -C "$tmp"
@@ -32,7 +35,7 @@ cp "$tmp/tall/tall-lossless.webp" "$tmp/tall/tall-lossy-alpha.webp" "$out/worklo
 
 python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/pip" install --quiet pillow==11.3.0
-"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$out" "$tmp"
+"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$out" "$tmp"
 "$bin/cwebp" -quiet -q 90 -m 0 "$tmp/largest-8192x8192.ppm" -o "$out/largest/lossy-8192x8192.webp"
 "$bin/cwebp" -quiet -lossless -z 0 "$tmp/largest-16383x16383.ppm" -o "$out/largest/largest-16383x16383-lossless.webp"
 rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"
@@ -41,10 +44,16 @@ work=$tmp/calibration
 calibration=$out/calibration
 "$tmp/venv/bin/python" -I .github/scripts/sandbox-calibration.py "$work" "$calibration"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
-  -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=0 > /dev/null
-cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static --parallel > /dev/null
+  -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
+cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null
 cjpeg=$tmp/mozjpeg/cjpeg-static
 jpegtran=$tmp/mozjpeg/jpegtran-static
+gcc -O2 -I jpeg-turbo/cbits/mozjpeg .github/scripts/jpeg-fixtures.c "$tmp/mozjpeg/libturbojpeg.a" -o "$tmp/jpeg-fixtures.exe"
+"$tmp/jpeg-fixtures.exe" "$testimages/testorig.ppm" "$out/generated"
+"$cjpeg" -revert -rgb -dct int -icc "$testimages/test1.icc" -outfile "$out/generated/libjpeg-turbo-rgb-islow.jpg" "$testimages/testorig.ppm"
+"$cjpeg" -revert -sample 1x2 -dct int -outfile "$out/generated/libjpeg-turbo-440-islow.jpg" "$testimages/testorig.ppm"
+"$cjpeg" -revert -gray -dct int -outfile "$out/generated/libjpeg-turbo-gray-islow.jpg" "$testimages/testorig.ppm"
+grep '\.jpg$' .github/scripts/libjpeg-turbo.md5 | (cd "$out/generated" && md5sum --check)
 for coding in huffman arithmetic; do
   flag=
   if [ $coding = arithmetic ]; then
@@ -75,9 +84,9 @@ gcc -O2 -I "$webp" -I "$webp/src" "$webp"/src/*/*.c "$webp"/sharpyuv/*.c .github
 "$tmp/webp-craft.exe" "$calibration/crafted-webp-chunks-1MiB-16x16.webp" lossless 16 16 0 1048576
 
 {
-  echo "### Sandbox workloads, the largest picked images and the budget calibration"
+  echo "### Sandbox workloads, the largest picked images, the budget calibration and the generated images"
   echo '```'
-  for file in "$out"/workloads/* "$out"/largest/* "$out"/calibration/*; do
+  for file in "$out"/workloads/* "$out"/largest/* "$out"/calibration/* "$out"/generated/*; do
     echo "$(sha256sum "$file" | cut -c1-16) $(wc -c < "$file") $(basename "$file")"
   done
   echo '```'

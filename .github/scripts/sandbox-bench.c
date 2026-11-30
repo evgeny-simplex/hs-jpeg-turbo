@@ -13,12 +13,16 @@
 #endif
 
 typedef struct {
-  uint8_t *pixels;
-  uint32_t format, image_width, image_height, width, height, channels;
+  uint8_t *pixels, *icc, *exif;
+  uint32_t format, image_width, image_height, width, height, channels, icc_size, exif_size;
   uint64_t iterations, memory;
   int status;
   char message[SANDBOX_MESSAGE_SIZE];
 } Result;
+
+typedef struct {
+  uint32_t max_side, width, height;
+} Request;
 
 static sandbox_limits limits;
 static uint64_t per_pixel, deadline_ms;
@@ -71,13 +75,45 @@ static uint32_t layout_channels(uint32_t layout)
   return layout == LAYOUT_Y8 ? 1 : layout == LAYOUT_RGB8 ? 3 : 4;
 }
 
-static void output_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, uint32_t *w, uint32_t *h)
+static Request request_of(const char *size)
+{
+  Request request = {0, 0, 0};
+
+  if (sscanf(size, "%ux%u", &request.width, &request.height) != 2) {
+    request.width = request.height = 0;
+    request.max_side = (uint32_t)atoi(size);
+  }
+  return request;
+}
+
+static uint8_t *copy_of(const uint8_t *bytes, size_t size)
+{
+  uint8_t *copy = malloc(size ? size : 1);
+
+  if (copy && size)
+    memcpy(copy, bytes, size);
+  return copy;
+}
+
+static void release(Result *r)
+{
+  free(r->pixels);
+  free(r->icc);
+  free(r->exif);
+}
+
+static void output_size(uint32_t format, uint32_t width, uint32_t height, const Request *request, uint32_t *w, uint32_t *h)
 {
   uint32_t halvings = 0, d;
 
+  if (request->width) {
+    *w = width < request->width ? width : request->width;
+    *h = height < request->height ? height : request->height;
+    return;
+  }
   *w = width;
   *h = height;
-  while ((*w > max_side || *h > max_side) && *w > 1 && *h > 1) {
+  while ((*w > request->max_side || *h > request->max_side) && *w > 1 && *h > 1) {
     *w = (*w + 1) / 2;
     *h = (*h + 1) / 2;
     halvings++;
@@ -90,7 +126,7 @@ static void output_size(uint32_t format, uint32_t width, uint32_t height, uint32
 }
 
 #ifdef SANDBOX
-static sandbox *open_and_decode(const uint8_t *data, size_t size, uint32_t max_side, const sandbox_limits *session_limits, Result *r)
+static sandbox *open_and_decode(const uint8_t *data, size_t size, const Request *request, const sandbox_limits *session_limits, Result *r)
 {
   sandbox *session = NULL;
   sandbox_header header;
@@ -103,15 +139,16 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, uint32_t max_s
     r->format = header.format;
     r->image_width = header.width;
     r->image_height = header.height;
-    output_size(header.format, header.width, header.height, max_side, &w, &h);
+    output_size(header.format, header.width, header.height, request, &w, &h);
     r->status = sandbox_decode(session, w, h, per_pixel, &image);
     if (r->status == 0) {
       r->width = w;
       r->height = h;
       r->channels = layout_channels(image.layout);
-      if ((r->pixels = malloc((size_t)w * h * r->channels)))
-        memcpy(r->pixels, image.pixels, (size_t)w * h * r->channels);
-      else
+      r->icc_size = image.icc_size;
+      r->exif_size = image.exif_size;
+      if (!(r->pixels = copy_of(image.pixels, (size_t)w * h * r->channels)) || !(r->icc = copy_of(image.icc, image.icc_size)) ||
+          !(r->exif = copy_of(image.exif, image.exif_size)))
         r->status = SANDBOX_OUT_OF_MEMORY;
     }
   }
@@ -124,9 +161,9 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, uint32_t max_s
   return session;
 }
 
-static void decode(const uint8_t *data, size_t size, uint32_t max_side, Result *r)
+static void decode(const uint8_t *data, size_t size, const Request *request, Result *r)
 {
-  sandbox_close(open_and_decode(data, size, max_side, call_limits(sandbox_now_ns()), r));
+  sandbox_close(open_and_decode(data, size, request, call_limits(sandbox_now_ns()), r));
 }
 #else
 const char *guest_message(const char *text)
@@ -137,7 +174,7 @@ const char *guest_message(const char *text)
   return message;
 }
 
-static void decode(const uint8_t *data, size_t size, uint32_t max_side, Result *r)
+static void decode(const uint8_t *data, size_t size, const Request *request, Result *r)
 {
   Image image = {0};
   const char *error;
@@ -149,7 +186,7 @@ static void decode(const uint8_t *data, size_t size, uint32_t max_side, Result *
           : r->format == FORMAT_PNG ? png_header(data, size, &r->image_width, &r->image_height)
                                     : webp_header(data, size, &r->image_width, &r->image_height);
   if (!error) {
-    output_size(r->format, r->image_width, r->image_height, max_side, &w, &h);
+    output_size(r->format, r->image_width, r->image_height, request, &w, &h);
     error = r->format == FORMAT_JPEG ? jpeg_decode(data, size, w, h, (uint32_t)(limits.memory_limit >> 20), &image)
             : r->format == FORMAT_PNG ? png_decode(data, size, w, h, &image)
                                       : webp_decode(data, size, w, h, &image);
@@ -164,6 +201,10 @@ static void decode(const uint8_t *data, size_t size, uint32_t max_side, Result *
   }
   r->pixels = image.pixels;
   r->channels = layout_channels(image.layout);
+  r->icc_size = (uint32_t)image.icc_size;
+  r->exif_size = (uint32_t)image.exif_size;
+  if (!(r->icc = copy_of(image.icc, image.icc_size)) || !(r->exif = copy_of(image.exif, image.exif_size)))
+    r->status = SANDBOX_OUT_OF_MEMORY;
   if (r->format == FORMAT_PNG)
     free((void *)image.icc);
 }
@@ -176,30 +217,35 @@ static int compare_doubles(const void *a, const void *b)
   return (x > y) - (x < y);
 }
 
-static void check(const char *dir, uint32_t max_side, int count, char **paths)
+static int write_result(FILE *out, const Result *r)
 {
-  char output[4096];
-  size_t size;
-  unsigned char *data;
-  Result r;
-  FILE *out;
-  int k;
+  const size_t samples = (size_t)r->width * r->height * r->channels;
 
-  for (k = 0; k < count; k++) {
-    data = read_file(paths[k], &size);
-    decode(data, size, max_side, &r);
-    snprintf(output, sizeof(output), "%s/%s.out", dir, base_name(paths[k]));
-    if (!(out = fopen(output, "wb")) || fprintf(out, "%d %u %u %u\n", r.status, r.width, r.height, r.channels) < 0 ||
-        (r.status == 0 && fwrite(r.pixels, (size_t)r.width * r.channels, r.height, out) != r.height) || fclose(out) != 0) {
-      perror(output);
-      exit(1);
-    }
-    free(r.pixels);
-    free(data);
-  }
+  if (r->status)
+    return fprintf(out, "%d 0 0 0 0 0 0 0\n%s", r->status, r->message) >= 0;
+  return fprintf(out, "0 %u %u %u %u %u %u %u\n", r->image_width, r->image_height, r->width, r->height, r->channels, r->icc_size, r->exif_size) >= 0 &&
+         fwrite(r->pixels, 1, samples, out) == samples && fwrite(r->icc, 1, r->icc_size, out) == r->icc_size &&
+         fwrite(r->exif, 1, r->exif_size, out) == r->exif_size;
 }
 
-static void time_files(int repeat, uint32_t max_side, int count, char **paths)
+typedef void (*Visit)(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request);
+
+static void check_file(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
+{
+  char output[4300];
+  Result r;
+  FILE *out;
+
+  decode(data, size, request, &r);
+  snprintf(output, sizeof(output), "%s/%s.out", dir, name);
+  if (!(out = fopen(output, "wb")) || !write_result(out, &r) || fclose(out) != 0) {
+    perror(output);
+    exit(1);
+  }
+  release(&r);
+}
+
+static void time_files(int repeat, const Request *request, int count, char **paths)
 {
   double *times = malloc(sizeof(double) * repeat);
   size_t size;
@@ -212,9 +258,9 @@ static void time_files(int repeat, uint32_t max_side, int count, char **paths)
     data = read_file(paths[k], &size);
     for (i = 0; i < repeat; i++) {
       start = sandbox_now_ns();
-      decode(data, size, max_side, &r);
+      decode(data, size, request, &r);
       times[i] = (double)(sandbox_now_ns() - start);
-      free(r.pixels);
+      release(&r);
       if (r.status != 0) {
         fprintf(stderr, "%s: status %d %s\n", paths[k], r.status, r.message);
         exit(1);
@@ -228,19 +274,20 @@ static void time_files(int repeat, uint32_t max_side, int count, char **paths)
   free(times);
 }
 
-static void count_file(const char *name, const unsigned char *data, size_t size, uint32_t max_side)
+static void count_file(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
 {
   Result r;
   uint64_t start = sandbox_now_ns();
 
-  decode(data, size, max_side, &r);
-  printf("%s\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%llu\t%s\n", name, r.format, max_side, size, (unsigned long long)r.image_width * r.image_height,
+  (void)dir;
+  decode(data, size, request, &r);
+  printf("%s\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%llu\t%s\n", name, r.format, request->max_side, size, (unsigned long long)r.image_width * r.image_height,
          (unsigned long long)r.width * r.height, r.status, (unsigned long long)r.iterations, (unsigned long long)(sandbox_now_ns() - start),
          r.message);
-  free(r.pixels);
+  release(&r);
 }
 
-static void count_files(uint32_t max_side, int changed, int count, char **paths)
+static void each_file(Visit visit, const char *dir, const Request *request, int changed, int count, char **paths)
 {
   char name[4200];
   size_t size, k;
@@ -250,16 +297,16 @@ static void count_files(uint32_t max_side, int changed, int count, char **paths)
   for (i = 0; i < count; i++) {
     data = read_file(paths[i], &size);
     if (!changed) {
-      count_file(base_name(paths[i]), data, size, max_side);
+      visit(dir, base_name(paths[i]), data, size, request);
     } else {
       copy = malloc(size ? size : 1);
       for (k = 0; k < 32; k++) {
         snprintf(name, sizeof(name), "%s#truncated%zu", base_name(paths[i]), k);
-        count_file(name, k ? data : NULL, size * k / 32, max_side);
+        visit(dir, name, k ? data : NULL, size * k / 32, request);
         memcpy(copy, data, size);
         copy[(size - 1) * k / 31] ^= (unsigned char)(1u << (k % 8));
         snprintf(name, sizeof(name), "%s#changed%zu", base_name(paths[i]), k);
-        count_file(name, copy, size, max_side);
+        visit(dir, name, copy, size, request);
       }
       free(copy);
     }
@@ -268,6 +315,8 @@ static void count_files(uint32_t max_side, int changed, int count, char **paths)
 }
 
 #ifdef SANDBOX
+static const Request display_size = {4320, 0, 0}, full_size = {16384, 0, 0};
+
 static int report_stops(const char *what, int repeat, double *elapsed, double *late, int *statuses, int expected)
 {
   int i, unexpected = 0;
@@ -298,8 +347,8 @@ static int stop(const char *what, int repeat, const char *path)
   for (i = 0; i < repeat; i++) {
     start = sandbox_now_ns();
     if (path) {
-      decode(data, size, 4320, &r);
-      free(r.pixels);
+      decode(data, size, &display_size, &r);
+      release(&r);
       statuses[i] = r.status;
     } else {
       statuses[i] = sandbox_spin(call_limits(start), message);
@@ -362,7 +411,7 @@ static int memory(const char *failure, const char *path)
   size_t size;
   unsigned char *data = read_file(path, &size);
   Result full, r;
-  sandbox *session = open_and_decode(data, size, 16384, &limits, &full);
+  sandbox *session = open_and_decode(data, size, &full_size, &limits, &full);
   int expected = SANDBOX_OUT_OF_MEMORY, failed;
 
   getrlimit(RLIMIT_DATA, &initial);
@@ -374,13 +423,13 @@ static int memory(const char *failure, const char *path)
     limited.rlim_cur = data_bytes() + full.memory / 2;
   }
   setrlimit(RLIMIT_DATA, &limited);
-  sandbox_close(open_and_decode(data, size, 16384, &session_limits, &r));
+  sandbox_close(open_and_decode(data, size, &full_size, &session_limits, &r));
   setrlimit(RLIMIT_DATA, &initial);
   failed = full.status != 0 || r.status != expected || r.memory == full.memory;
   printf("memory %s\t%s\tstatus %d %s\tlinear memory %llu of %llu bytes\n", failure, base_name(path), r.status, r.message, (unsigned long long)r.memory,
          (unsigned long long)full.memory);
-  free(r.pixels);
-  free(full.pixels);
+  release(&r);
+  release(&full);
   sandbox_close(session);
   free(data);
   return failed;
@@ -412,10 +461,10 @@ static void wait_for_jobs(int finished)
 static void *decode_job(void *argument)
 {
   Job *job = argument;
-  sandbox *session = open_and_decode(job->data, job->size, 4320, &limits, &job->result);
+  sandbox *session = open_and_decode(job->data, job->size, &display_size, &limits, &job->result);
 
   wait_for_jobs(1);
-  free(job->result.pixels);
+  release(&job->result);
   sandbox_close(session);
   return NULL;
 }
@@ -462,21 +511,22 @@ static int concurrent(int threads, const char *path)
 
 static int run(int argc, char **argv)
 {
+  Request request;
+
   read_limits();
-  if (argc >= 4 && !strcmp(argv[1], "check")) {
-    check(argv[2], (uint32_t)atoi(argv[3]), argc - 4, argv + 4);
+  if (argc >= 4 && (!strcmp(argv[1], "check") || !strcmp(argv[1], "check-changed"))) {
+    request = request_of(argv[3]);
+    each_file(check_file, argv[2], &request, !strcmp(argv[1], "check-changed"), argc - 4, argv + 4);
     return 0;
   }
   if (argc >= 4 && !strcmp(argv[1], "time")) {
-    time_files(atoi(argv[2]), (uint32_t)atoi(argv[3]), argc - 4, argv + 4);
+    request = request_of(argv[3]);
+    time_files(atoi(argv[2]), &request, argc - 4, argv + 4);
     return 0;
   }
-  if (argc >= 3 && !strcmp(argv[1], "count")) {
-    count_files((uint32_t)atoi(argv[2]), 0, argc - 3, argv + 3);
-    return 0;
-  }
-  if (argc >= 3 && !strcmp(argv[1], "count-changed")) {
-    count_files((uint32_t)atoi(argv[2]), 1, argc - 3, argv + 3);
+  if (argc >= 3 && (!strcmp(argv[1], "count") || !strcmp(argv[1], "count-changed"))) {
+    request = request_of(argv[2]);
+    each_file(count_file, NULL, &request, !strcmp(argv[1], "count-changed"), argc - 3, argv + 3);
     return 0;
   }
 #ifdef SANDBOX
@@ -497,8 +547,8 @@ static int run(int argc, char **argv)
     return concurrent(atoi(argv[2]), argv[3]);
 #endif
 #endif
-  fprintf(stderr, "usage: %s check DIR MAXSIDE FILE... | time REPEAT MAXSIDE FILE... | count MAXSIDE FILE... | count-changed MAXSIDE FILE... | spin REPEAT | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE\n",
+  fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | spin REPEAT | "
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
 }

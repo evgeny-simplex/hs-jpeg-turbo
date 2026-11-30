@@ -1,41 +1,72 @@
 import hashlib
 import os
+import re
 import sys
 
-SIDES = {"16384": "full size", "64": "sides of at most 64", "4320": "the largest picked images, sides of at most 4320"}
+FULL = "16384"
+LARGEST = "4320"
+LIMITS = {-8: "the memory limit"}
 
 
-def directory(out, variant, name, side):
-    return os.path.join(out, f"check-{variant}-{name}-{side}")
+def title(size):
+    if size == FULL:
+        return "full size"
+    if size == LARGEST:
+        return "the largest picked images, sides of at most 4320"
+    if "x" in size:
+        return f"at most {size}"
+    return f"sides of at most {size}"
+
+
+def directories(out, variant, name):
+    pattern = re.compile(rf"check-{re.escape(variant)}-{re.escape(name)}-(\d+(?:x\d+)?)")
+    found = {}
+    for entry in sorted(os.listdir(out)):
+        match = pattern.fullmatch(entry)
+        if match:
+            found[match.group(1)] = os.path.join(out, entry)
+    return found
 
 
 def read(path):
     with open(path, "rb") as f:
-        header = f.readline().split()
-        return [int(x) for x in header], f.read()
+        header = f.readline()
+        payload = f.read()
+    status, image_width, image_height, width, height, channels, icc, exif = map(int, header.split())
+    samples = width * height * channels
+    return {
+        "status": status,
+        "image": (image_width, image_height),
+        "size": (width, height, channels),
+        "samples": payload[:samples],
+        "metadata": (payload[samples : samples + icc], payload[samples + icc : samples + icc + exif]),
+        "message": payload.decode(errors="replace") if status else "",
+    }
+
+
+def kind(file):
+    return file[: -len(".out")].split("#")[0].rsplit(".", 1)[-1].upper()
 
 
 def outputs(out, name):
-    for side in SIDES:
-        sandbox = directory(out, "sandbox", name, side)
-        if os.path.isdir(sandbox):
-            for file in sorted(os.listdir(sandbox)):
-                with open(os.path.join(sandbox, file), "rb") as f:
-                    data = f.read()
-                yield (side, file), (data.split(b"\n", 1)[0].decode(), hashlib.sha256(data).hexdigest())
+    for size, sandbox in directories(out, "sandbox", name).items():
+        for file in sorted(os.listdir(sandbox)):
+            with open(os.path.join(sandbox, file), "rb") as f:
+                data = f.read()
+            yield (size, file), (data.split(b"\n", 1)[0].decode(), hashlib.sha256(data).hexdigest())
 
 
 def manifest(out, name):
-    for (side, file), (header, digest) in outputs(out, name):
-        print(f"{side}\t{file}\t{header}\t{digest}")
+    for (size, file), (header, digest) in outputs(out, name):
+        print(f"{size}\t{file}\t{header}\t{digest}")
     return 0
 
 
 def reference(path, out, name):
     expected = {}
     for line in open(path):
-        side, file, header, digest = line.rstrip("\n").split("\t")
-        expected[(side, file)] = (header, digest)
+        size, file, header, digest = line.rstrip("\n").split("\t")
+        expected[(size, file)] = (header, digest)
     actual = dict(outputs(out, name))
     missing = sorted(key for key in expected if key not in actual)
     different = sorted(key for key in expected if key in actual and actual[key] != expected[key])
@@ -44,56 +75,120 @@ def reference(path, out, name):
         print(f"- reference outputs: none in {path}")
         return 1
     print(f"- reference outputs: {len(expected) - len(missing) - len(different)} of {len(expected)} identical, {len(different)} different, {len(missing)} missing; {extra} outputs without a reference")
-    for side, file in different:
-        print(f"  - {file}, {SIDES[side]}: status and size {actual[(side, file)][0]}, reference {expected[(side, file)][0]}")
-    for side, file in missing:
-        print(f"  - {file}, {SIDES[side]}: missing")
+    for size, file in different:
+        print(f"  - {file}, {title(size)}: header {actual[(size, file)][0]}, reference {expected[(size, file)][0]}")
+    for size, file in missing:
+        print(f"  - {file}, {title(size)}: missing")
     return 1 if missing or different else 0
 
 
-def native(out, name):
-    for side, title in SIDES.items():
-        native_dir, sandbox_dir = directory(out, "native", name, side), directory(out, "sandbox", name, side)
-        if not (os.path.isdir(native_dir) and os.path.isdir(sandbox_dir)):
-            continue
-        counts, notes = {}, []
-        for file in sorted(os.listdir(native_dir)):
-            kind = file.rsplit(".", 2)[-2].upper()
-            entry = counts.setdefault(kind, {"files": 0, "identical": 0, "within 2": 0, "different": 0, "both refused": 0, "native refused": 0, "sandbox refused": 0, "max": 0})
-            entry["files"] += 1
-            (status, *dims), native_samples = read(os.path.join(native_dir, file))
-            (status2, *dims2), sandbox_samples = read(os.path.join(sandbox_dir, file))
-            if status and status2:
-                entry["both refused"] += 1
-            elif status:
-                entry["native refused"] += 1
-                notes.append(f"{file}: native status {status}")
-            elif status2:
-                entry["sandbox refused"] += 1
-                notes.append(f"{file}: sandbox status {status2}")
-            elif dims != dims2 or len(native_samples) != len(sandbox_samples):
-                entry["different"] += 1
-                notes.append(f"{file}: native {dims}, sandbox {dims2}")
-            elif native_samples != sandbox_samples:
-                count = largest = 0
-                for a, b in zip(native_samples, sandbox_samples):
-                    if a != b:
-                        count += 1
-                        largest = max(largest, abs(a - b))
-                entry["max"] = max(entry["max"], largest)
-                if largest <= 2:
-                    entry["within 2"] += 1
-                else:
-                    entry["different"] += 1
-                    uniform = native_samples.count(native_samples[:1]) == len(native_samples)
-                    notes.append(f"{file}: {count} of {len(native_samples)} samples differ, by up to {largest}" + (f"; every native sample is {native_samples[0]}" if uniform else ""))
-            else:
-                entry["identical"] += 1
-        print(f"- {title}: " + "; ".join(f"{kind}: " + ", ".join(f"{v} {k}" for k, v in entry.items() if v) for kind, entry in counts.items()))
-        for note in notes:
-            print(f"  - {note}")
+def tolerance(file, native, simd, arm):
+    if not arm:
+        return 0
+    if kind(file) == "JPG" and "#" in file and simd:
+        return 255
+    if kind(file) == "WEBP" and native["image"] != native["size"][:2]:
+        return 3
     return 0
 
 
+def compare(file, native, sandbox, simd, arm):
+    changed = "#" in file
+    if native["status"] and sandbox["status"]:
+        if sandbox["status"] == -7 and native["message"] != sandbox["message"]:
+            return "different messages", f"native {native['message']!r}, sandbox {sandbox['message']!r}", True
+        return "both refused", None, False
+    if native["status"]:
+        return "native refused", f"native {native['message']!r}", True
+    if sandbox["status"]:
+        if changed:
+            return "sandbox refused a changed input", None, False
+        if sandbox["status"] in LIMITS:
+            return f"sandbox stopped at {LIMITS[sandbox['status']]}", f"sandbox {sandbox['message']!r}", False
+        return "sandbox refused", f"sandbox status {sandbox['status']} {sandbox['message']!r}", True
+    if native["image"] != sandbox["image"] or native["size"] != sandbox["size"]:
+        return "different sizes", f"native {native['image']} {native['size']}, sandbox {sandbox['image']} {sandbox['size']}", True
+    if native["metadata"] != sandbox["metadata"]:
+        return "different metadata", "the ICC profiles or EXIF payloads differ", True
+    if native["samples"] == sandbox["samples"]:
+        return "identical", None, False
+    largest = max(abs(a - b) for a, b in zip(native["samples"], sandbox["samples"]))
+    allowed = tolerance(file, native, simd, arm)
+    count = sum(1 for a, b in zip(native["samples"], sandbox["samples"]) if a != b)
+    note = f"{count} of {len(native['samples'])} samples differ, by up to {largest}"
+    if largest <= allowed:
+        return f"within {allowed}", None, False
+    return "different", note, True
+
+
+def native(out, name, machine):
+    arm = machine.lower().startswith(("aarch64", "arm"))
+    sandboxes = directories(out, "sandbox", name)
+    failed = False
+    for variant, simd in [("native", True), ("native-c", False)]:
+        for size, native_dir in directories(out, variant, name).items():
+            counts, notes = {}, []
+            for file in sorted(os.listdir(native_dir)):
+                sandbox_path = os.path.join(sandboxes.get(size, ""), file)
+                entry = counts.setdefault(kind(file), {})
+                if not os.path.isfile(sandbox_path):
+                    outcome, note, failure = "missing in the sandbox", "missing", True
+                else:
+                    outcome, note, failure = compare(file, read(os.path.join(native_dir, file)), read(sandbox_path), simd, arm)
+                entry[outcome] = entry.get(outcome, 0) + 1
+                failed = failed or (failure and size != LARGEST)
+                if note:
+                    notes.append(f"{file}: {outcome}, {note}")
+            print(f"- {variant}, {title(size)}{', differences not counted as failures' if size == LARGEST else ''}: " + "; ".join(f"{k}: {sum(e.values())} files, " + ", ".join(f"{v} {o}" for o, v in sorted(e.items())) for k, e in sorted(counts.items())))
+            for note in notes:
+                print(f"  - {note}")
+    return 1 if failed else 0
+
+
+def netpbm(output):
+    width, height, channels = output["size"]
+    if channels == 1:
+        return "pgm", f"P5\n{width} {height}\n255\n".encode() + output["samples"]
+    if channels == 3:
+        return "ppm", f"P6\n{width} {height}\n255\n".encode() + output["samples"]
+    return "pam", f"P7\nWIDTH {width}\nHEIGHT {height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".encode() + output["samples"]
+
+
+def md5(out, name, *lists):
+    failed = False
+    for path in lists:
+        expected = {}
+        for line in open(path):
+            digest, file = line.split()
+            base, extension = file.rsplit(".", 1)
+            if extension in ("pam", "ppm", "pgm"):
+                expected.setdefault(base, {})[extension] = digest
+        for variant in ("sandbox", "native", "native-c"):
+            directory = directories(out, variant, name).get(FULL)
+            if not directory:
+                continue
+            bases = [base for base in sorted(expected) if variant != "native-c" or os.path.isfile(os.path.join(directory, f"{base}.out"))]
+            if not bases:
+                continue
+            different = []
+            for base in bases:
+                output_path = os.path.join(directory, f"{base}.out")
+                if not os.path.isfile(output_path):
+                    different.append(f"{base}: missing")
+                    continue
+                output = read(output_path)
+                if output["status"]:
+                    different.append(f"{base}: refused, {output['message']!r}")
+                    continue
+                extension, data = netpbm(output)
+                if expected[base].get(extension) != hashlib.md5(data).hexdigest():
+                    different.append(f"{base}: the md5 of the {extension} output differs from {os.path.basename(path)}")
+            print(f"- {variant}, full size: {len(bases) - len(different)} of {len(bases)} outputs equal to {os.path.basename(path)}")
+            for note in different:
+                print(f"  - {note}")
+            failed = failed or bool(different)
+    return 1 if failed else 0
+
+
 mode, *arguments = sys.argv[1:]
-sys.exit({"manifest": manifest, "reference": reference, "native": native}[mode](*arguments))
+sys.exit({"manifest": manifest, "reference": reference, "native": native, "md5": md5}[mode](*arguments))

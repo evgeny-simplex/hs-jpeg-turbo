@@ -366,8 +366,8 @@ jobs:
           path: ${{ runner.temp }}/sandbox-fixtures
 
   sandbox-measure:
-    name: sandbox measurements on ${{ matrix.platform }}
-    if: ${{ inputs.measure }}
+    name: sandbox checks and measurements on ${{ matrix.platform }}
+    if: *sandbox-run
     needs: sandbox-fixtures
     runs-on: ${{ matrix.os }}
     strategy:
@@ -445,20 +445,23 @@ jobs:
             Windows) powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors" ;;
           esac
 
-      - name: Measure the sandbox against the native decoders
+      - name: Check and measure the sandbox against the native decoders
         env:
           CONFIGS: ${{ matrix.configs }}
-          COUNT: ${{ matrix.count }}
+          COUNT: ${{ inputs.measure && matrix.count || '' }}
           SIZE: ${{ matrix.size }}
           LIBS: ${{ matrix.libs }}
           PYTHON: ${{ matrix.python }}
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
-          MEASURE: true
+          MEASURE: ${{ inputs.measure }}
         run: |
           configs=()
           while IFS= read -r config; do
             configs+=("${config/GHC_CC/${ghc_cc:-}}")
           done < <(printf '%s\n' "$CONFIGS" | sed '/^$/d')
+          if [ "$MEASURE" != true ]; then
+            configs=("${configs[0]}")
+          fi
           bash .github/scripts/sandbox-measure.sh "${{ matrix.platform }}" "${configs[@]}"
 
   sandbox-android-build:
