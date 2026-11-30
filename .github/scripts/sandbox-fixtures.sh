@@ -48,7 +48,7 @@ cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null
 cjpeg=$tmp/mozjpeg/cjpeg-static
 jpegtran=$tmp/mozjpeg/jpegtran-static
-gcc -O2 -I jpeg-turbo/cbits/mozjpeg .github/scripts/jpeg-fixtures.c "$tmp/mozjpeg/libturbojpeg.a" -o "$tmp/jpeg-fixtures.exe"
+gcc -O2 -I jpeg-turbo/cbits/mozjpeg .github/scripts/jpeg-fixtures.c "$tmp/mozjpeg/libturbojpeg.a" -lm -o "$tmp/jpeg-fixtures.exe"
 "$tmp/jpeg-fixtures.exe" "$testimages/testorig.ppm" "$out/generated"
 "$cjpeg" -revert -rgb -dct int -icc "$testimages/test1.icc" -outfile "$out/generated/libjpeg-turbo-rgb-islow.jpg" "$testimages/testorig.ppm"
 "$cjpeg" -revert -sample 1x2 -dct int -outfile "$out/generated/libjpeg-turbo-440-islow.jpg" "$testimages/testorig.ppm"
