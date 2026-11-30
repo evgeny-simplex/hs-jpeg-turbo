@@ -8,7 +8,6 @@ release=libwebp-1.6.0-linux-x86-64
 url=https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$release.tar.gz
 images=https://raw.githubusercontent.com/simplex-chat/simplex-chat/8f5dfa3d4e305ec73d55c864c98f01f5db9967ba/tests/fixtures
 tmp=$RUNNER_TEMP/fixtures
-
 testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
