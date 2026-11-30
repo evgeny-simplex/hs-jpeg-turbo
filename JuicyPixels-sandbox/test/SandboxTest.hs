@@ -1,13 +1,15 @@
 module SandboxTest where
 
 import Codec.Compression.Zlib qualified as Z
-import Codec.Picture (DynamicImage(..), Image(..), PixelRGB8(..), PixelRGBA8(..), generateImage, pixelAt)
+import Codec.Picture (DynamicImage(..), Image(..), Pixel8, PixelRGB8(..), PixelRGBA8(..), generateImage, pixelAt)
 import Codec.Picture qualified as JP
+import Codec.Picture.JPEGTurbo (encodeRGB)
+import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Sandbox
 import Codec.Picture.Spng qualified as Spng
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (bracket)
+import Control.Exception (bracket, finally)
 import Control.Monad (forM, forM_, replicateM, void)
 import Crypto.Hash.MD5 qualified as MD5
 import Data.Bifunctor (bimap)
@@ -23,7 +25,8 @@ import Data.Either (isLeft, isRight)
 import Data.List (isSuffixOf, nub, sort, transpose)
 import Data.Vector.Storable qualified as V
 import Data.Word (Word32, Word64, Word8)
-import Foreign (castPtr, nullPtr, peek, with)
+import Foreign (Ptr, alloca, castPtr, free, nullPtr, peek, with)
+import Foreign.C.Types (CUChar, CULong)
 import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
@@ -46,6 +49,71 @@ unit_jpegMetadata = do
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
+
+unit_jpegSameAsJuicyPixels :: IO ()
+unit_jpegSameAsJuicyPixels = do
+  let grey = generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8
+      jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty grey
+  Right (ImageY8 expected) <- pure $ JP.decodeJpeg jpeg
+  Right (ImageY8 actual, _) <- sandboxedWith defaultLimits Right jpeg
+  (imageWidth actual, imageHeight actual) @?= (37, 23)
+  assertBool "decoded sample differs by more than 3" $ V.and $ V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int) <= 3) (imageData actual) (imageData expected)
+
+unit_jpegScales :: IO ()
+unit_jpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
+  jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
+  forM_ [1, 2, 4, 8] \d -> do
+    let size = ((w + d - 1) `div` d, (h + d - 1) `div` d)
+    sandboxedWith defaultLimits (const $ Right size) jpeg >>= \case
+      Right (ImageRGB8 Image {imageWidth, imageHeight, imageData}, _) -> do
+        (imageWidth, imageHeight) @?= size
+        V.length imageData @?= imageWidth * imageHeight * 3
+        assertBool "decoded colour differs by more than 2" $ and $ zipWith closeEnough (V.toList imageData) (cycle [200, 100, 50])
+      _ -> assertFailure "not decoded as RGB"
+  where
+    closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
+
+unit_jpegUnsupported :: IO ()
+unit_jpegUnsupported = do
+  precision12 <- B.readFile $ jpegDir </> "testorig12.jpg"
+  lossless <- cJpeg losslessJpeg
+  sandboxedWith defaultLimits Right precision12 >>= (@?= Left "unsupported data precision") . void
+  sandboxedWith defaultLimits Right lossless >>= (@?= Left "unsupported lossless JPEG") . void
+
+unit_jpegTruncated :: IO ()
+unit_jpegTruncated = do
+  jpeg <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral (x * 6)) (fromIntegral (y * 10)) (fromIntegral ((x + y) * 4))) 37 23
+  let sos = markerOffset "\xFF\xDA" jpeg
+      headerEnd = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromIntegral (B.index jpeg (sos + 3))
+  forM_ [2, headerEnd, B.length jpeg `div` 2, B.length jpeg - 1] \size ->
+    sandboxedWith defaultLimits Right (B.take size jpeg) >>= assertBool ("JPEG truncated to " <> show size <> " decoded") . isLeft
+
+unit_jpegMalformed :: IO ()
+unit_jpegMalformed = do
+  jpeg <- encodeRGB 100 Nothing jpegImage
+  let withWidth w = patch (markerOffset "\xFF\xC2" jpeg + 7) [fromIntegral (w `div` 256), fromIntegral w] jpeg
+      header = decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = Left . show}
+  forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
+    sandboxedWith defaultLimits Right input >>= assertBool "malformed JPEG decoded" . isLeft
+  sandboxedWith defaultLimits Right "\xFF\xD8\xFF\xD9" >>= (@?= Left "no image in JPEG") . void
+  header (withWidth 65500) >>= (@?= Left (show $ ImageHeader JPEG 65500 23)) . void
+
+unit_jpegMaxPixels :: IO ()
+unit_jpegMaxPixels = do
+  jpeg <- encodeRGB 90 Nothing jpegImage
+  let decode limit = decodeImage (options defaultLimits Right) {maxPixels = limit} jpeg
+  decode (37 * 23 - 1) >>= (@?= Left "image is too large") . void
+  decode (37 * 23) >>= assertBool "37x23 JPEG refused at 851 pixels" . isRight
+
+unit_jpegScanLimit :: IO ()
+unit_jpegScanLimit = do
+  jpeg <- cJpeg progressiveJpeg
+  let (headers, scans) = B.breakSubstring sos jpeg
+      (dcScan, acScan) = B.breakSubstring sos (B.drop 2 scans)
+      manyScans = headers <> sos <> dcScan <> B.concat (replicate 600 (B.take (B.length acScan - 2) acScan)) <> "\xFF\xD9"
+  sandboxedWith defaultLimits Right manyScans >>= (@?= Left "Progressive JPEG image has more than 500 scans") . void
+  where
+    sos = "\xFF\xDA"
 
 unit_pngSameAsJuicyPixels :: IO ()
 unit_pngSameAsJuicyPixels = forM_ pngSuite \(name, transparent) -> do
@@ -501,6 +569,25 @@ crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 
 
 flipByte :: Int -> ByteString -> ByteString
 flipByte i input = B.take i input <> B.singleton (complement $ B.index input i) <> B.drop (i + 1) input
+
+jpegImage :: Image PixelRGB8
+jpegImage = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral (x * y))) 37 23
+
+markerOffset :: ByteString -> ByteString -> Int
+markerOffset marker = B.length . fst . B.breakSubstring marker
+
+patch :: Int -> [Word8] -> ByteString -> ByteString
+patch offset patched input = B.take offset input <> B.pack patched <> B.drop (offset + length patched) input
+
+cJpeg :: (Ptr (Ptr CUChar) -> IO CULong) -> IO ByteString
+cJpeg make = alloca \jpegPtr -> do
+  size <- make jpegPtr
+  jpeg <- peek jpegPtr
+  B.packCStringLen (castPtr jpeg, fromIntegral size) `finally` free jpeg
+
+foreign import ccall "progressive_jpeg" progressiveJpeg :: Ptr (Ptr CUChar) -> IO CULong
+
+foreign import ccall "lossless_jpeg" losslessJpeg :: Ptr (Ptr CUChar) -> IO CULong
 
 jpegOfSize :: (Int, Int) -> ByteString -> ByteString
 jpegOfSize (w, h) jpeg = go 2

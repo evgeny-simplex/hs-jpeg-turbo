@@ -92,10 +92,13 @@ test-suite JuicyPixels-sandbox-test
   hs-source-dirs:
       test
   ghc-options: -threaded -rtsopts -with-rtsopts=-N
+  c-sources:
+      test/jpeg.c
   build-tool-depends:
       tasty-discover:tasty-discover
   build-depends:
       JuicyPixels
+    , JuicyPixels-jpeg-turbo
     , JuicyPixels-sandbox
     , JuicyPixels-spng
     , base >=4.7 && <5
