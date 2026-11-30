@@ -11,7 +11,7 @@ python=${PYTHON:-python3}
 libs=${LIBS:--lpthread -lm}
 measure=${MEASURE:-false}
 package=JuicyPixels-sandbox
-webp=JuicyPixels-libwebp/cbits/libwebp
+webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
 arm=false
@@ -69,7 +69,7 @@ build() {
     local jpeg_sources webp_sources neon_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
-    webp_sources=$(cabal_sources JuicyPixels-libwebp/JuicyPixels-libwebp.cabal 'libwebp/src/.*\.c' | sed "s|^|$root/|")
+    webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
     mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &

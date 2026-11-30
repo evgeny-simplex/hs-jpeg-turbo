@@ -1,25 +1,30 @@
 module SandboxTest where
 
-import Codec.Picture (DynamicImage(..), Image(..), PixelRGB8(..), PixelRGBA8(..), generateImage)
+import Codec.Picture (DynamicImage(..), Image(..), PixelRGB8(..), PixelRGBA8(..), generateImage, pixelAt)
 import Codec.Picture.Sandbox
 import Codec.Picture.Spng qualified as Spng
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, void)
-import Data.Bits (shiftR)
+import Crypto.Hash.MD5 qualified as MD5
+import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Either (isLeft)
-import Data.List (isSuffixOf, sort)
+import Data.ByteString.Builder qualified as BB
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Internal qualified as BI
+import Data.ByteString.Lazy qualified as BL
+import Data.Either (isLeft, isRight)
+import Data.List (isSuffixOf, nub, sort, transpose)
 import Data.Vector.Storable qualified as V
-import Data.Word (Word8)
+import Data.Word (Word64, Word8)
 import Foreign (castPtr, nullPtr, peek, with)
 import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
-import Test.Tasty.HUnit (assertBool, assertFailure, (@?=))
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, (@?=))
 import TurboJPEG2 qualified as TJ2
 
 type Samples = (String, Int, Int, V.Vector Word8)
@@ -38,14 +43,104 @@ unit_jpegMetadata = do
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
 
+unit_webpConformance :: IO ()
+unit_webpConformance = do
+  sums <- map md5Entry . lines . filter (/= '\r') . BC.unpack <$> webpTestFile "libwebp_tests.md5"
+  let files = nub [file | (name, _) <- sums, let (file, ext) = splitAt (length name - 4) name, ext `elem` [".pam", ".ppm"]]
+  length files @?= 96
+  forM_ files \file ->
+    webpTestFile file >>= sandboxedWith defaultLimits Right >>= \case
+      Right (image, _) | Just (ext, netpbm) <- netpbmFile image -> assertEqual file (lookup (file <> ext) sums) (Just $ md5Hex netpbm)
+      Right _ -> assertFailure $ file <> ": decoded neither as RGB8 nor as RGBA8"
+      Left e -> assertFailure $ file <> ": " <> e
+  where
+    md5Entry line = let (md5, name) = break (== ' ') line in (drop 2 name, md5)
+
+unit_webpSources :: IO ()
+unit_webpSources =
+  forM_ [("tall-lossless.webp", "tall-lossless.pam", fmap snd . netpbmFile), ("tall-lossy-alpha.webp", "tall-lossy-alpha.pgm", alphaFile)] \(file, source, decodedFile) -> do
+    expected <- webpTestFile source
+    webpTestFile file >>= sandboxedWith defaultLimits Right >>= \case
+      Right (image, _) -> assertBool (file <> ": decoded pixels differ from " <> source) $ decodedFile image == Just expected
+      Left e -> assertFailure $ file <> ": " <> e
+
+unit_webpScaledSources :: IO ()
+unit_webpScaledSources =
+  forM_ [("tall-lossless.webp", premultiplied), ("tall-lossy-alpha.webp", \(PixelRGBA8 _ _ _ a) -> [fromIntegral a])] \(file, samplesOf) -> do
+    webp <- webpTestFile file
+    Right (ImageRGBA8 full, _) <- sandboxedWith defaultLimits Right webp
+    Right (ImageRGBA8 half, _) <- sandboxedWith defaultLimits (\(w, h) -> Right (w `div` 2, h `div` 2)) webp
+    (imageWidth half, imageHeight half) @?= (imageWidth full `div` 2, imageHeight full `div` 2)
+    let average x y = map ((/ 4) . sum) $ transpose [samplesOf $ pixelAt full (2 * x + i) (2 * y + j) | i <- [0, 1], j <- [0, 1]]
+        differences = [abs (e - d) | y <- [0 .. imageHeight half - 1], x <- [0 .. imageWidth half - 1], (e, d) <- zip (average x y) (samplesOf $ pixelAt half x y)]
+    assertBool (file <> ": scaled samples differ from the averages of the full decode by more than 2") $ all (<= 2) differences
+  where
+    premultiplied (PixelRGBA8 r g b a) = [fromIntegral c * fromIntegral a / 255 | c <- [r, g, b]] <> [fromIntegral a :: Double]
+
+unit_webpAnimation :: IO ()
+unit_webpAnimation = do
+  still <- webpTestFile "test.webp"
+  small <- webpTestFile "small_31x13.webp"
+  Right (ImageRGB8 frame, _) <- sandboxedWith defaultLimits Right still
+  let webp = animation (160, 150) [((16, 8), (128, 128), still), ((0, 0), (31, 13), small)]
+      expected = generateImage (canvasPixel frame) 160 150
+      canvasPixel img x y
+        | x >= 16 && x < 144 && y >= 8 && y < 136, PixelRGB8 r g b <- pixelAt img (x - 16) (y - 8) = PixelRGBA8 r g b 255
+        | otherwise = PixelRGBA8 0 0 0 0
+  sandboxedWith defaultLimits Right webp >>= (@?= Right ("RGBA8", 160, 150, imageData expected)) . fmap (samples . fst)
+
+unit_webpScaledAnimation :: IO ()
+unit_webpScaledAnimation = do
+  small <- webpTestFile "small_31x13.webp"
+  let webp = animation (37, 13) [((2, 0), (31, 13), small)]
+  Right (ImageRGBA8 canvas, _) <- sandboxedWith defaultLimits (const $ Right (19, 7)) webp
+  (imageWidth canvas, imageHeight canvas) @?= (19, 7)
+  [a | y <- [0 .. 6], x <- [0 .. 18], let PixelRGBA8 _ _ _ a = pixelAt canvas x y] @?= [if x >= 1 && x <= 16 then 255 else 0 | _ <- [0 .. 6 :: Int], x <- [0 .. 18 :: Int]]
+
 unit_webpMetadata :: IO ()
 unit_webpMetadata = do
-  still <- B.readFile . (</> "test.webp") =<< getEnv "WEBP_TEST_DATA"
+  still <- webpTestFile "test.webp"
   let profile = B.pack $ take 1001 $ cycle [0 .. 255]
       payload = B.pack $ take 101 $ cycle [255, 254 .. 0]
       webp flags = riff [vp8x flags (128, 128), chunk "ICCP" profile, B.drop 12 still, chunk "EXIF" payload]
-  forM_ [(0x28, Metadata (Just profile) (Just payload)), (0, Metadata Nothing Nothing)] \(flags, expected) ->
-    sandboxedWith defaultLimits Right (webp flags) >>= (@?= Right expected) . fmap snd
+  forM_ [(webp 0x28, Metadata (Just profile) (Just payload)), (webp 0, Metadata Nothing Nothing), (still, Metadata Nothing Nothing)] \(input, expected) ->
+    sandboxedWith defaultLimits Right input >>= (@?= Right expected) . fmap snd
+
+unit_webpLimits :: IO ()
+unit_webpLimits = do
+  small <- webpTestFile "small_1x1.webp"
+  lossless <- webpTestFile "tall-lossless.webp"
+  lossyAlpha <- webpTestFile "tall-lossy-alpha.webp"
+  let canvas size = animation size [((0, 0), (1, 1), small)]
+  forM_ [(2, 16, canvas (512, 512), "512x512 canvas of a lossy frame"), (16, 64, lossless, "1024x4096 lossless image"), (16, 64, lossyAlpha, "1024x4096 lossy image with alpha")] \(refusedMB, memoryMB, webp, image) -> do
+    sandboxedWith defaultLimits {memoryLimitMB = memoryMB} Right webp >>= assertBool (image <> " refused within " <> show memoryMB <> " MiB") . isRight
+    sandboxedWith defaultLimits {memoryLimitMB = refusedMB} Right webp >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits Right (canvas (16385, 16)) >>= (@?= Left "image side exceeds 16384") . void
+  sandboxedWith defaultLimits {memoryLimitMB = 0} Right small >>= (@?= Left "invalid argument") . void
+  sandboxedWith defaultLimits (const $ Left "size refused") small >>= (@?= Left "size refused") . void
+  forM_ [(0, 1), (1, 0), (2, 1), (1, 2)] \size ->
+    sandboxedWith defaultLimits (const $ Right size) small >>= (@?= Left "invalid decode options") . void
+  sandboxedWith defaultLimits (const $ Right (4, 16)) lossless >>= assertBool "1024x4096 image refused at 4x16" . isRight
+  forM_ [(3, 16), (4, 15)] \size ->
+    sandboxedWith defaultLimits (const $ Right size) lossless >>= (@?= Left "invalid decode options") . void
+
+unit_webpMemory :: IO ()
+unit_webpMemory = do
+  small <- webpTestFile "small_1x1.webp"
+  let chunks = riff $ [vp8x 0 (1, 1)] <> replicate 1000000 (chunk "ABCD" "") <> [B.drop 12 small]
+      decode memoryMB webp = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = 0} Right) webp
+  forM_ [(huffmanGroups 65536, "65536 Huffman groups", 256, 1024), (chunks, "1000000 chunks", 16, 256)] \(webp, image, refusedMB, memoryMB) -> do
+    decode refusedMB webp >>= (@?= Left "image is too large") . void
+    decode memoryMB webp >>= assertBool (image <> " refused within " <> show memoryMB <> " MiB") . isRight
+
+unit_webpMalformed :: IO ()
+unit_webpMalformed = do
+  still <- webpTestFile "test.webp"
+  let riffSizeAbove = B.take 4 still <> le 4 (B.length still - 7) <> B.drop 8 still
+      notWebp = "RIFF" <> le 4 24 <> "WAVEfmt " <> B.replicate 16 0
+      refused message input = sandboxedWith defaultLimits Right input >>= (@?= Left message) . void
+  forM_ (["", notWebp] <> [B.take n still | n <- [1 .. 11]]) $ refused "unsupported image format"
+  forM_ (riffSizeAbove : [B.take n still | n <- [12 .. B.length still - 1]]) $ refused "invalid WebP container"
 
 unit_limits :: IO ()
 unit_limits = do
@@ -152,6 +247,9 @@ maxImagePixels = 2 ^ (28 :: Int)
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir
 
+webpTestFile :: FilePath -> IO ByteString
+webpTestFile name = B.readFile . (</> name) =<< getEnv "WEBP_TEST_DATA"
+
 options :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> DecodeOptions
 options l size = DecodeOptions {limits = l, maxPixels = maxImagePixels, outputSize = size . headerSize}
 
@@ -194,6 +292,65 @@ turboJpeg pixelFormat subsamp flags (w, h) pixels =
     bytes <- if rc == 0 then B.packCStringLen (castPtr jpeg, fromIntegral size) else pure B.empty
     TJ2.tjFree jpeg
     if rc == 0 then pure bytes else assertFailure "JPEG encoding failed"
+
+netpbmFile :: DynamicImage -> Maybe (String, ByteString)
+netpbmFile = \case
+  ImageRGB8 Image {imageWidth, imageHeight, imageData} ->
+    Just (".ppm", BC.pack ("P6\n" <> show imageWidth <> " " <> show imageHeight <> "\n255\n") <> bytes imageData)
+  ImageRGBA8 Image {imageWidth, imageHeight, imageData} ->
+    Just (".pam", BC.pack ("P7\nWIDTH " <> show imageWidth <> "\nHEIGHT " <> show imageHeight <> "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n") <> bytes imageData)
+  _ -> Nothing
+
+alphaFile :: DynamicImage -> Maybe ByteString
+alphaFile = \case
+  ImageRGBA8 Image {imageWidth, imageHeight, imageData} ->
+    Just $ BC.pack ("P5\n" <> show imageWidth <> " " <> show imageHeight <> "\n255\n") <> bytes (V.generate (imageWidth * imageHeight) \i -> imageData V.! (4 * i + 3))
+  _ -> Nothing
+
+bytes :: V.Vector Word8 -> ByteString
+bytes v = let (pixels, size) = V.unsafeToForeignPtr0 v in BI.fromForeignPtr pixels 0 size
+
+md5Hex :: ByteString -> String
+md5Hex = BC.unpack . BL.toStrict . BB.toLazyByteString . BB.byteStringHex . MD5.hash
+
+animation :: (Int, Int) -> [((Int, Int), (Int, Int), ByteString)] -> ByteString
+animation size frames = riff $ [vp8x 0x12 size, chunk "ANIM" (le 4 0 <> le 2 0)] <> map anmf frames
+  where
+    anmf ((x, y), (w, h), still) = chunk "ANMF" $ le 3 (x `div` 2) <> le 3 (y `div` 2) <> le 3 (w - 1) <> le 3 (h - 1) <> le 3 100 <> "\0" <> B.drop 12 still
+
+huffmanGroups :: Int -> ByteString
+huffmanGroups groups = riff [chunk "VP8L" $ bits stream <> B.replicate 8 0]
+  where
+    side = 1024
+    stream =
+      [(0x2f, 8), (side - 1, 14), (side - 1, 14), (1, 1), (0, 3)]
+        <> transform 0
+        <> transform 1
+        <> [(0, 1), (0, 1), (1, 1), (0, 3), (0, 1)]
+        <> byteCode
+        <> byteCode
+        <> concatMap simpleCode [0, 0, 0]
+        <> concat [[(reversed (g .&. 0xff), 8), (reversed (g `shiftR` 8), 8)] | i <- [0 .. (side `div` 4) ^ (2 :: Int) - 1], let g = i `mod` groups]
+        <> concatMap (trivialGroup . (.&. 0xff)) [0 .. groups - 1]
+    transform t = [(1, 1), (t, 2), (0, 3), (0, 1)] <> trivialGroup 0
+    trivialGroup green = concatMap simpleCode [green, 64, 32, 255, 0]
+    simpleCode symbol = [(1, 1), (0, 1), (1, 1), (symbol, 8)]
+    byteCode =
+      [(0, 1), (8, 4)]
+        <> [(fromEnum (s == 8 || s == 16), 3) | s <- [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8 :: Int]]
+        <> [(1, 1), (2, 3), (42, 6), (0, 1)]
+        <> concat (replicate 42 [(1, 1), (3, 2)])
+        <> [(1, 1), (0, 2)]
+    reversed v = foldl (\r i -> r .|. (((v `shiftR` i) .&. 1) `shiftL` (7 - i))) 0 [0 .. 7]
+
+bits :: [(Int, Int)] -> ByteString
+bits = B.pack . go (0 :: Word64) (0 :: Int)
+  where
+    go acc n fields
+      | n >= 8 = fromIntegral acc : go (acc `shiftR` 8) (n - 8) fields
+      | otherwise = case fields of
+          (v, k) : rest -> go (acc .|. (fromIntegral v `shiftL` n)) (n + k) rest
+          [] -> [fromIntegral acc | n > 0]
 
 riff :: [ByteString] -> ByteString
 riff chunks = "RIFF" <> le 4 (4 + B.length body) <> "WEBP" <> body

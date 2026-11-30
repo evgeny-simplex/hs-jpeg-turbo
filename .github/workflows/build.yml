@@ -78,15 +78,13 @@ jobs:
           cd "$RUNNER_TEMP"/sdist/JuicyPixels-sandbox-*/
           cabal build lib:JuicyPixels-sandbox
 
-      - name: Report the sizes of the WebP and sandbox libraries
+      - name: Report the size of the sandbox library
         run: |
-          for package in JuicyPixels-libwebp JuicyPixels-sandbox; do
-            lib=$(find dist-newstyle -name "libHS$package-*.a" -not -name '*_p.a')
-            {
-              echo "$package library, $RUNNER_OS $RUNNER_ARCH, GHC ${{ matrix.ghc }}: $(wc -c < "$lib") bytes"
-              if [ "$RUNNER_OS" = Linux ]; then size -t "$lib" | sed -n '1p;$p'; fi
-            } | tee -a "$GITHUB_STEP_SUMMARY"
-          done
+          lib=$(find dist-newstyle -name 'libHSJuicyPixels-sandbox-*.a' -not -name '*_p.a')
+          {
+            echo "JuicyPixels-sandbox library, $RUNNER_OS $RUNNER_ARCH, GHC ${{ matrix.ghc }}: $(wc -c < "$lib") bytes"
+            if [ "$RUNNER_OS" = Linux ]; then size -t "$lib" | sed -n '1p;$p'; fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check the sandbox library for symbols and sections of compiler thread-local variables
         if: runner.os != 'Windows'
@@ -119,7 +117,7 @@ jobs:
           CC: ${{ env.ghc_cc }}
           LDFLAGS: ${{ env.ghc_ldflags }}
         run: |
-          libwebp=JuicyPixels-libwebp/cbits/libwebp
+          libwebp=JuicyPixels-sandbox/guest/libwebp
           mkdir -p dist-newstyle
           "${CC:-cc}" -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c ${LDFLAGS:-} -lm -o dist-newstyle/webp-encode.exe
           dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
@@ -305,13 +303,6 @@ jobs:
 
       - name: Compare PNGs decoded by the armv7 and aarch64 builds, decode changed files with sanitizers
         run: bash .github/scripts/png-check.sh
-
-      - *webp-test-data
-
-      - *webp-tall
-
-      - name: Compare WebP files decoded by the armv7 and aarch64 builds, decode changed files with sanitizers
-        run: bash .github/scripts/webp-check.sh
 
   sandbox-sanitizers:
     name: sandbox with sanitizers on truncated and changed images

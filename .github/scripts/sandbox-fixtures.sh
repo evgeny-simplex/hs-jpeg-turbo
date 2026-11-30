@@ -3,7 +3,7 @@
 set -euo pipefail
 
 out=$1
-webp=JuicyPixels-libwebp/cbits/libwebp
+webp=JuicyPixels-sandbox/guest/libwebp
 release=libwebp-1.6.0-linux-x86-64
 url=https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$release.tar.gz
 images=https://raw.githubusercontent.com/simplex-chat/simplex-chat/8f5dfa3d4e305ec73d55c864c98f01f5db9967ba/tests/fixtures

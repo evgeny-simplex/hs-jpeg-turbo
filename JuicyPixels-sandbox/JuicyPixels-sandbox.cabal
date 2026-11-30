@@ -100,6 +100,7 @@ test-suite JuicyPixels-sandbox-test
     , JuicyPixels-spng
     , base >=4.7 && <5
     , bytestring
+    , cryptohash-md5
     , directory
     , filepath
     , jpeg-turbo
