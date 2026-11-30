@@ -26,7 +26,7 @@ import Data.List (isSuffixOf, nub, sort, transpose)
 import Data.Vector.Storable qualified as V
 import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, alloca, castPtr, free, peek)
-import Foreign.C.Types (CUChar, CULong)
+import Foreign.C.Types (CUChar, CULong(..))
 import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
