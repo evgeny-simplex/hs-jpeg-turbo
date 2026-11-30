@@ -20,7 +20,7 @@ case $(uname -m) in
 esac
 sandbox_flags="-DSANDBOX -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits -I $package/cbits/wasm2c"
 sandbox_sources="$package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
-sizes="128 16 1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
+sizes="128 16 1 1x1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
 conformance=
 corpus=
 changed=
