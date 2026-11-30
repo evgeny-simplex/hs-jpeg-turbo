@@ -60,4 +60,6 @@ embeddedProfile png = profile <$> lookup "iCCP" (chunks $ B.drop 8 png)
     profile body = BL.toStrict $ Z.decompress $ BL.fromStrict $ B.drop 2 $ B.dropWhile (/= 0) body
     chunks s
       | B.length s < 12 = []
-      | otherwise = let size = B.foldl' (\n b -> n `shiftL` 8 .|. fromIntegral b) 0 (B.take 4 s) in (B.take 4 (B.drop 4 s), B.take size (B.drop 8 s)) : chunks (B.drop (12 + size) s)
+      | otherwise = (B.take 4 (B.drop 4 s), B.take size (B.drop 8 s)) : chunks (B.drop (12 + size) s)
+      where
+        size = B.foldl' (\n b -> n `shiftL` 8 .|. fromIntegral b) 0 (B.take 4 s)
