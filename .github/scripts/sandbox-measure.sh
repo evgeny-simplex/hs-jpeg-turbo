@@ -66,9 +66,10 @@ build() {
     arm*) arch=arm ;;
   esac
   if [ "$variant" = native ]; then
-    local jpeg_sources webp_sources neon_sources
+    local jpeg_sources png_sources webp_sources neon_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
+    png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
     webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
     mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
@@ -78,8 +79,7 @@ build() {
       (cd "$out/obj-neon" && $command -mfpu=neon -DNEON_INTRINSICS -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $neon_sources) &
     fi
     (cd "$out/obj-png" && $command -DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -iquote "$root/$package/guest" \
-      -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -c "$root/$spng/libspng/spng/spng.c" "$root/$spng/miniz/miniz.c" \
-      "$root/$spng/miniz/miniz_tdef.c" "$root/$spng/miniz/miniz_tinfl.c" "$root/$spng/decode.c" "$root/$package/guest/png.c") &
+      -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -c $png_sources "$root/$package/guest/decode.c" "$root/$package/guest/png.c") &
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c") &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"

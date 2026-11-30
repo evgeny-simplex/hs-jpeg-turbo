@@ -1,6 +1,8 @@
 module SandboxTest where
 
+import Codec.Compression.Zlib qualified as Z
 import Codec.Picture (DynamicImage(..), Image(..), PixelRGB8(..), PixelRGBA8(..), generateImage, pixelAt)
+import Codec.Picture qualified as JP
 import Codec.Picture.Sandbox
 import Codec.Picture.Spng qualified as Spng
 import Control.Concurrent (forkIO)
@@ -8,22 +10,24 @@ import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, void)
 import Crypto.Hash.MD5 qualified as MD5
-import Data.Bits (shiftL, shiftR, (.&.), (.|.))
+import Data.Bifunctor (bimap)
+import Data.Bits (complement, shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
+import Data.Char (isDigit)
 import Data.Either (isLeft, isRight)
 import Data.List (isSuffixOf, nub, sort, transpose)
 import Data.Vector.Storable qualified as V
-import Data.Word (Word64, Word8)
+import Data.Word (Word32, Word64, Word8)
 import Foreign (castPtr, nullPtr, peek, with)
 import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
-import System.FilePath ((</>))
+import System.FilePath (takeBaseName, (</>))
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, (@?=))
 import TurboJPEG2 qualified as TJ2
 
@@ -42,6 +46,141 @@ unit_jpegMetadata = do
   metadata [(0xE1, "Exif\0\0" <> tiff), icc 2 part2, icc 1 part1] >>= (@?= Right (Metadata (Just profile) (Just tiff)))
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
+
+unit_pngSameAsJuicyPixels :: IO ()
+unit_pngSameAsJuicyPixels = forM_ pngSuite \(name, transparent) -> do
+  png <- B.readFile $ pngDir </> name <> ".png"
+  let reference = either error id $ JP.decodePng png
+      expected
+        | transparent = ImageRGBA8 (JP.convertRGBA8 reference)
+        | otherwise = ImageRGB8 (JP.convertRGB8 reference)
+  sandboxedWith defaultLimits Right png >>= assertBool name . (== Right (samples expected, Nothing)) . fmap (bimap samples iccProfile)
+
+unit_pngSameOnEveryPlatform :: IO ()
+unit_pngSameOnEveryPlatform = do
+  images <- forM pngSuite \(name, _) -> B.readFile (pngDir </> name <> ".png") >>= sandboxedWith defaultLimits Right >>= either assertFailure (pure . samples . fst)
+  foldl (\h (_, _, _, v) -> V.foldl' fnv1a h v) fnvOffset images @?= 512529522448376465
+
+unit_pngScaledAsAreaAverage :: IO ()
+unit_pngScaledAsAreaAverage = forM_ pngSuite \(name, _) -> do
+  png <- B.readFile $ pngDir </> name <> ".png"
+  Right (full, _) <- sandboxedWith defaultLimits Right png
+  let (layout, fullWidth, fullHeight, pixels) = samples full
+      channels = if layout == "RGBA8" then 4 else 3
+  forM_ [(16, 16), (11, 7), (1, 1), (32, 5), (3, 31), (31, 32)] \size@(w, h) -> do
+    Right (scaled, _) <- sandboxedWith defaultLimits (const $ Right size) png
+    assertBool (name <> " at " <> show size) $ samples scaled == (layout, w, h, areaAverage channels (fullWidth, fullHeight) size pixels)
+
+unit_pngScaledSolidColour :: IO ()
+unit_pngScaledSolidColour = forM_ inputs \(input, size@(w, h), pixel) ->
+  sandboxedWith defaultLimits (const $ Right size) input >>= (@?= Right ((channelsOf pixel, w, h, V.concat (replicate (w * h) (V.fromList pixel))), Nothing)) . fmap (bimap samples iccProfile)
+  where
+    inputs =
+      [ (solid 16384 16 [200, 100, 50, 128], (4096, 4), [200, 100, 50, 128])
+      , (solid 16384 16 [255, 255, 255, 255], (1, 1), [255, 255, 255, 255])
+      , (solid 16 16384 [255, 255, 255, 255], (4, 4096), [255, 255, 255, 255])
+      , (solid 16384 16 [200, 100, 50], (4321, 5), [200, 100, 50])
+      , (solid 8641 3 [255, 255, 255], (4320, 1), [255, 255, 255])
+      ]
+    solid columns rows pixel = pngFile [ihdr columns rows 8 (if length pixel == 4 then 6 else 2), idat (B.concat $ replicate (fromIntegral rows) $ B.pack $ 0 : concat (replicate (fromIntegral columns) pixel)), iend]
+    channelsOf pixel = if length pixel == 4 then "RGBA8" else "RGB8"
+
+unit_pngInterlaced :: IO ()
+unit_pngInterlaced = do
+  names <- map takeBaseName <$> testFiles pngDir ".png"
+  let suitePairs = [(name, plain) | name <- names, Just plain <- [nonInterlaced name], plain `elem` names]
+      noise x y = [fromIntegral $ (x * 7919 + y * 104729 + c * 1299709) `xor` (x * y) | c <- [0 .. 3 :: Int]]
+  length suitePairs @?= 33
+  pairs <- forM suitePairs \(name, plain) -> (name,,) <$> B.readFile (pngDir </> name <> ".png") <*> B.readFile (pngDir </> plain <> ".png")
+  forM_ (("999x333 noise", adam7Png 999 333 noise, plainPng 999 333 noise) : pairs) \(name, interlacedPng, progressivePng) ->
+    forM_ [Right, \(w, h) -> Right (max 1 $ w `div` 2, max 1 $ h `div` 2), \(w, h) -> Right (min 11 w, min 7 h), const $ Right (1, 1)] \size -> do
+      interlacedImage <- fmap (bimap samples iccProfile) <$> sandboxedWith defaultLimits size interlacedPng
+      progressiveImage <- fmap (bimap samples iccProfile) <$> sandboxedWith defaultLimits size progressivePng
+      assertBool name $ isRight interlacedImage && interlacedImage == progressiveImage
+  where
+    nonInterlaced = \case
+      'b' : 'a' : 's' : 'i' : rest -> Just ("basn" <> rest)
+      's' : a : b : 'i' : rest | all isDigit [a, b] -> Just ('s' : a : b : 'n' : rest)
+      _ -> Nothing
+
+unit_pngMalformed :: IO ()
+unit_pngMalformed = do
+  valid <- B.readFile $ pngDir </> "basn2c08.png"
+  let generated = pngFile [ihdr 16 16 8 0, idat (B.replicate (16 * 17) 0), iend]
+      (idat1, idat2) = B.splitAt 3 $ snd $ idat (B.replicate (16 * 17) 0)
+      split = pngFile [ihdr 16 16 8 0, ("IDAT", idat1), ("IDAT", idat2), iend]
+      errors =
+        [ (pngFile [ihdr 2048 2048 8 0, idat (B.replicate 2049 0), iend], "IDAT stream too short")
+        , (pngFile [ihdr 65537 65537 8 0, idat (B.replicate 2 0), iend], "image width exceeds user limit")
+        , (flipByte 32 generated, "invalid chunk checksum")
+        , (flipByte (B.length (pngFile [ihdr 16 16 8 0, ("IDAT", idat1)]) - 1) split, "invalid chunk checksum")
+        , (flipByte (B.length generated - 13) generated, "invalid chunk checksum")
+        , (B.take (B.length generated - 12) generated, "end of stream")
+        , (pngFile [ihdr 16 16 8 0, iend], "invalid chunk position")
+        ]
+  mapM (sandboxedWith defaultLimits Right) [generated, split] >>= assertBool "valid generated PNGs" . all isRight
+  forM_ errors \(input, err) -> sandboxedWith defaultLimits Right input >>= (@?= Left err) . void
+  forM_ [B.take n valid | n <- [0 .. B.length valid - 5]] \input ->
+    sandboxedWith defaultLimits Right input >>= assertBool ("truncated to " <> show (B.length input)) . isLeft
+  forM_ [B.take n valid | n <- [B.length valid - 4 .. B.length valid - 1]] \input ->
+    sandboxedWith defaultLimits Right input >>= assertBool ("IEND CRC truncated to " <> show (B.length input)) . isRight
+
+unit_pngScaledMalformed :: IO ()
+unit_pngScaledMalformed = forM_ ["basn2c08", "basi2c08"] \name -> do
+  valid <- B.readFile $ pngDir </> name <> ".png"
+  let decode = sandboxedWith defaultLimits (const $ Right (11, 7))
+  forM_ [B.take n valid | n <- [0 .. B.length valid - 5]] \input -> decode input >>= assertBool (name <> " truncated to " <> show (B.length input)) . isLeft
+  forM_ [B.take n valid | n <- [B.length valid - 4 .. B.length valid]] \input -> decode input >>= assertBool (name <> " IEND CRC truncated to " <> show (B.length input)) . isRight
+
+unit_pngChunks :: IO ()
+unit_pngChunks = do
+  let profile = fst $ B.unfoldrN 1048576 (\b -> Just (b, b + 1)) (0 :: Word8)
+      pixels = idat (B.pack [0, 10, 20, 0, 30, 40])
+      withTexts size = pngFile $ [ihdr 2 2 8 0] <> replicate 1000 (invalidText size) <> [pixels, iend]
+      invalidText size = ("zTXt", "Comment\0\0" <> flipLastByte (BL.toStrict $ Z.compress $ BL.replicate size 0))
+      flipLastByte input = flipByte (B.length input - 1) input
+      decodeUnlimited input = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {timeoutMs = 0} Right) input
+  sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, pixels, iend]) >>= (@?= Right ("RGB8", 2, 2, V.fromList [10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40])) . fmap (samples . fst)
+  sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, iccp profile, pixels, iend]) >>= (@?= Right (Just profile)) . fmap (iccProfile . snd)
+  sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, iccp (B.replicate (1048576 + 1) 0), pixels, iend]) >>= (@?= Left "reached chunk/cache limits") . void
+  decodeUnlimited (withTexts 524288) >>= assertBool "PNG with 1000 invalid zTXt chunks refused" . isRight
+  decodeUnlimited (withTexts (524288 + 1)) >>= (@?= Left "reached chunk/cache limits") . void
+
+unit_pngEncoded :: IO ()
+unit_pngEncoded = do
+  profile <- B.readFile $ jpegDir </> "test3.icc"
+  forM_ [((37, 23), Just profile), ((64, 48), Nothing)] \(size@(w, h), icc) -> do
+    let image = gradient size
+    encoded <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 6 True icc) image
+    sandboxedWith defaultLimits Right encoded >>= (@?= Right (("RGBA8", w, h, imageData image), icc)) . fmap (bimap samples iccProfile)
+
+unit_pngSizes :: IO ()
+unit_pngSizes = do
+  let input = pngFile [ihdr 2048 1024 8 0, idat (B.replicate (1024 * (1 + 2048)) 0), iend]
+      decode limit = decodeImage (options defaultLimits (const $ Right (512, 256))) {maxPixels = limit} input
+  decode (2048 * 1024) >>= (@?= Right (512, 256)) . fmap (\(_, image, _) -> dimensions image)
+  decode (2048 * 1024 - 1) >>= (@?= Left "image is too large") . void
+  suiteImage <- B.readFile $ pngDir </> "basn2c08.png"
+  let sized size = fmap (dimensions . fst) <$> sandboxedWith defaultLimits size suiteImage
+  sized (const $ Left "image does not fit") >>= (@?= Left "image does not fit")
+  forM_ [(0, 32), (32, 0), (33, 32), (32, 33)] \size -> sized (const $ Right size) >>= (@?= Left "invalid decode options")
+  sized (\(w, h) -> Right (w `div` 2, h)) >>= (@?= Right (16, 32))
+  sandboxedWith defaultLimits Right (pngFile [ihdr 16384 16384 16 6, idat (B.replicate 2 0), iend]) >>= (@?= Left "image is too large") . void
+
+unit_pngScaledMemory :: IO ()
+unit_pngScaledMemory = forM_ limits \(input, size, refusedMB, decodedMB) -> do
+  let decode memory = fmap (dimensions . fst) <$> sandboxedWith defaultLimits {memoryLimitMB = memory} (const $ Right size) input
+  decode decodedMB >>= (@?= Right size)
+  decode refusedMB >>= (@?= Left "image is too large")
+  where
+    limits =
+      [ (blank, (2048, 2048), 16, 64)
+      , (blank, (1024, 1024), 2, 16)
+      , (blankInterlaced, (2048, 2048), 16, 64)
+      , (blankInterlaced, (1024, 1024), 16, 64)
+      ]
+    blank = pngFile [ihdr 2048 2048 8 6, idat (B.replicate (2048 * (1 + 2048 * 4)) 0), iend]
+    blankInterlaced = pngFile [interlaced (ihdr 2048 2048 8 6), idat (B.replicate (adam7Bytes 2048 2048 4) 0), iend]
 
 unit_webpConformance :: IO ()
 unit_webpConformance = do
@@ -269,6 +408,99 @@ samples = \case
   ImageRGBA8 (Image w h v) -> ("RGBA8", w, h, v)
   ImageCMYK8 (Image w h v) -> ("CMYK8", w, h, v)
   _ -> ("other", 0, 0, V.empty)
+
+dimensions :: DynamicImage -> (Int, Int)
+dimensions image = let (_, w, h, _) = samples image in (w, h)
+
+pngSuite :: [(String, Bool)]
+pngSuite =
+  [ ("basn0g08", False)
+  , ("basn0g16", False)
+  , ("basn4a08", True)
+  , ("basn4a16", True)
+  , ("basn2c08", False)
+  , ("basn2c16", False)
+  , ("basn6a08", True)
+  , ("basn6a16", True)
+  , ("basn3p08", False)
+  , ("tbbn3p08", True)
+  , ("tp1n3p08", True)
+  , ("basi0g08", False)
+  , ("basi2c08", False)
+  , ("basi3p08", False)
+  , ("basi4a08", True)
+  , ("basi6a16", True)
+  ]
+
+fnv1a :: Word64 -> Word8 -> Word64
+fnv1a h b = (h `xor` fromIntegral b) * 1099511628211
+
+fnvOffset :: Word64
+fnvOffset = 14695981039346656037
+
+areaAverage :: Int -> (Int, Int) -> (Int, Int) -> V.Vector Word8 -> V.Vector Word8
+areaAverage channels (sourceWidth, sourceHeight) (width', height') pixels = V.fromList $ concat [pixel x' y' | y' <- [0 .. height' - 1], x' <- [0 .. width' - 1]]
+  where
+    pixel x' y' = map (fromInteger . rounded) $ take 3 [(colour c, if channels == 4 then weight else area) | c <- [0 ..]] <> [(weight, area) | channels == 4]
+      where
+        covered = [(x, y, wx * wy) | (x, wx) <- overlaps sourceWidth width' x', (y, wy) <- overlaps sourceHeight height' y']
+        sample x y c = toInteger $ pixels V.! ((y * sourceWidth + x) * channels + c)
+        alpha x y = if channels == 4 then sample x y 3 else 1
+        colour c = sum [sample x y c * alpha x y * w | (x, y, w) <- covered]
+        weight = sum [alpha x y * w | (x, y, w) <- covered]
+    area = toInteger $ sourceWidth * sourceHeight
+    rounded (s, d) = if d == 0 then 0 else (s + d `div` 2) `div` d
+    overlaps side side' i = [(x, toInteger overlap) | x <- [0 .. side - 1], let overlap = min ((x + 1) * side') ((i + 1) * side) - max (x * side') (i * side), overlap > 0]
+
+gradient :: (Int, Int) -> Image PixelRGBA8
+gradient (w, h) = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 7 + y * 3) (fromIntegral $ x * y) (fromIntegral $ x + y * 11) (fromIntegral $ x * 5 + y * 13)) w h
+
+adam7Passes :: [(Int, Int, Int, Int)]
+adam7Passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+
+adam7Bytes :: Int -> Int -> Int -> Int
+adam7Bytes columns rows pixelBytes = sum [h * (1 + w * pixelBytes) | (x0, y0, dx, dy) <- adam7Passes, let w = (columns - x0 + dx - 1) `div` dx, let h = (rows - y0 + dy - 1) `div` dy, w > 0, h > 0]
+
+adam7Png :: Int -> Int -> (Int -> Int -> [Word8]) -> ByteString
+adam7Png columns rows pixel = pngFile [interlaced (ihdr (fromIntegral columns) (fromIntegral rows) 8 6), idat scanlines, iend]
+  where
+    scanlines = B.pack $ concat [0 : concatMap (`pixel` y) [x0, x0 + dx .. columns - 1] | (x0, y0, dx, dy) <- adam7Passes, x0 < columns, y <- [y0, y0 + dy .. rows - 1]]
+
+plainPng :: Int -> Int -> (Int -> Int -> [Word8]) -> ByteString
+plainPng columns rows pixel = pngFile [ihdr (fromIntegral columns) (fromIntegral rows) 8 6, idat scanlines, iend]
+  where
+    scanlines = B.pack $ concat [0 : concatMap (`pixel` y) [0 .. columns - 1] | y <- [0 .. rows - 1]]
+
+interlaced :: (ByteString, ByteString) -> (ByteString, ByteString)
+interlaced (name, body) = (name, B.init body <> "\1")
+
+pngFile :: [(ByteString, ByteString)] -> ByteString
+pngFile chunks = "\x89PNG\r\n\x1a\n" <> foldMap pngChunk chunks
+  where
+    pngChunk (name, body) = word32 (fromIntegral $ B.length body) <> name <> body <> word32 (crc32 $ name <> body)
+
+ihdr :: Word32 -> Word32 -> Word8 -> Word8 -> (ByteString, ByteString)
+ihdr columns rows depth colorType = ("IHDR", word32 columns <> word32 rows <> B.pack [depth, colorType, 0, 0, 0])
+
+idat :: ByteString -> (ByteString, ByteString)
+idat scanlines = ("IDAT", BL.toStrict $ Z.compress $ BL.fromStrict scanlines)
+
+iccp :: ByteString -> (ByteString, ByteString)
+iccp profile = ("iCCP", "Display P3\0\0" <> BL.toStrict (Z.compress $ BL.fromStrict profile))
+
+iend :: (ByteString, ByteString)
+iend = ("IEND", "")
+
+word32 :: Word32 -> ByteString
+word32 = BL.toStrict . BB.toLazyByteString . BB.word32BE
+
+crc32 :: ByteString -> Word32
+crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 8) 0xffffffff
+  where
+    step c = if testBit c 0 then 0xedb88320 `xor` shiftR c 1 else shiftR c 1
+
+flipByte :: Int -> ByteString -> ByteString
+flipByte i input = B.take i input <> B.singleton (complement $ B.index input i) <> B.drop (i + 1) input
 
 jpegOfSize :: (Int, Int) -> ByteString -> ByteString
 jpegOfSize (w, h) jpeg = go 2

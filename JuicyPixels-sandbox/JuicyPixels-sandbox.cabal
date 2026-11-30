@@ -108,3 +108,4 @@ test-suite JuicyPixels-sandbox-test
     , tasty-discover
     , tasty-hunit
     , vector
+    , zlib

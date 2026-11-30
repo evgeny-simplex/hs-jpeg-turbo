@@ -18,10 +18,6 @@ encode_coverage() {
   gcov -b -n "$(find "$builddir" -name encode.o.gcda)" | grep -A4 "^File 'cbits/encode.c'"
 }
 
-decode_coverage() {
-  gcov -b -n "$(find "$builddir" -name decode.o.gcda)" | grep -A4 "^File 'cbits/decode.c'"
-}
-
 host_coverage() {
   gcov -b -n "$(find "$builddir" -name host.o.gcda)" | grep -A4 "^File 'cbits/host.c'"
 }
@@ -34,5 +30,4 @@ report JuicyPixels-jpeg-turbo hpc report JuicyPixels-jpeg-turbo/JuicyPixels-jpeg
 report JuicyPixels-spng hpc report JuicyPixels-spng/JuicyPixels-spng-test.tix --hpcdir=JuicyPixels-spng/.hpc --include=Codec.Picture.Spng
 report JuicyPixels-sandbox hpc report JuicyPixels-sandbox/JuicyPixels-sandbox-test.tix --hpcdir=JuicyPixels-sandbox/.hpc --include=Codec.Picture.Sandbox
 report jpeg-turbo/cbits/encode.c encode_coverage
-report JuicyPixels-spng/cbits/decode.c decode_coverage
 report JuicyPixels-sandbox/cbits/host.c host_coverage

@@ -21,7 +21,8 @@ webp_sources() {
 }
 
 spng_sources() {
-  echo $spng/libspng/spng/spng.c $spng/miniz/miniz.c $spng/miniz/miniz_tdef.c $spng/miniz/miniz_tinfl.c $spng/decode.c $package/guest/png.c
+  cat $package/guest/libspng.txt
+  echo $package/guest/decode.c $package/guest/png.c
 }
 
 jpeg_sources() {
