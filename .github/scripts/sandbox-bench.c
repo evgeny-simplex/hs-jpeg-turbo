@@ -174,6 +174,17 @@ const char *guest_message(const char *text)
   return message;
 }
 
+static uint32_t image_format(const uint8_t *data, size_t size)
+{
+  if (size >= 2 && !memcmp(data, "\xFF\xD8", 2))
+    return FORMAT_JPEG;
+  if (size >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8))
+    return FORMAT_PNG;
+  if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WEBP", 4))
+    return FORMAT_WEBP;
+  return 0;
+}
+
 static void decode(const uint8_t *data, size_t size, const Request *request, Result *r)
 {
   Image image = {0};
@@ -181,10 +192,11 @@ static void decode(const uint8_t *data, size_t size, const Request *request, Res
   uint32_t w, h;
 
   memset(r, 0, sizeof(*r));
-  r->format = size >= 2 && data[0] == 0xFF && data[1] == 0xD8 ? FORMAT_JPEG : size >= 8 && !memcmp(data, "\x89PNG", 4) ? FORMAT_PNG : FORMAT_WEBP;
+  r->format = image_format(data, size);
   error = r->format == FORMAT_JPEG ? jpeg_header(data, size, &r->image_width, &r->image_height)
           : r->format == FORMAT_PNG ? png_header(data, size, &r->image_width, &r->image_height)
-                                    : webp_header(data, size, &r->image_width, &r->image_height);
+          : r->format == FORMAT_WEBP ? webp_header(data, size, &r->image_width, &r->image_height)
+                                     : "unsupported image format";
   if (!error) {
     output_size(r->format, r->image_width, r->image_height, request, &w, &h);
     error = r->format == FORMAT_JPEG ? jpeg_decode(data, size, w, h, (uint32_t)(limits.memory_limit >> 20), &image)
