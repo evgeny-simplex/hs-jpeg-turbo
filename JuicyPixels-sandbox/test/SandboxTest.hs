@@ -100,7 +100,7 @@ unit_jpegTruncated = do
 unit_jpegMalformed :: IO ()
 unit_jpegMalformed = do
   jpeg <- encodeRGB 100 Nothing jpegImage
-  let withWidth w = patch (markerOffset "\xFF\xC2" jpeg + 7) [fromIntegral (w `div` 256), fromIntegral w] jpeg
+  let withWidth w = jpegOfSize (w, 23) jpeg
       header = decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = Left . show}
   forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
     sandboxedWith defaultLimits Right input >>= assertBool "malformed JPEG decoded" . isLeft
@@ -328,8 +328,13 @@ unit_webpLimits = do
   lossless <- webpTestFile "tall-lossless.webp"
   lossyAlpha <- webpTestFile "tall-lossy-alpha.webp"
   let canvas size = animation size [((0, 0), (1, 1), small)]
-  forM_ [(2, 16, canvas (512, 512), "512x512 canvas of a lossy frame"), (16, 64, lossless, "1024x4096 lossless image"), (16, 64, lossyAlpha, "1024x4096 lossy image with alpha")] \(refusedMB, memoryMB, webp, image) -> do
-    sandboxedWith defaultLimits {memoryLimitMB = memoryMB} Right webp >>= assertBool (image <> " refused within " <> show memoryMB <> " MiB") . isRight
+      cases =
+        [ (canvas (512, 512), "512x512 canvas of a lossy frame", 2, 16)
+        , (lossless, "1024x4096 lossless image", 16, 64)
+        , (lossyAlpha, "1024x4096 lossy image with alpha", 16, 64)
+        ]
+  forM_ cases \(webp, image, refusedMB, decodedMB) -> do
+    sandboxedWith defaultLimits {memoryLimitMB = decodedMB} Right webp >>= assertBool (image <> " refused within " <> show decodedMB <> " MiB") . isRight
     sandboxedWith defaultLimits {memoryLimitMB = refusedMB} Right webp >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right (canvas (16385, 16)) >>= (@?= Left "image side exceeds 16384") . void
   sandboxedWith defaultLimits {memoryLimitMB = 0} Right small >>= (@?= Left "invalid argument") . void
@@ -345,9 +350,13 @@ unit_webpMemory = do
   small <- webpTestFile "small_1x1.webp"
   let chunks = riff $ [vp8x 0 (1, 1)] <> replicate 1000000 (chunk "ABCD" "") <> [B.drop 12 small]
       decode memoryMB webp = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = 0} Right) webp
-  forM_ [(huffmanGroups 65536, "65536 Huffman groups", 256, 1024), (chunks, "1000000 chunks", 16, 256)] \(webp, image, refusedMB, memoryMB) -> do
+      cases =
+        [ (huffmanGroups 65536, "65536 Huffman groups", 256, 1024)
+        , (chunks, "1000000 chunks", 16, 256)
+        ]
+  forM_ cases \(webp, image, refusedMB, decodedMB) -> do
     decode refusedMB webp >>= (@?= Left "image is too large") . void
-    decode memoryMB webp >>= assertBool (image <> " refused within " <> show memoryMB <> " MiB") . isRight
+    decode decodedMB webp >>= assertBool (image <> " refused within " <> show decodedMB <> " MiB") . isRight
 
 unit_webpMalformed :: IO ()
 unit_webpMalformed = do
@@ -583,9 +592,6 @@ jpegImage = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (
 
 markerOffset :: ByteString -> ByteString -> Int
 markerOffset marker = B.length . fst . B.breakSubstring marker
-
-patch :: Int -> [Word8] -> ByteString -> ByteString
-patch offset patched input = B.take offset input <> B.pack patched <> B.drop (offset + length patched) input
 
 cJpeg :: (Ptr (Ptr CUChar) -> IO CULong) -> IO ByteString
 cJpeg make = alloca \jpegPtr -> do
