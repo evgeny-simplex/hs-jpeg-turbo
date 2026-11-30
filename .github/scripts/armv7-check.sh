@@ -18,7 +18,7 @@ rm -rf "$out"
 mkdir -p "$out/neon" "$out/c"
 sources=$(sed -n '/^library$/,/^$/p' jpeg-turbo/jpeg-turbo.cabal | grep -oE 'cbits/[^ ]+\.c' | grep -v -e /aarch64/ -e -neon.c | sed 's|^|jpeg-turbo/|')
 neon_sources=$(sed -n '/^library neon$/,/^$/p' jpeg-turbo/jpeg-turbo.cabal | grep -oE 'cbits/[^ ]+\.c' | sed 's|^|jpeg-turbo/|')
-archive jpeg-turbo "-DBMP_SUPPORTED -DPPM_SUPPORTED" "$sources"
+archive jpeg-turbo "" "$sources"
 archive jpeg-turbo-neon -mfpu=neon "$neon_sources"
 for program in encode simd; do
   $cc $flags -static ".github/scripts/$program.c" "$out/libjpeg-turbo.a" "$out/libjpeg-turbo-neon.a" -lm -o "$out/$program.exe"
@@ -33,4 +33,4 @@ echo "SIMD selected: $plain without the PER_LINUX32 personality, $linux32 with i
 setarch linux32 "$out/encode.exe" "$out/neon"
 "$out/encode.exe" "$out/c"
 diff -r "$out/neon" "$out/c"
-echo "$(ls "$out/neon" | wc -l) JPEGs and decoded images are identical with Neon and with the C code paths"
+echo "$(ls "$out/neon" | wc -l) JPEGs are identical with Neon and with the C code paths"

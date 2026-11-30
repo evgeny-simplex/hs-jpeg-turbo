@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- JPEG, PNG and WebP decoding of JuicyPixels images in a WebAssembly sandbox: the decoders of libjpeg-turbo (bundled mozjpeg 08265790, libjpeg-turbo 3.0.5), libspng 0.7.4 with miniz and the one-pass scaler of JuicyPixels-spng, and libwebp 68dd1c30, compiled by wasi-sdk 34 into one module and translated to C by wasm2c 1.0.42; the C is generated in CI and committed.
+- JPEG, PNG and WebP decoding of JuicyPixels images in a WebAssembly sandbox: the decoders of libjpeg-turbo (bundled mozjpeg 08265790, libjpeg-turbo 3.0.5), libspng 0.7.4 with miniz and the package's one-pass PNG scaler (guest/decode.c), and libwebp 68dd1c30, compiled by wasi-sdk 34 into one module and translated to C by wasm2c 1.0.42; the C is generated in CI and committed. The submodules of libwebp and Wuffs, the scaler and the lists of the sources the module compiles (guest/*.txt) are in this package.
 - decodeImage returns the image's header (format, size, frame count and loop count), from which the output size was chosen, with the decoded image and its metadata.
 - jpegExif returns the EXIF payload of a JPEG input without a decode, as decodeImage and openFrames read it on the host.
 - GIF is decoded by Wuffs 0.3.6 at commit 3bbda65f, the commit of Chrome 158: decodeImage returns the first frame as RGBA8, composited on a transparent canvas and scaled to any size up to the canvas.

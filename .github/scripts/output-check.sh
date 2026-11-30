@@ -15,4 +15,4 @@ encode cabal jpeg-turbo/cbits/mozjpeg "$(find dist-newstyle -name 'libHSjpeg-tur
 encode cmake "$MOZJPEG_PREFIX/include" jpeg-turbo/cbits/encode.c "$MOZJPEG_PREFIX/lib/libturbojpeg.a"
 ls -l "$out/cabal"
 diff -r "$out/cabal" "$out/cmake"
-echo "$(ls "$out/cabal" | wc -l) JPEGs and decoded images are identical"
+echo "$(ls "$out/cabal" | wc -l) JPEGs are identical"

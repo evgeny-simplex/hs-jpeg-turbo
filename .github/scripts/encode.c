@@ -54,38 +54,6 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height,
                       unsigned int iccSize, unsigned char **jpeg,
                       size_t *jpegSize, char *error);
 
-typedef int (*encode_fn)(const unsigned char *rgb, int width, int height, int quality, unsigned char **jpeg, unsigned long *size, char *error);
-
-static int encode_mozjpeg(const unsigned char *rgb, int width, int height, int quality, unsigned char **jpeg, unsigned long *size, char *error)
-{
-  size_t jpegSize = 0;
-  int retval = jpeg_turbo_encode(rgb, width, height, TJPF_RGB, quality, NULL, 0, jpeg, &jpegSize, error);
-
-  *size = jpegSize;
-  return retval;
-}
-
-static int encode_baseline(const unsigned char *rgb, int width, int height, int quality, unsigned char **jpeg, unsigned long *size, char *error)
-{
-  tjhandle handle = tjInitCompress();
-  int retval = tjCompress2(handle, rgb, width, 0, height, TJPF_RGB, jpeg, size, TJSAMP_420, quality, TJFLAG_STOPONWARNING);
-
-  if (retval != 0)
-    snprintf(error, 200, "%s", tjGetErrorStr2(handle));
-  tjDestroy(handle);
-  return retval;
-}
-
-static const struct {
-  const char *name;
-  encode_fn encode;
-} encoders[] = {
-  { "mozjpeg", encode_mozjpeg },
-  { "baseline", encode_baseline }
-};
-
-static const int denominators[] = { 1, 2, 4, 8 };
-
 static int save(const char *path, const unsigned char *data, size_t size)
 {
   FILE *f = fopen(path, "wb");
@@ -97,42 +65,9 @@ static int save(const char *path, const unsigned char *data, size_t size)
   return 0;
 }
 
-static int decode(const char *base, const unsigned char *jpeg, unsigned long size)
-{
-  tjhandle handle = tjInitDecompress();
-  int width, height, subsamp, colorspace;
-  size_t d;
-
-  if (!handle || tjDecompressHeader3(handle, jpeg, size, &width, &height, &subsamp, &colorspace) != 0) {
-    fprintf(stderr, "%s: %s\n", base, tjGetErrorStr2(handle));
-    return 1;
-  }
-  for (d = 0; d < sizeof(denominators) / sizeof(denominators[0]); d++) {
-    int w = (width + denominators[d] - 1) / denominators[d], h = (height + denominators[d] - 1) / denominators[d];
-    size_t rgbSize = (size_t)w * h * 3;
-    unsigned char *rgb = malloc(rgbSize);
-    char path[4096];
-
-    if (!rgb) {
-      perror("malloc");
-      return 1;
-    }
-    if (tjDecompress2(handle, jpeg, size, rgb, w, 0, h, TJPF_RGB, TJFLAG_STOPONWARNING | TJFLAG_LIMITSCANS) != 0) {
-      fprintf(stderr, "%s 1/%d: %s\n", base, denominators[d], tjGetErrorStr2(handle));
-      return 1;
-    }
-    snprintf(path, sizeof(path), "%s-%d.rgb", base, denominators[d]);
-    if (save(path, rgb, rgbSize))
-      return 1;
-    free(rgb);
-  }
-  tjDestroy(handle);
-  return 0;
-}
-
 int main(int argc, char **argv)
 {
-  size_t i, q, e;
+  size_t i, q;
 
   if (argc != 2) {
     fprintf(stderr, "usage: %s DIRECTORY\n", argv[0]);
@@ -150,22 +85,20 @@ int main(int argc, char **argv)
       for (x = 0; x < w; x++)
         for (c = 0; c < 3; c++)
           rgb[((size_t)y * w + x) * 3 + c] = images[i].pixel(x, y, c);
-    for (q = 0; q < sizeof(qualities) / sizeof(qualities[0]); q++)
-      for (e = 0; e < sizeof(encoders) / sizeof(encoders[0]); e++) {
-        unsigned char *jpeg = NULL;
-        unsigned long size = 0;
-        char base[4096], path[4096], error[200];
+    for (q = 0; q < sizeof(qualities) / sizeof(qualities[0]); q++) {
+      unsigned char *jpeg = NULL;
+      size_t size = 0;
+      char path[4096], error[200];
 
-        if (encoders[e].encode(rgb, w, h, qualities[q], &jpeg, &size, error) != 0) {
-          fprintf(stderr, "%s q%d %s: %s\n", images[i].name, qualities[q], encoders[e].name, error);
-          return 1;
-        }
-        snprintf(base, sizeof(base), "%s/%s-q%d-%s", argv[1], images[i].name, qualities[q], encoders[e].name);
-        snprintf(path, sizeof(path), "%s.jpg", base);
-        if (save(path, jpeg, size) || decode(base, jpeg, size))
-          return 1;
-        free(jpeg);
+      if (jpeg_turbo_encode(rgb, w, h, TJPF_RGB, qualities[q], NULL, 0, &jpeg, &size, error) != 0) {
+        fprintf(stderr, "%s q%d: %s\n", images[i].name, qualities[q], error);
+        return 1;
       }
+      snprintf(path, sizeof(path), "%s/%s-q%d-mozjpeg.jpg", argv[1], images[i].name, qualities[q]);
+      if (save(path, jpeg, size))
+        return 1;
+      free(jpeg);
+    }
     free(rgb);
   }
   return 0;

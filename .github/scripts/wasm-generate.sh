@@ -6,7 +6,7 @@ package=JuicyPixels-sandbox
 gen=$package/cbits
 work=${1:-dist-newstyle/wasm}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-webp=JuicyPixels-libwebp/cbits/libwebp
+webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
 cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128"
@@ -16,16 +16,17 @@ spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMI
 jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $jpeg -I $jpeg/mozjpeg"
 
 webp_sources() {
-  sed -n 's|^ *cbits/libwebp/\(src/.*\.c\)$|\1|p' JuicyPixels-libwebp/JuicyPixels-libwebp.cabal | grep -v '^src/dsp/cpu\.c$' | sed "s|^|$webp/|"
+  grep -v "^$webp/src/dsp/cpu\.c$" $package/guest/libwebp.txt
   echo $package/guest/cpu.c $package/guest/webp.c $package/guest/frames.c
 }
 
 spng_sources() {
-  echo $spng/libspng/spng/spng.c $spng/miniz/miniz.c $spng/miniz/miniz_tdef.c $spng/miniz/miniz_tinfl.c $spng/decode.c $package/guest/png.c
+  cat $package/guest/libspng.txt
+  echo $package/guest/decode.c $package/guest/png.c
 }
 
 jpeg_sources() {
-  sed -n 's|^ *cbits/\(mozjpeg/[a-z0-9_-]*\.c\)$|\1|p; s|^ *cbits/\(wrapper/[a-z0-9_-]*\.c\)$|\1|p' jpeg-turbo/jpeg-turbo.cabal | sed "s|^|$jpeg/|"
+  cat $package/guest/mozjpeg.txt
   echo $package/guest/jpeg.c
 }
 

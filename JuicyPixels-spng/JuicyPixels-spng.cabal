@@ -3,7 +3,7 @@ cabal-version: 3.0
 name:           JuicyPixels-spng
 version:        0.1.0.0
 synopsis:       JuicyPixels wrappers for libspng
-description:    PNG encoding and decoding of JuicyPixels images with libspng.
+description:    PNG encoding of JuicyPixels images with libspng.
 category:       Codec, Image
 author:         simplex.chat
 maintainer:     chat@simplex.chat
@@ -19,8 +19,6 @@ extra-source-files:
     cbits/*.h
     cbits/libspng/spng/spng.h
     cbits/miniz/*.h
-    cbits/libspng/tests/images/*.png
-    cbits/libspng/tests/images/PngSuite.LICENSE
 
 source-repository head
   type: git
@@ -51,7 +49,6 @@ library
       cbits/libspng/spng
       cbits/miniz
   c-sources:
-      cbits/decode.c
       cbits/libspng/spng/spng.c
       cbits/miniz/miniz.c
       cbits/miniz/miniz_tdef.c

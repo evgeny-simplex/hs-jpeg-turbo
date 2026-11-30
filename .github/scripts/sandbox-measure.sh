@@ -11,19 +11,29 @@ python=${PYTHON:-python3}
 libs=${LIBS:--lpthread -lm}
 measure=${MEASURE:-false}
 package=JuicyPixels-sandbox
-webp=JuicyPixels-libwebp/cbits/libwebp
+webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
+arm=false
+case $(uname -m) in
+  aarch64 | arm*) arm=true ;;
+esac
 sandbox_flags="-DSANDBOX -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits -I $package/cbits/wasm2c"
 sandbox_sources="$package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
+sizes="128 16 1 1x1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
+conformance=
 corpus=
+changed=
 workloads=
 calibration=
 largest=
 concurrent=
 animations=
 if [ "${BUILD_ONLY:-}" != 1 ]; then
-  corpus=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/workloads/*)
+  conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/*)
+  corpus="$conformance $(ls "$FIXTURES"/workloads/*)"
+  changed=$(ls $jpeg/mozjpeg/testimages/testorig.jpg $jpeg/mozjpeg/testimages/testimgari.jpg $spng/libspng/tests/images/basn6a08.png \
+    $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp)
   animations=$(ls "$FIXTURES"/animations/* "$FIXTURES"/gif-suite/*)
   workloads=$(ls "$FIXTURES"/workloads/*)
   calibration=$(ls "$FIXTURES"/calibration/*)
@@ -32,14 +42,9 @@ if [ "${BUILD_ONLY:-}" != 1 ]; then
     "$FIXTURES"/largest/largest-16384x16384.jpg "$FIXTURES"/largest/lossy-8192x8192.webp "$FIXTURES"/largest/paeth-4096x4096-rgba16.png)
 fi
 
-cabal_sources() {
-  sed -n "s|^ *cbits/\\($2\\)$|\\1|p" "$1" | sed "s|^|$(dirname "$1")/cbits/|"
-}
-
 jpeg_native() {
   local arch=$1
-  cabal_sources jpeg-turbo/jpeg-turbo.cabal 'mozjpeg/[a-z0-9_-]*\.c'
-  cabal_sources jpeg-turbo/jpeg-turbo.cabal 'wrapper/[a-z0-9_-]*\.c'
+  cat $package/guest/mozjpeg.txt
   case $arch in
     aarch64) sed -n '/if arch(aarch64)/,/if arch(arm)/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p" ;;
     arm) echo $jpeg/mozjpeg/simd/arm/aarch32/jsimd.c ;;
@@ -58,10 +63,11 @@ build() {
     arm*) arch=arm ;;
   esac
   if [ "$variant" = native ]; then
-    local jpeg_sources webp_sources neon_sources
+    local jpeg_sources png_sources webp_sources neon_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
-    webp_sources=$(cabal_sources JuicyPixels-libwebp/JuicyPixels-libwebp.cabal 'libwebp/src/.*\.c' | sed "s|^|$root/|")
+    png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
+    webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
     mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-gif"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
@@ -70,8 +76,7 @@ build() {
       (cd "$out/obj-neon" && $command -mfpu=neon -DNEON_INTRINSICS -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $neon_sources) &
     fi
     (cd "$out/obj-png" && $command -DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -iquote "$root/$package/guest" \
-      -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -c "$root/$spng/libspng/spng/spng.c" "$root/$spng/miniz/miniz.c" \
-      "$root/$spng/miniz/miniz_tdef.c" "$root/$spng/miniz/miniz_tinfl.c" "$root/$spng/decode.c" "$root/$package/guest/png.c") &
+      -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -c $png_sources "$root/$package/guest/decode.c" "$root/$package/guest/png.c") &
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c" \
       "$root/$package/guest/frames.c") &
     (cd "$out/obj-gif" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/gif.c") &
@@ -88,16 +93,30 @@ expect() {
 }
 
 check() {
-  local variant=$1 name=$2 side
-  for side in 16384 64; do
-    mkdir -p "$out/check-$variant-$name-$side"
-    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$side" $side $corpus $calibration
-    "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$side" $side $animations
+  local variant=$1 name=$2 size
+  for size in 16384 64; do
+    mkdir -p "$out/check-$variant-$name-$size"
+    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $corpus $calibration
+    "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size $animations
+  done
+  "$out/$variant-$name.exe" check-changed "$out/check-$variant-$name-16384" 16384 $changed
+  for size in $sizes; do
+    mkdir -p "$out/check-$variant-$name-$size"
+    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $conformance
   done
   if [ $variant = sandbox ] || [ "$measure" = true ]; then
     mkdir -p "$out/check-$variant-$name-4320"
     "$out/$variant-$name.exe" check "$out/check-$variant-$name-4320" 4320 $largest
   fi
+}
+
+check_jpeg_c_paths() {
+  local name=$1 size
+  for size in 16384 128 64 16; do
+    mkdir -p "$out/check-native-c-$name-$size"
+    JSIMD_FORCENONE=1 "$out/native-$name.exe" check "$out/check-native-c-$name-$size" $size $(printf '%s\n' $conformance | grep '\.jpg$')
+  done
+  JSIMD_FORCENONE=1 "$out/native-$name.exe" check-changed "$out/check-native-c-$name-16384" 16384 $(printf '%s\n' $changed | grep '\.jpg$')
 }
 
 stops() {
@@ -147,9 +166,12 @@ for config in "$@"; do
 
   export SANDBOX_STACK_KB=256
   check native "$name"
+  if [ "$arm" = true ]; then
+    check_jpeg_c_paths "$name"
+  fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference and the native outputs"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the native outputs and the md5s of the test data"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -160,7 +182,8 @@ for config in "$@"; do
     else
       expect $python -I .github/scripts/sandbox-compare.py reference "$FIXTURES/reference.tsv" "$out" "$name"
     fi
-    $python -I .github/scripts/sandbox-compare.py native "$out" "$name"
+    expect $python -I .github/scripts/sandbox-compare.py native "$out" "$name" "$(uname -m)"
+    expect $python -I .github/scripts/sandbox-compare.py md5 "$out" "$name" "$FIXTURES/libwebp_tests.md5" .github/scripts/libjpeg-turbo.md5
     echo
     echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo
@@ -169,9 +192,7 @@ for config in "$@"; do
     echo '```'
     echo
   } | tee -a "$summary"
-  for side in 16384 64 4320; do
-    rm -rf "$out/check-native-$name-$side" "$out/check-sandbox-$name-$side"
-  done
+  rm -rf "$out"/check-*
   unset SANDBOX_STACK_KB
   if [ "$measure" != true ]; then
     continue

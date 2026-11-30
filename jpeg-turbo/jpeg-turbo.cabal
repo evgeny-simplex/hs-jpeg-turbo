@@ -2,13 +2,13 @@ cabal-version: 2.2
 
 name:           jpeg-turbo
 version:        0.1.0.0
-synopsis:       FFI bindings to mozjpeg
-description:    Faster and more capable codec for JPEG images using libjpeg-turbo.
+synopsis:       FFI bindings to the mozjpeg encoder
+description:    JPEG encoding with mozjpeg.
                 .
-                mozjpeg 08265790, based on libjpeg-turbo 3.0.5, is compiled from
-                the bundled source, with the Neon SIMD extensions on 32-bit and
-                64-bit Arm and the C code paths on other architectures. CMake,
-                NASM and pkg-config are not needed.
+                The compressor of mozjpeg 08265790, based on libjpeg-turbo 3.0.5,
+                is compiled from the bundled source, with the Neon SIMD extensions
+                on 32-bit and 64-bit Arm and the C code paths on other
+                architectures. CMake, NASM and pkg-config are not needed.
                 .
                 <https://libjpeg-turbo.org/Documentation>
 category:       Codec, Image
@@ -31,8 +31,6 @@ extra-source-files:
     cbits/mozjpeg/simd/arm/*.h
     cbits/mozjpeg/simd/arm/aarch32/*.c
     cbits/mozjpeg/simd/arm/aarch64/*.c
-    cbits/mozjpeg/testimages/testimgari.jpg
-    cbits/mozjpeg/testimages/testimgint.jpg
 
 source-repository head
   type: git
@@ -42,7 +40,6 @@ library
   exposed-modules:
       MozJPEG
       TurboJPEG2
-      TurboJPEG3
   other-modules:
       Paths_jpeg_turbo
   autogen-modules:
@@ -63,13 +60,11 @@ library
       TypeApplications
       TypeFamilies
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-missing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints
-  cc-options: -DBMP_SUPPORTED -DPPM_SUPPORTED
   include-dirs:
       cbits
       cbits/mozjpeg
   c-sources:
       cbits/encode.c
-      cbits/mozjpeg/jaricom.c
       cbits/mozjpeg/jcapimin.c
       cbits/mozjpeg/jcapistd.c
       cbits/mozjpeg/jccoefct.c
@@ -91,50 +86,15 @@ library
       cbits/mozjpeg/jcprepct.c
       cbits/mozjpeg/jcsample.c
       cbits/mozjpeg/jctrans.c
-      cbits/mozjpeg/jdapimin.c
-      cbits/mozjpeg/jdapistd.c
-      cbits/mozjpeg/jdarith.c
-      cbits/mozjpeg/jdatadst-tj.c
       cbits/mozjpeg/jdatadst.c
-      cbits/mozjpeg/jdatasrc-tj.c
-      cbits/mozjpeg/jdatasrc.c
-      cbits/mozjpeg/jdcoefct.c
-      cbits/mozjpeg/jdcolor.c
-      cbits/mozjpeg/jddctmgr.c
-      cbits/mozjpeg/jddiffct.c
-      cbits/mozjpeg/jdhuff.c
-      cbits/mozjpeg/jdicc.c
-      cbits/mozjpeg/jdinput.c
-      cbits/mozjpeg/jdlhuff.c
-      cbits/mozjpeg/jdlossls.c
-      cbits/mozjpeg/jdmainct.c
-      cbits/mozjpeg/jdmarker.c
-      cbits/mozjpeg/jdmaster.c
-      cbits/mozjpeg/jdmerge.c
-      cbits/mozjpeg/jdphuff.c
-      cbits/mozjpeg/jdpostct.c
-      cbits/mozjpeg/jdsample.c
-      cbits/mozjpeg/jdtrans.c
       cbits/mozjpeg/jerror.c
       cbits/mozjpeg/jfdctflt.c
       cbits/mozjpeg/jfdctfst.c
       cbits/mozjpeg/jfdctint.c
-      cbits/mozjpeg/jidctflt.c
-      cbits/mozjpeg/jidctfst.c
-      cbits/mozjpeg/jidctint.c
-      cbits/mozjpeg/jidctred.c
       cbits/mozjpeg/jmemmgr.c
       cbits/mozjpeg/jmemnobs.c
       cbits/mozjpeg/jpeg_nbits.c
-      cbits/mozjpeg/jquant1.c
-      cbits/mozjpeg/jquant2.c
       cbits/mozjpeg/jutils.c
-      cbits/mozjpeg/rdbmp.c
-      cbits/mozjpeg/rdppm.c
-      cbits/mozjpeg/transupp.c
-      cbits/mozjpeg/turbojpeg.c
-      cbits/mozjpeg/wrbmp.c
-      cbits/mozjpeg/wrppm.c
       cbits/wrapper/jcapistd-12.c
       cbits/wrapper/jcapistd-16.c
       cbits/wrapper/jccoefct-12.c
@@ -151,37 +111,10 @@ library
       cbits/wrapper/jcprepct-16.c
       cbits/wrapper/jcsample-12.c
       cbits/wrapper/jcsample-16.c
-      cbits/wrapper/jdapistd-12.c
-      cbits/wrapper/jdapistd-16.c
-      cbits/wrapper/jdcoefct-12.c
-      cbits/wrapper/jdcolor-12.c
-      cbits/wrapper/jdcolor-16.c
-      cbits/wrapper/jddctmgr-12.c
-      cbits/wrapper/jddiffct-12.c
-      cbits/wrapper/jddiffct-16.c
-      cbits/wrapper/jdlossls-12.c
-      cbits/wrapper/jdlossls-16.c
-      cbits/wrapper/jdmainct-12.c
-      cbits/wrapper/jdmainct-16.c
-      cbits/wrapper/jdmerge-12.c
-      cbits/wrapper/jdpostct-12.c
-      cbits/wrapper/jdpostct-16.c
-      cbits/wrapper/jdsample-12.c
-      cbits/wrapper/jdsample-16.c
       cbits/wrapper/jfdctfst-12.c
       cbits/wrapper/jfdctint-12.c
-      cbits/wrapper/jidctflt-12.c
-      cbits/wrapper/jidctfst-12.c
-      cbits/wrapper/jidctint-12.c
-      cbits/wrapper/jidctred-12.c
-      cbits/wrapper/jquant1-12.c
-      cbits/wrapper/jquant2-12.c
       cbits/wrapper/jutils-12.c
       cbits/wrapper/jutils-16.c
-      cbits/wrapper/rdppm-12.c
-      cbits/wrapper/rdppm-16.c
-      cbits/wrapper/wrppm-12.c
-      cbits/wrapper/wrppm-16.c
   build-depends:
       base >=4.7 && <5
     , bytestring >=0.10 && <1
@@ -265,7 +198,6 @@ test-suite jpeg-turbo-test
       tasty-discover:tasty-discover
   build-depends:
       base >=4.7 && <5
-    , bytestring
     , jpeg-turbo
     , tasty
     , tasty-discover

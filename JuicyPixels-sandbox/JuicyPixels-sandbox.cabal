@@ -93,25 +93,18 @@ test-suite JuicyPixels-sandbox-test
   hs-source-dirs:
       test
   ghc-options: -threaded -rtsopts -with-rtsopts=-N
-  cc-options: -DNDEBUG
-  include-dirs:
-      guest
-      ../JuicyPixels-libwebp/cbits/libwebp
   c-sources:
-      guest/frames.c
-      guest/gif.c
-      guest/webp.c
-      test/native.c
+      test/jpeg.c
   build-tool-depends:
       tasty-discover:tasty-discover
   build-depends:
       JuicyPixels
     , JuicyPixels-jpeg-turbo
-    , JuicyPixels-libwebp
     , JuicyPixels-sandbox
     , JuicyPixels-spng
     , base >=4.7 && <5
     , bytestring
+    , cryptohash-md5
     , directory
     , filepath
     , jpeg-turbo
@@ -119,3 +112,4 @@ test-suite JuicyPixels-sandbox-test
     , tasty-discover
     , tasty-hunit
     , vector
+    , zlib

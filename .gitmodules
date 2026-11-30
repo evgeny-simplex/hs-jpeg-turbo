@@ -7,8 +7,8 @@
 [submodule "JuicyPixels-spng/cbits/miniz"]
 	path = JuicyPixels-spng/cbits/miniz
 	url = https://github.com/richgel999/miniz
-[submodule "JuicyPixels-libwebp/cbits/libwebp"]
-	path = JuicyPixels-libwebp/cbits/libwebp
+[submodule "JuicyPixels-sandbox/guest/libwebp"]
+	path = JuicyPixels-sandbox/guest/libwebp
 	url = https://github.com/webmproject/libwebp
 [submodule "JuicyPixels-sandbox/guest/wuffs"]
 	path = JuicyPixels-sandbox/guest/wuffs

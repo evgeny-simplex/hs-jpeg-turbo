@@ -3,7 +3,7 @@ cabal-version: 2.2
 name:           JuicyPixels-jpeg-turbo
 version:        0.1.0.0
 synopsis:       JuicyPixels wrappers for mozjpeg
-description:    JPEG encoding and decoding of JuicyPixels images with mozjpeg.
+description:    JPEG encoding of JuicyPixels images with mozjpeg.
 category:       Codec, Image
 author:         IC Rainbow
 maintainer:     aenor.realm@gmail.com
@@ -46,7 +46,6 @@ library
     , base >=4.7 && <5
     , bytestring
     , jpeg-turbo
-    , transformers
     , vector
   default-language: Haskell2010
 
@@ -74,9 +73,6 @@ test-suite JuicyPixels-jpeg-turbo-test
       TypeOperators
       TypeFamilies
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
-  c-sources:
-      test/icc.c
-      test/progressive.c
   build-tool-depends:
       tasty-discover:tasty-discover
   build-depends:
@@ -88,5 +84,4 @@ test-suite JuicyPixels-jpeg-turbo-test
     , tasty
     , tasty-discover
     , tasty-hunit
-    , vector
   default-language: Haskell2010
