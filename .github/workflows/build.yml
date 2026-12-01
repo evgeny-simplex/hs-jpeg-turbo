@@ -338,17 +338,25 @@ jobs:
   sandbox-fixtures:
     name: sandbox workloads, the largest picked images and the reference outputs
     if: &sandbox-run ${{ inputs.measure || !((github.event_name == 'workflow_dispatch' && !inputs.full) || github.event.pull_request.draft == true || (github.event_name == 'push' && github.repository != 'simplex-chat/hs-jpeg-turbo')) }}
+    needs: sandbox-macos-tiffs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-tiffs
+          path: ${{ runner.temp }}/macos-tiffs
+
       - *webp-test-data
 
       - *gif-test-suite
 
-      - name: Encode the workloads, the animations, the largest picked images and the generated images, copy the libwebp test data, md5s and the GIF test suite
+      - name: Encode the workloads, the animations, the largest picked images and the generated images, copy the libwebp test data, md5s, the GIF test suite and the TIFF files of libtiff and macOS
+        env:
+          MACOS_TIFFS: ${{ runner.temp }}/macos-tiffs
         run: bash .github/scripts/sandbox-fixtures.sh "$RUNNER_TEMP/sandbox-fixtures"
 
       - name: Decode the corpus in the reference build of the sandbox

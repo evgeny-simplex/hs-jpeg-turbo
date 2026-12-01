@@ -2,12 +2,13 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import zlib
 
 from PIL import Image
 
-photo, logo, icc, bmpsuite, out, work = sys.argv[1:]
+photo, logo, icc, bmpsuite, tiffcp, out, work = sys.argv[1:]
 workloads = os.path.join(out, "workloads")
 largest = os.path.join(out, "largest")
 generated = os.path.join(out, "generated")
@@ -69,6 +70,25 @@ def image_chunks(webp):
     return b"".join(found)
 
 
+def pam(size, rgba):
+    return f"P7\nWIDTH {size[0]}\nHEIGHT {size[1]}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".encode() + rgba
+
+
+def tiff_reference(path):
+    with Image.open(path) as image:
+        if image.info.get("compression") not in ("raw", "tiff_lzw", "packbits"):
+            return None
+        if image.mode.startswith("I;16"):
+            return image.size, b"".join(bytes([v >> 8] * 3 + [255]) for v in image.getdata())
+        if max(image.tag_v2.get(258, (1,))) > 8:
+            return None
+        if image.mode == "CMYK":
+            return image.size, b"".join(bytes([(255 - v) * (255 - k) // 255 for v in (c, m, y)] + [255]) for c, m, y, k in image.getdata())
+        if image.mode in ("1", "L", "LA", "P", "RGB", "RGBA", "RGBX"):
+            return image.size, image.convert("RGBA").tobytes()
+    return None
+
+
 def write_png(path, side, row_filter):
     compressor = zlib.compressobj(9)
     row = bytes([row_filter]) + bytes(side * 8)
@@ -103,7 +123,46 @@ for row in rows:
     if files and references and files[0] not in refused_or_profiled:
         reference = Image.open(os.path.join(bmpsuite, "pal8nonsquare-e.png" if files[0] == "pal8nonsquare.bmp" else references[0])).convert("RGBA")
         with open(os.path.join(out, "bmp-reference", files[0] + ".pam"), "wb") as f:
-            f.write(f"P7\nWIDTH {reference.width}\nHEIGHT {reference.height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".encode() + reference.tobytes())
+            f.write(pam(reference.size, reference.tobytes()))
+
+source.save(os.path.join(workloads, "photo-1280x720.tiff"))
+source.save(os.path.join(workloads, "photo-1280x720-lzw.tiff"), compression="tiff_lzw")
+source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-lzw.tiff"), compression="tiff_lzw")
+Image.open(logo).convert("RGBA").save(os.path.join(workloads, "logo-1630x466-lzw.tiff"), compression="tiff_lzw")
+source.resize((1024, 4096), Image.LANCZOS).save(os.path.join(workloads, "tall-1024x4096-lzw.tiff"), compression="tiff_lzw")
+
+tiffs = os.path.join(out, "tiff")
+small = source.resize((64, 48), Image.LANCZOS)
+translucent = Image.open(logo).convert("RGBA").resize((64, 48), Image.LANCZOS)
+tiff_images = {
+    "rgb": small,
+    "rgba": translucent,
+    "rgbx": small.convert("RGBX"),
+    "grey": small.convert("L"),
+    "grey-alpha": translucent.convert("LA"),
+    "grey16": Image.frombytes("I;16", small.size, b"".join(struct.pack("<H", v << 8 | v ^ 0x5A) for v in small.convert("L").tobytes())),
+    "palette": small.quantize(256),
+    "bilevel": small.convert("1"),
+    "cmyk": small.convert("CMYK"),
+    "ycbcr": small.convert("YCbCr"),
+    "lab": Image.frombytes("LAB", small.size, small.tobytes()),
+}
+for name, image in tiff_images.items():
+    image.save(os.path.join(tiffs, f"pillow-{name}.tiff"))
+    for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate"):
+        image.save(os.path.join(tiffs, f"pillow-{name}-{compression}.tiff"), compression=compression)
+structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("separate", ["-p", "separate"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
+for name in ("rgb", "rgba", "grey", "grey16", "bilevel"):
+    for variant, options in structures if name == "bilevel" else [("lzw-predictor", ["-c", "lzw:2"])] + structures:
+        subprocess.run([tiffcp, *options, os.path.join(tiffs, f"pillow-{name}.tiff"), os.path.join(tiffs, f"tiffcp-{name}-{variant}.tiff")], check=True)
+for name in sorted(os.listdir(tiffs)):
+    try:
+        reference = tiff_reference(os.path.join(tiffs, name))
+    except (OSError, ValueError):
+        reference = None
+    if reference:
+        with open(os.path.join(out, "tiff-reference", name + ".pam"), "wb") as f:
+            f.write(pam(*reference))
 
 big = source.resize((16384, 16384), Image.BICUBIC)
 big.save(os.path.join(largest, "largest-16384x16384.jpg"), quality=90)

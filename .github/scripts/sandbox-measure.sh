@@ -32,12 +32,15 @@ concurrent=
 conformance_animations=
 animations=
 if [ "${BUILD_ONLY:-}" != 1 ]; then
-  conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/* "$FIXTURES"/bmp/*)
+  conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/* "$FIXTURES"/bmp/* \
+    "$FIXTURES"/tiff/*)
   corpus="$conformance $(ls "$FIXTURES"/workloads/*)"
   changed=$(ls $jpeg/mozjpeg/testimages/testorig.jpg $jpeg/mozjpeg/testimages/testimgari.jpg $spng/libspng/tests/images/basn6a08.png \
     $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp "$FIXTURES"/bmp/pal4rletrns.bmp \
-    "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp)
-  conformance_animations=$(ls "$FIXTURES"/gif-suite/* "$FIXTURES"/generated/webp-animation-* "$FIXTURES"/bmp/*)
+    "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp "$FIXTURES"/tiff/pillow-rgb-tiff_lzw.tiff \
+    "$FIXTURES"/tiff/pillow-rgba-packbits.tiff "$FIXTURES"/tiff/pillow-grey16.tiff "$FIXTURES"/tiff/pillow-palette.tiff \
+    "$FIXTURES"/tiff/pillow-ycbcr.tiff "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff)
+  conformance_animations=$(ls "$FIXTURES"/gif-suite/* "$FIXTURES"/generated/webp-animation-* "$FIXTURES"/bmp/* "$FIXTURES"/tiff/*)
   animations="$conformance_animations $(ls "$FIXTURES"/animations/*)"
   workloads=$(ls "$FIXTURES"/workloads/*)
   calibration=$(ls "$FIXTURES"/calibration/*)
@@ -133,7 +136,7 @@ stops() {
     expect env SANDBOX_DEADLINE_MS=20 SANDBOX_INTERVAL=$interval "$sandbox" spin 20
   done
   for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
-    "$FIXTURES"/workloads/tall-1024x4096.bmp; do
+    "$FIXTURES"/workloads/tall-1024x4096.bmp "$FIXTURES"/workloads/tall-1024x4096-lzw.tiff; do
     expect env SANDBOX_DEADLINE_MS=5 "$sandbox" stop 20 "$file"
   done
   expect env SANDBOX_BUDGET_BASE=1000000 "$sandbox" tree 24 "budget exceeded"
@@ -179,7 +182,7 @@ for config in "$@"; do
   fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference, the native outputs, the md5s of the test data and the reference images of BMP Suite"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the native outputs, the md5s of the test data and the reference images of BMP Suite and Pillow"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -192,7 +195,8 @@ for config in "$@"; do
     fi
     expect $python -I .github/scripts/sandbox-compare.py native "$out" "$name" "$(uname -m)"
     expect $python -I .github/scripts/sandbox-compare.py md5 "$out" "$name" "$FIXTURES/libwebp_tests.md5" .github/scripts/libjpeg-turbo.md5
-    expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/bmp-reference"
+    expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/bmp-reference" "BMP Suite"
+    expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/tiff-reference" "Pillow 11.3.0"
     echo
     echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo
@@ -269,7 +273,7 @@ if [ "${COUNT:-}" = 1 ]; then
     SANDBOX_MEMORY_MB=1024 "$out/sandbox-$name.exe" count $side $calibration
     "$out/sandbox-$name.exe" frames-count $side $animations
   done > "$out/count.tsv"
-  rates=$(sed -n 's/^  \(JPEG\|PNG\|WebP\|GIF\|BMP\) -> \([0-9][0-9]*\)$/\1=\2/p' $package/src/Codec/Picture/Sandbox.hsc)
+  rates=$(sed -n 's/^  \(JPEG\|PNG\|WebP\|GIF\|BMP\|TIFF\) -> \([0-9][0-9]*\)$/\1=\2/p' $package/src/Codec/Picture/Sandbox.hsc)
   $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
 fi
 

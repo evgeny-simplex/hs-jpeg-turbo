@@ -88,7 +88,7 @@ def tolerance(file, native, simd, arm):
         return 0
     if kind(file) == "JPG" and "#" in file and simd:
         return 255
-    if kind(file) in ("WEBP", "GIF", "BMP") and native["image"] != native["size"][:2]:
+    if kind(file) in ("WEBP", "GIF", "BMP", "TIF", "TIFF") and native["image"] != native["size"][:2]:
         return 3
     return 0
 
@@ -204,7 +204,7 @@ def pam(path):
     return (int(fields[b"WIDTH"]), int(fields[b"HEIGHT"]), int(fields[b"DEPTH"])), samples
 
 
-def images(out, name, references):
+def images(out, name, references, source):
     failed = False
     files = sorted(os.listdir(references))
     for variant in ("sandbox", "native"):
@@ -231,7 +231,7 @@ def images(out, name, references):
                 within.append(note)
             elif max(differences) > 1:
                 different.append(note)
-        print(f"- {variant}, full size: {len(files) - len(within) - len(different)} of {len(files)} outputs equal to the reference images of BMP Suite after premultiplication, {len(within)} within 1")
+        print(f"- {variant}, full size: {len(files) - len(within) - len(different)} of {len(files)} outputs equal to the reference images of {source} after premultiplication, {len(within)} within 1")
         for note in within + different:
             print(f"  - {note}")
         failed = failed or bool(different)

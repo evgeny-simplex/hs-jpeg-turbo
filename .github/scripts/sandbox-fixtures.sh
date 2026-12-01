@@ -11,8 +11,16 @@ tmp=$RUNNER_TEMP/fixtures
 testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
-mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$tmp/calibration"
+mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$out/tiff" \
+  "$out/tiff-reference" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
+cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
+for file in "$MACOS_TIFFS"/*.tiff; do
+  cp "$file" "$out/tiff/macos-$(basename "$file")"
+done
+cmake -S JuicyPixels-sandbox/guest/libtiff -B "$tmp/libtiff" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dtiff-cxx=OFF -Djpeg=OFF \
+  -Djbig=OFF -Dlerc=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF > /dev/null
+cmake --build "$tmp/libtiff" --target tiffcp --parallel > /dev/null
 cp "$WEBP_TEST_DATA/libwebp_tests.md5" "$out/"
 cp "$GIF_TEST_SUITE"/*.gif "$out/gif-suite/"
 git clone --quiet https://github.com/jsummers/bmpsuite "$tmp/bmpsuite"
@@ -41,7 +49,8 @@ cp "$tmp/tall/tall-lossless.webp" "$tmp/tall/tall-lossy-alpha.webp" "$out/worklo
 
 python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/pip" install --quiet pillow==11.3.0
-"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$tmp/bmpsuite/html" "$out" "$tmp"
+"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$tmp/bmpsuite/html" \
+  "$tmp/libtiff/tools/tiffcp" "$out" "$tmp"
 "$bin/cwebp" -quiet -q 90 -m 0 "$tmp/largest-8192x8192.ppm" -o "$out/largest/lossy-8192x8192.webp"
 "$bin/cwebp" -quiet -lossless -z 0 "$tmp/largest-16383x16383.ppm" -o "$out/largest/largest-16383x16383-lossless.webp"
 rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"
@@ -49,6 +58,7 @@ rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"
 work=$tmp/calibration
 calibration=$out/calibration
 "$tmp/venv/bin/python" -I .github/scripts/sandbox-calibration.py "$work" "$calibration"
+"$tmp/libtiff/tools/tiffcp" -p contig -c lzw:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-lzw-predictor-rgba16-1024x1024.tiff"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
   -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null

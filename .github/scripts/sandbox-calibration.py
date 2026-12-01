@@ -1,3 +1,4 @@
+import itertools
 import os
 import random
 import struct
@@ -50,6 +51,24 @@ def write_bmp(name, width, height, bit_count, compression, table, pixels):
 
 def rle(codes_per_row, rows, code):
     return b"".join(b"".join(code() for _ in range(codes_per_row)) + b"\0\0" for _ in range(rows)) + b"\0\1"
+
+
+def write_tiff(name, width, height, bits, photometric, chunks, tags=(), tiled=False):
+    sizes = list(map(len, chunks))
+    tags = sorted([(256, 4, [width]), (257, 4, [height]), (258, 3, bits), (262, 3, [photometric]), (277, 3, [len(bits)]),
+                   (324 if tiled else 273, 4, list(itertools.accumulate(sizes, initial=8))[:-1]), (325 if tiled else 279, 4, sizes)] + list(tags))
+    ifd = 8 + sum(map(len, chunks))
+    outside = ifd + 6 + 12 * len(tags)
+    entries, values = b"", b""
+    for tag, kind, numbers in tags:
+        data = struct.pack(f"<{len(numbers)}{'H' if kind == 3 else 'I'}", *numbers)
+        if len(data) > 4:
+            entries += struct.pack("<HHII", tag, kind, len(numbers), outside + len(values))
+            values += data
+        else:
+            entries += struct.pack("<HHI", tag, kind, len(numbers)) + data.ljust(4, b"\0")
+    with open(os.path.join(calibration, name), "wb") as f:
+        f.write(b"II*\0" + struct.pack("<I", ifd) + b"".join(chunks) + struct.pack("<H", len(tags)) + entries + b"\0\0\0\0" + values)
 
 
 def write_netpbm(name, width, height, channels, flat=False):
@@ -105,3 +124,16 @@ write_bmp("worst-bmp-rle8-literals-1024x1024.bmp", 1024, 1024, 8, 1, rng.randbyt
 write_bmp("worst-bmp-rle8-deltas-1024x1024.bmp", 1024, 1024, 8, 1, rng.randbytes(1024), rle(1024, 1024, lambda: b"\0\2\1\0"))
 for width, height in [(1, 16383), (16383, 1)]:
     write_bmp(f"worst-bmp-rgb24-{width}x{height}.bmp", width, height, 24, 0, b"", rng.randbytes((width * 3 + 3) // 4 * 4 * height))
+
+write_tiff("worst-tiff-rows1-rgb-1x16383.tiff", 1, 16383, [8, 8, 8], 2, [rng.randbytes(3) for _ in range(16383)], [(278, 3, [1])])
+write_tiff("worst-tiff-rgb-16383x1.tiff", 16383, 1, [8, 8, 8], 2, [rng.randbytes(16383 * 3)])
+write_tiff("worst-tiff-tiles16-bilevel-4096x4096.tiff", 4096, 4096, [1], 1, [rng.randbytes(32) for _ in range(256 * 256)], [(322, 3, [16]), (323, 3, [16])], tiled=True)
+write_tiff("worst-tiff-packbits-runs-rgba-1024x1024.tiff", 1024, 1024, [8, 8, 8, 8], 2, [b"".join(bytes([0x81, rng.randrange(256)]) for _ in range(32 * 1024))], [(259, 3, [32773]), (338, 3, [2])])
+write_tiff("worst-tiff-packbits-literals-rgba-1024x1024.tiff", 1024, 1024, [8, 8, 8, 8], 2, [b"".join(b"\x7f" + rng.randbytes(128) for _ in range(32 * 1024))], [(259, 3, [32773]), (338, 3, [2])])
+write_tiff("worst-tiff-separate-rgba16-1024x1024.tiff", 1024, 1024, [16] * 4, 2, [rng.randbytes(1024 * 1024 * 2) for _ in range(4)], [(284, 3, [2]), (338, 3, [2])])
+write_tiff("worst-tiff-palette1-4096x4096.tiff", 4096, 4096, [1], 3, [rng.randbytes(4096 * 4096 // 8)], [(320, 3, [rng.randrange(65536) for _ in range(6)])])
+write_tiff("worst-tiff-ycbcr44-1024x1024.tiff", 1024, 1024, [8, 8, 8], 6, [rng.randbytes(1024 * 1024 // 16 * 18)], [(530, 3, [4, 4])])
+write_tiff("worst-tiff-cmyk-1024x1024.tiff", 1024, 1024, [8] * 4, 5, [rng.randbytes(1024 * 1024 * 4)])
+write_tiff("worst-tiff-cielab16-1024x1024.tiff", 1024, 1024, [16] * 3, 8, [rng.randbytes(1024 * 1024 * 6)])
+Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3)).save(os.path.join(calibration, "worst-tiff-lzw-noise-rgb-1024x1024.tiff"), compression="tiff_lzw")
+Image.new("RGBA", (2048, 2048)).save(os.path.join(calibration, "worst-tiff-lzw-zero-rgba-2048x2048.tiff"), compression="tiff_lzw")

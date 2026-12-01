@@ -7,10 +7,13 @@ package=JuicyPixels-sandbox
 library=$(sed -n '/^library$/,/^$/p' $package/$package.cabal)
 options=$(echo "$library" | sed -n 's/^  cc-options: //p')
 sources=$(echo "$library" | grep -oE 'cbits/[^ ]+\.c' | sed "s|^|$package/|")
-inputs=$(ls jpeg-turbo/cbits/mozjpeg/testimages/*.jpg JuicyPixels-spng/cbits/libspng/tests/images/*.png "$WEBP_TEST_DATA"/*.webp "$FIXTURES"/bmp/*.bmp)
+inputs=$(ls jpeg-turbo/cbits/mozjpeg/testimages/*.jpg JuicyPixels-spng/cbits/libspng/tests/images/*.png "$WEBP_TEST_DATA"/*.webp "$FIXTURES"/bmp/*.bmp \
+  "$FIXTURES"/tiff/*)
 animations=$(ls "$FIXTURES"/animations/*.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif "$FIXTURES"/generated/webp-animation-*)
 changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/logo-1630x466-alpha.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif \
-  "$FIXTURES"/bmp/pal4rletrns.bmp "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp)
+  "$FIXTURES"/bmp/pal4rletrns.bmp "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp "$FIXTURES"/tiff/pillow-rgb-tiff_lzw.tiff \
+  "$FIXTURES"/tiff/pillow-rgba-packbits.tiff "$FIXTURES"/tiff/pillow-grey16.tiff "$FIXTURES"/tiff/pillow-palette.tiff "$FIXTURES"/tiff/pillow-ycbcr.tiff \
+  "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff)
 
 sanitize() {
   local memory=$1 mmap=$2 side
@@ -36,7 +39,7 @@ python3 -I - "$out/count-reserved.tsv" "$out/count-grown.tsv" <<'PY' | tee -a "$
 import collections
 import sys
 
-FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF", "5": "BMP"}
+FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF", "5": "BMP", "6": "TIFF"}
 STATUSES = {"0": "decoded", "-7": "refused by the decoder", "-8": "refused at the memory limit", "-3": "out of memory", "-1": "trapped", "-2": "invalid output"}
 counts = collections.Counter()
 unexpected = []
