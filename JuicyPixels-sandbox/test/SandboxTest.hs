@@ -406,7 +406,7 @@ unit_bmpMalformed = do
   void <$> openFrames (options defaultLimits Right) (const Animation) bmp >>= (@?= Left "invalid decode options")
 
 unit_bmpFromDib :: IO ()
-unit_bmpFromDib = forM_ (juicyBitmaps <> craftedBitmaps) \(name, bmp) -> assertEqual name bmp $ bmpFromDib $ B.drop 14 bmp
+unit_bmpFromDib = forM_ (juicyBitmaps <> craftedBitmaps <> [("JPEG", bitmap (bitmapInfo (1, 1) 0 4 0) "" "")]) \(name, bmp) -> assertEqual name bmp $ bmpFromDib $ B.drop 14 bmp
 
 unit_bmpLimits :: IO ()
 unit_bmpLimits = do
