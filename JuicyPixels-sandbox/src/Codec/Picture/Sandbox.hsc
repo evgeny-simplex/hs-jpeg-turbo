@@ -6,6 +6,7 @@ module Codec.Picture.Sandbox
   , DecodeOptions(..)
   , Metadata(..)
   , jpegExif
+  , bmpFromDib
   , decodeImage
   , Playback(..)
   , PixelFormat(..)
@@ -54,7 +55,7 @@ import Foreign.C.Types (CInt(..), CSize(..))
 
 #include "sandbox.h"
 
-data ImageFormat = JPEG | PNG | WebP | GIF
+data ImageFormat = JPEG | PNG | WebP | GIF | BMP
   deriving (Eq, Show)
 
 data ImageHeader = ImageHeader
@@ -120,6 +121,7 @@ defaultPerPixel = \case
   PNG -> 64
   WebP -> 64
   GIF -> 64
+  BMP -> 64
 
 unlimitedBudget :: Budget
 unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
@@ -282,6 +284,28 @@ jpegSegments s
   where
     marker = B.index s 1
     len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
+
+bmpFromDib :: ByteString -> ByteString
+bmpFromDib dib = "BM" <> le32 (14 + toInteger (B.length dib)) <> le32 0 <> le32 (14 + infoSize + masks + entries * entrySize) <> dib
+  where
+    infoSize = unsigned 0 4
+    core = infoSize == 12
+    bitCount = if core then field 10 2 else field 14 2
+    compression = field 16 4
+    colours = field 32 4
+    masks
+      | infoSize == 40 && compression == 3 = 12
+      | infoSize == 40 && compression == 6 = 16
+      | otherwise = 0
+    entries
+      | colours == 0 && bitCount <= 8 = 2 ^ bitCount
+      | otherwise = colours
+    entrySize = if core then 3 else 4
+    field offset size
+      | toInteger (offset + size) <= infoSize = unsigned offset size
+      | otherwise = 0
+    unsigned offset size = B.foldr' (\b n -> n * 256 + toInteger b) 0 $ B.take size $ B.drop offset dib
+    le32 n = B.pack [fromInteger (min 0xFFFFFFFF n `div` 256 ^ i) | i <- [0 .. 3 :: Int]]
 
 checkStatus :: Ptr Sandbox -> CInt -> ExceptT String IO ()
 checkStatus session status = when (status /= 0) $ liftIO (statusMessage session status) >>= throwE

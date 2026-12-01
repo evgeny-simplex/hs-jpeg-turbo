@@ -378,6 +378,46 @@ unit_webpMalformed = do
   forM_ (["", notWebp] <> [B.take n still | n <- [1 .. 11]]) $ refused "unsupported image format"
   forM_ (riffSizeAbove : [B.take n still | n <- [12 .. B.length still - 1]]) $ refused "invalid WebP container"
 
+unit_bmpSameAsJuicyPixels :: IO ()
+unit_bmpSameAsJuicyPixels = forM_ juicyBitmaps \(name, bmp) -> do
+  let expected = either error (imageData . JP.convertRGBA8) $ JP.decodeBitmap bmp
+  decodeImage (options defaultLimits Right) bmp
+    >>= assertEqual name (Right (ImageHeader BMP 37 23 1 1, ("RGBA8", 37, 23, expected), Metadata Nothing Nothing)) . fmap (\(header, image, metadata) -> (header, samples image, metadata))
+
+unit_bmpScaled :: IO ()
+unit_bmpScaled = forM_ [("24-bit", JP.encodeBitmap $ photo (64, 48)), ("32-bit with alpha", JP.encodeBitmap $ gradient (64, 48))] \(name, encoded) -> do
+  let bmp = BL.toStrict encoded
+  Right (ImageRGBA8 full, _) <- sandboxedWith defaultLimits Right bmp
+  Right (ImageRGBA8 half, _) <- sandboxedWith defaultLimits (Right . halve) bmp
+  let largest = V.maximum $ halfDifferences 64 (premultipliedSamples $ imageData full) (premultipliedSamples $ imageData half)
+  assertBool (name <> ": samples at half size differ from the averages of the full decode by up to " <> show largest) $ largest <= 2
+
+unit_bmpMalformed :: IO ()
+unit_bmpMalformed = do
+  let bmp = BL.toStrict $ JP.encodeBitmap $ photo (37, 23)
+      refused message input = sandboxedWith defaultLimits Right input >>= (@?= Left message) . void
+  forM_ [B.take n bmp | n <- [0 .. B.length bmp - 1]] \input ->
+    sandboxedWith defaultLimits Right input >>= assertBool ("BMP truncated to " <> show (B.length input) <> " bytes decoded") . isLeft
+  refused "unsupported image format" $ B.drop 14 bmp
+  refused "bmp: truncated input" "BM"
+  refused "no image in BMP" $ bitmap (bitmapInfo (0, 1) 24 0 0) "" ""
+  refused "image side exceeds 16384" $ bitmap (bitmapInfo (16385, 1) 24 0 0) "" ""
+  refused "bmp: unsupported BMP file" $ bitmap (bitmapInfo (1, 1) 0 4 0) "" ""
+  void <$> openFrames (options defaultLimits Right) (const Animation) bmp >>= (@?= Left "invalid decode options")
+
+unit_bmpFromDib :: IO ()
+unit_bmpFromDib = forM_ (juicyBitmaps <> craftedBitmaps) \(name, bmp) -> assertEqual name bmp $ bmpFromDib $ B.drop 14 bmp
+
+unit_bmpLimits :: IO ()
+unit_bmpLimits = do
+  bmp <- evaluate $ BL.toStrict $ JP.encodeBitmap $ photo (4096, 2048)
+  sandboxedWith defaultLimits {memoryLimitMB = 32} Right bmp >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits Right bmp >>= assertBool "4096x2048 BMP refused within 256 MiB" . isRight
+  decodeImage (options defaultLimits Right) {maxPixels = 4096 * 2048 - 1} bmp >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits {timeoutMs = 1} Right bmp >>= (@?= Left "deadline exceeded") . void
+  counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) bmp
+  void (decoded counted) @?= Left "budget exceeded"
+
 unit_limits :: IO ()
 unit_limits = do
   png <- largePng
@@ -393,7 +433,7 @@ unit_limits = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   sandboxedWith defaultLimits (\(w, h) -> Right (w - 1, h)) jpeg >>= (@?= Left "invalid decode options") . void
   decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) >>= (@?= Left "image is too large") . void
-  sandboxedWith defaultLimits Right "BM" >>= (@?= Left "unsupported image format") . void
+  sandboxedWith defaultLimits Right "II*\0" >>= (@?= Left "unsupported image format") . void
   ok <- decodeImageCounted defaultBudget (options defaultLimits Right) jpeg
   assertBool "iterations counted" $ iterations ok > 0
   (\(header, _, _) -> header) <$> decoded ok @?= Right (ImageHeader JPEG 227 149 1 1)
@@ -409,12 +449,13 @@ unit_moduleOutputChecks = do
   header [0, 1, 100, 200, 1, 1] "" >>= (@?= Right (ImageHeader JPEG 100 200 1 1))
   header [0, 4, 100, 200, 3, 0] "" >>= (@?= Right (ImageHeader GIF 100 200 3 0))
   header [0, 4, 100, 200, 3, 65536] "" >>= (@?= Right (ImageHeader GIF 100 200 3 65536))
+  header [0, 5, 100, 200, 1, 1] "" >>= (@?= Right (ImageHeader BMP 100 200 1 1))
   header [at + 24, 1, 1, 1, 1, 1] "unsupported image format\0" >>= (@?= Left "unsupported image format")
   forM_
-    [[0, 0, 1, 1, 1, 1], [0, 5, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [0, 4, 1, 1, 3, 65537], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
+    [[0, 0, 1, 1, 1, 1], [0, 6, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [0, 4, 1, 1, 3, 65537], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
     \fields -> header fields "\0" >>= (@?= Left "invalid sandbox output")
   readSandboxHeader limits maxBound (words32 [0, 1, 1, 1, 1, 1]) >>= (@?= Left "invalid sandbox output")
-  forM_ [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (3, 2), (3, 3), (4, 3)] \(format, layout) ->
+  forM_ [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (3, 2), (3, 3), (4, 3), (5, 3)] \(format, layout) ->
     output 0 format (2, 3) [0, 2, 3, layout, pixels, 0, 0, 0, 0] "" >>= (@?= Right ())
   output 16 3 (2, 3) [0, 2, 3, 2, pixels, pixels, 16, pixels, 16] "" >>= (@?= Right ())
   output 0 1 (2, 3) [at + 36, 2, 3, 2, pixels, 0, 0, 0, 0] "invalid decode options\0" >>= (@?= Left "invalid decode options")
@@ -427,6 +468,9 @@ unit_moduleOutputChecks = do
     , (0, 4, (2, 3), [0, 2, 3, 1, pixels, 0, 0, 0, 0])
     , (0, 4, (2, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
     , (0, 4, (2, 3), [0, 2, 3, 4, pixels, 0, 0, 0, 0])
+    , (0, 5, (2, 3), [0, 2, 3, 1, pixels, 0, 0, 0, 0])
+    , (0, 5, (2, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
+    , (0, 5, (2, 3), [0, 2, 3, 4, pixels, 0, 0, 0, 0])
     , (0, 1, (2, 3), [0, 2, 3, 0, pixels, 0, 0, 0, 0])
     , (0, 1, (2, 3), [0, 2, 3, 5, pixels, 0, 0, 0, 0])
     , (0, 2, (3, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
@@ -519,7 +563,7 @@ unit_stillFrames = do
       grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 37 23)
       undeclaredAlpha = flipBit 24 4 randomAlpha
       jpegSizes = [id, \(w, h) -> ((w + 1) `div` 2, (h + 1) `div` 2)]
-      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 frameScales)] <> map (,frameScales) (pngs <> webps <> [animatedWebp] <> generatedGifs)
+      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 frameScales)] <> map (,frameScales) (pngs <> webps <> [animatedWebp] <> generatedGifs <> map snd (juicyBitmaps <> craftedBitmaps))
   forM_ inputs \(input, scales) -> forM_ scales \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either assertFailure pure =<< decodeImage decodeOptions input
@@ -1119,3 +1163,25 @@ gifDeviations =
   , "plain-text"
   , "gif87a-animation"
   ]
+
+juicyBitmaps :: [(String, ByteString)]
+juicyBitmaps =
+  [ ("24-bit", BL.toStrict $ JP.encodeBitmap $ photo (37, 23))
+  , ("32-bit with alpha", BL.toStrict $ JP.encodeBitmap $ gradient (37, 23))
+  , ("8-bit grey", BL.toStrict $ JP.encodeBitmap (generateImage (\x y -> fromIntegral (x * 5 + y * 3)) 37 23 :: Image Pixel8))
+  ]
+
+craftedBitmaps :: [(String, ByteString)]
+craftedBitmaps =
+  [ ("16-bit 5-6-5, top-down, bit fields after the header", bitmap (bitmapInfo (3, -2) 16 3 0) (foldMap (le 4) [0xF800, 0x07E0, 0x001F]) (foldMap (le 2) [0xFFFF, 0x18E3, 0, 0, 0xF800, 0x07E0, 0x001F, 0]))
+  , ("1-bit OS/2", bitmap (le 4 12 <> le 2 9 <> le 2 2 <> le 2 1 <> le 2 1) (B.pack [0, 0, 0, 255, 255, 255]) (B.pack [0xAA, 0x80, 0, 0, 0x55, 0, 0, 0]))
+  , ("8-bit RLE", bitmap (bitmapInfo (4, 2) 8 1 2) (B.pack [10, 20, 30, 0, 40, 50, 60, 0]) (B.pack [4, 1, 0, 0, 2, 0, 2, 1, 0, 1]))
+  ]
+
+bitmap :: ByteString -> ByteString -> ByteString -> ByteString
+bitmap info table pixels = "BM" <> le 4 (14 + B.length body) <> le 4 0 <> le 4 (14 + B.length info + B.length table) <> body
+  where
+    body = info <> table <> pixels
+
+bitmapInfo :: (Int, Int) -> Int -> Int -> Int -> ByteString
+bitmapInfo (w, h) bitCount compression colours = le 4 40 <> le 4 w <> le 4 h <> le 2 1 <> le 2 bitCount <> le 4 compression <> B.replicate 12 0 <> le 4 colours <> le 4 0
