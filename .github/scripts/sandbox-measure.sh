@@ -85,8 +85,7 @@ build() {
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c" \
       "$root/$package/guest/frames.c") &
     (cd "$out/obj-wuffs" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/wuffs.c" "$root/$package/guest/gif.c" "$root/$package/guest/bmp.c") &
-    (cd "$out/obj-tiff" && $command -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -I "$root/$spng" -I "$root/$spng/miniz" -c $tiff_sources \
-      "$root/$package/guest/tiff.c") &
+    (cd "$out/obj-tiff" && $command -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -c $tiff_sources "$root/$package/guest/tiff.c") &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*

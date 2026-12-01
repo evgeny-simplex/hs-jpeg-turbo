@@ -20,4 +20,3 @@ JuicyPixels-sandbox/guest/libtiff/libtiff/tif_strip.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_swab.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_tile.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_warning.c
-JuicyPixels-sandbox/guest/libtiff/libtiff/tif_zip.c
