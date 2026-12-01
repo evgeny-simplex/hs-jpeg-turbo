@@ -526,7 +526,7 @@ static int read_header(sandbox *session, uint32_t address, sandbox_header *heade
   header->height = read_u32(session, address + 12);
   header->frames = read_u32(session, address + 16);
   header->loops = read_u32(session, address + 20);
-  if (header->format < FORMAT_JPEG || header->format > FORMAT_BMP || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
+  if (header->format < FORMAT_JPEG || header->format > FORMAT_TIFF || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
       header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   session->header = *header;
@@ -565,7 +565,7 @@ static uint32_t layout_channels(uint32_t format, uint32_t layout)
   case LAYOUT_Y8:
     return format == FORMAT_JPEG ? 1 : 0;
   case LAYOUT_RGB8:
-    return format == FORMAT_GIF || format == FORMAT_BMP ? 0 : 3;
+    return format == FORMAT_GIF || format == FORMAT_BMP || format == FORMAT_TIFF ? 0 : 3;
   case LAYOUT_RGBA8:
     return format == FORMAT_JPEG ? 0 : 4;
   case LAYOUT_CMYK8:

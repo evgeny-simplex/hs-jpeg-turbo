@@ -186,6 +186,8 @@ static uint32_t image_format(const uint8_t *data, size_t size)
     return FORMAT_GIF;
   if (size >= 2 && !memcmp(data, "BM", 2))
     return FORMAT_BMP;
+  if (size >= 4 && (!memcmp(data, "II*\0", 4) || !memcmp(data, "MM\0*", 4)))
+    return FORMAT_TIFF;
   return 0;
 }
 
@@ -205,6 +207,8 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
     return gif_header(data, size, width, height, frames, &loops);
   case FORMAT_BMP:
     return bmp_header(data, size, width, height);
+  case FORMAT_TIFF:
+    return tiff_header(data, size, width, height);
   default:
     return "unsupported image format";
   }
@@ -221,6 +225,8 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
     return gif_decode(data, size, width, height, four_channels, image);
   case FORMAT_BMP:
     return bmp_decode(data, size, width, height, four_channels, image);
+  case FORMAT_TIFF:
+    return tiff_decode(data, size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }
@@ -253,7 +259,7 @@ static void decode(const uint8_t *data, size_t size, const Request *request, Res
   r->exif_size = (uint32_t)image.exif_size;
   if (!(r->icc = copy_of(image.icc, image.icc_size)) || !(r->exif = copy_of(image.exif, image.exif_size)))
     r->status = SANDBOX_OUT_OF_MEMORY;
-  if (r->format == FORMAT_PNG)
+  if (r->format == FORMAT_PNG || r->format == FORMAT_TIFF)
     free((void *)image.icc);
 }
 #endif
@@ -455,7 +461,7 @@ static void open_frames(const uint8_t *data, size_t size, const Request *request
   if (!error)
     r->status = frame_result(r, image.icc, image.icc_size, image.exif, image.exif_size);
   free(image.pixels);
-  if (r->format == FORMAT_PNG)
+  if (r->format == FORMAT_PNG || r->format == FORMAT_TIFF)
     free((void *)image.icc);
   native_status(a, error);
 }

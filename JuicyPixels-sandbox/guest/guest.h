@@ -55,6 +55,12 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
 
 const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint32_t *width, uint32_t *height);
 
+const char *tiff_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height);
+
+const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+
+const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height);
+
 void frames_still(Image *image, uint32_t width, uint32_t height);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata);

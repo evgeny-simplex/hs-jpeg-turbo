@@ -9,11 +9,13 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
+tiff=$package/guest/libtiff
 cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128"
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
 webp_flags="-DNDEBUG -D__SSE__ -D__SSE2__ -I $EMSCRIPTEN_COMPAT -I $webp"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz"
 jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $jpeg -I $jpeg/mozjpeg"
+tiff_flags="-I $tiff/libtiff -I $spng -I $spng/miniz"
 
 webp_sources() {
   grep -v "^$webp/src/dsp/cpu\.c$" $package/guest/libwebp.txt
@@ -28,6 +30,11 @@ spng_sources() {
 jpeg_sources() {
   cat $package/guest/mozjpeg.txt
   echo $package/guest/jpeg.c
+}
+
+tiff_sources() {
+  cat $package/guest/libtiff.txt
+  echo $package/guest/tiff.c
 }
 
 compile() {
@@ -49,6 +56,7 @@ mkdir -p "$work" "$gen/wasm2c/simde/wasm"
   compile "$webp_flags" $(webp_sources)
   compile "$spng_flags" $(spng_sources)
   compile "$jpeg_flags" $(jpeg_sources)
+  compile "$tiff_flags" $(tiff_sources)
   compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/guest.c
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
@@ -85,7 +93,8 @@ cp "$WABT_SRC"/third_party/simde/simde/*.h "$gen/wasm2c/simde/"
 cp "$WABT_SRC"/third_party/simde/simde/wasm/simd128.h "$gen/wasm2c/simde/wasm/"
 cp "$WABT_SRC"/third_party/simde/COPYING "$gen/wasm2c/simde/COPYING"
 cp "$WABT_SRC"/LICENSE "$gen/wasm2c/LICENSE"
-mkdir -p "$gen/licenses/mozjpeg" "$gen/licenses/libspng" "$gen/licenses/miniz" "$gen/licenses/libwebp" "$gen/licenses/musl" "$gen/licenses/cloudlibc" "$gen/licenses/emscripten" "$gen/licenses/wuffs"
+mkdir -p "$gen/licenses/mozjpeg" "$gen/licenses/libspng" "$gen/licenses/miniz" "$gen/licenses/libwebp" "$gen/licenses/musl" "$gen/licenses/cloudlibc" "$gen/licenses/emscripten" "$gen/licenses/wuffs" \
+  "$gen/licenses/libtiff"
 cp $jpeg/mozjpeg/LICENSE.md $jpeg/mozjpeg/README.ijg "$gen/licenses/mozjpeg/"
 cp $spng/libspng/LICENSE "$gen/licenses/libspng/"
 cp $spng/miniz/LICENSE "$gen/licenses/miniz/"
@@ -94,6 +103,7 @@ cp "$WASI_LIBC_NOTICES/musl-COPYRIGHT" "$gen/licenses/musl/COPYRIGHT"
 cp "$WASI_LIBC_NOTICES/cloudlibc-LICENSE" "$gen/licenses/cloudlibc/LICENSE"
 cp "$EMSCRIPTEN_COMPAT/LICENSE" "$gen/licenses/emscripten/LICENSE"
 cp $package/guest/wuffs/LICENSE "$gen/licenses/wuffs/"
+cp $tiff/LICENSE.md "$gen/licenses/libtiff/"
 {
   echo "| File | Bytes |"
   echo "|---|---|"

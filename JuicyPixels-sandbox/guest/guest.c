@@ -72,6 +72,8 @@ static uint32_t image_format(const uint8_t *data, size_t size)
     return FORMAT_GIF;
   if (size >= 2 && !memcmp(data, "BM", 2))
     return FORMAT_BMP;
+  if (size >= 4 && (!memcmp(data, "II*\0", 4) || !memcmp(data, "MM\0*", 4)))
+    return FORMAT_TIFF;
   return 0;
 }
 
@@ -104,6 +106,9 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t data, uint32
   case FORMAT_BMP:
     error = bmp_header(bytes, size, &header.width, &header.height);
     break;
+  case FORMAT_TIFF:
+    error = tiff_header(bytes, size, &header.width, &header.height);
+    break;
   default:
     error = "unsupported image format";
   }
@@ -124,6 +129,8 @@ static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t widt
     return gif_decode(bytes, size, width, height, four_channels, image);
   case FORMAT_BMP:
     return bmp_decode(bytes, size, width, height, four_channels, image);
+  case FORMAT_TIFF:
+    return tiff_decode(bytes, size, width, height, four_channels, image);
   default:
     return "unsupported image format";
   }
@@ -215,6 +222,12 @@ static uint32_t tree(uint32_t depth)
 __attribute__((export_name("tree"))) uint32_t guest_tree(uint32_t depth)
 {
   return branch(depth);
+}
+
+char *getenv(const char *name)
+{
+  (void)name;
+  return NULL;
 }
 
 _Noreturn void __assert_fail(const char *expr, const char *file, int line, const char *func)

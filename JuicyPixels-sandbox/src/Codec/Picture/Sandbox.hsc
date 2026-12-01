@@ -228,6 +228,7 @@ readHeader header = do
     #{const FORMAT_WEBP} -> Right $ imageHeader WebP
     #{const FORMAT_GIF} -> Right $ imageHeader GIF
     #{const FORMAT_BMP} -> Right $ imageHeader BMP
+    #{const FORMAT_TIFF} -> Right $ imageHeader TIFF
     _ -> Left "invalid sandbox output"
 
 readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
@@ -260,6 +261,7 @@ peekBytes record peekAddress peekSize = do
 imageMetadata :: ImageFormat -> ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
 imageMetadata format input icc tiff = case format of
   JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif input}
+  TIFF -> Metadata {iccProfile = icc, exif = Just input}
   _ -> Metadata {iccProfile = icc, exif = tiff}
   where
     segments = jpegSegments $ B.drop 2 input

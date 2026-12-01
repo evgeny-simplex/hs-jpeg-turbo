@@ -13,3 +13,6 @@
 [submodule "JuicyPixels-sandbox/guest/wuffs"]
 	path = JuicyPixels-sandbox/guest/wuffs
 	url = https://github.com/google/wuffs-mirror-release-c
+[submodule "JuicyPixels-sandbox/guest/libtiff"]
+	path = JuicyPixels-sandbox/guest/libtiff
+	url = https://gitlab.com/libtiff/libtiff

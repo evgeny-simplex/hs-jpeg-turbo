@@ -14,6 +14,7 @@ package=JuicyPixels-sandbox
 webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
+tiff=$package/guest/libtiff
 arm=false
 case $(uname -m) in
   aarch64 | arm*) arm=true ;;
@@ -66,12 +67,13 @@ build() {
     arm*) arch=arm ;;
   esac
   if [ "$variant" = native ]; then
-    local jpeg_sources png_sources webp_sources neon_sources
+    local jpeg_sources png_sources webp_sources neon_sources tiff_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
     png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
     webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
-    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs"
+    tiff_sources=$(sed "s|^|$root/|" $package/guest/libtiff.txt)
+    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
     if [ $arch = arm ]; then
@@ -83,6 +85,8 @@ build() {
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c" \
       "$root/$package/guest/frames.c") &
     (cd "$out/obj-wuffs" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/wuffs.c" "$root/$package/guest/gif.c" "$root/$package/guest/bmp.c") &
+    (cd "$out/obj-tiff" && $command -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -I "$root/$spng" -I "$root/$spng/miniz" -c $tiff_sources \
+      "$root/$package/guest/tiff.c") &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*

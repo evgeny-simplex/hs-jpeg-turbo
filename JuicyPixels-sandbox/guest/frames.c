@@ -113,6 +113,19 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
+const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+{
+  uint32_t canvas_width, canvas_height;
+  const char *error = tiff_pixels(data, size, image, &canvas_width, &canvas_height);
+
+  if (!error && (width < 1 || width > canvas_width || height < 1 || height > canvas_height))
+    error = "invalid decode options";
+  if (error)
+    return error;
+  premultiply(image, (size_t)canvas_width * canvas_height);
+  return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
+}
+
 void frames_close(void)
 {
   if (frames.animation.close)
