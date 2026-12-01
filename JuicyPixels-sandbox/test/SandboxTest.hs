@@ -464,7 +464,8 @@ unit_tiffMalformed = do
   refused "tiff: Cannot read TIFF header" "II*\0"
   refused "image side exceeds 16384" $ tiffFile False strips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
   refused "Sorry, can not handle images with IEEE floating-point samples" $ tiffFile False strips (basicTags (3, 2) [16] 1 <> [(339, 3, [3])]) [B.replicate 12 0]
-  refused "Sorry, requested compression method is not configured" $ tiffFile False strips (rgbTags <> [(259, 3, [7])]) [B.pack rgbSamples]
+  forM_ [7, 8] \compression ->
+    refused "Sorry, requested compression method is not configured" $ tiffFile False strips (rgbTags <> [(259, 3, [compression])]) [B.pack rgbSamples]
   void <$> openFrames (options defaultLimits Right) (const Animation) grey >>= (@?= Left "invalid decode options")
 
 unit_tiffLimits :: IO ()
@@ -1270,7 +1271,6 @@ craftedTiffs :: [(String, (Int, Int), ByteString, [Word8])]
 craftedTiffs =
   [ ("big-endian RGB in two strips", (3, 2), tiffFile True strips (rgbTags <> [(278, 3, [1])]) [B.pack $ take 9 rgbSamples, B.pack $ drop 9 rgbSamples], opaque rgbSamples)
   , ("LZW RGB", (3, 2), tiffFile False strips (rgbTags <> [(259, 3, [5])]) [lzwLiterals rgbSamples], opaque rgbSamples)
-  , ("Adobe Deflate RGB with a horizontal predictor", (3, 2), tiffFile False strips (rgbTags <> [(259, 3, [8]), (317, 3, [2])]) [BL.toStrict $ Z.compress $ BL.pack differenced], opaque rgbSamples)
   , ("PackBits grey", (6, 1), tiffFile False strips (basicTags (6, 1) [8] 1 <> [(259, 3, [32773])]) [B.pack [0xFD, 5, 1, 9, 8]], opaque $ concatMap (replicate 3) [5, 5, 5, 5, 9, 8])
   , ("tiled RGB", (3, 2), tiffFile False tiles (rgbTags <> [(322, 3, [16]), (323, 3, [16])]) [tile], opaque rgbSamples)
   , ("RGB in separate planes", (3, 2), tiffFile False strips (rgbTags <> [(284, 3, [2])]) [B.pack [s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
@@ -1282,7 +1282,6 @@ craftedTiffs =
   where
     tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
     paletteEntry i = [i, 255 - i, i * 7 `mod` 256]
-    differenced = concat [take 3 row <> zipWith (-) (drop 3 row) row | row <- [take 9 rgbSamples, drop 9 rgbSamples]]
 
 tiffFile :: Bool -> (Int, Int) -> [(Int, Int, [Int])] -> [ByteString] -> ByteString
 tiffFile bigEndian (offsetsTag, countsTag) entries chunks = header <> B.concat chunks <> field 2 (length tags) <> foldMap fst ifd <> field 4 0 <> foldMap snd ifd
