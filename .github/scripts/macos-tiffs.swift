@@ -65,7 +65,7 @@ func encode(_ images: [CGImage], _ type: String, _ properties: [CFString: Any]? 
 let webkitOptions: [CFString: Any] = [
   kCGImageSourceShouldCache: true,
   "kCGImageSourceShouldPreferRGB32" as CFString: true,
-  kCGImageSourceSkipMetadata: true,
+  "kCGImageSourceSkipMetadata" as CFString: true,
   "kCGImageSourceCreateUnpremultipliedPNG" as CFString: true,
 ]
 
@@ -90,7 +90,7 @@ func save(_ name: String, _ data: Data?) {
 }
 
 func describe(_ image: CGImage) -> String {
-  "\(image.bitsPerComponent) bits per component, \(image.bitsPerPixel) bits per pixel, alpha \(image.alphaInfo.rawValue), bitmap info \(image.bitmapInfo.rawValue), \(image.colorSpace?.name as String? ?? "unnamed colour space")"
+  "\(image.bitsPerComponent) bits per component, \(image.bitsPerPixel) bits per pixel, alpha \(image.alphaInfo.rawValue), bitmap info \(image.bitmapInfo.rawValue), \((image.colorSpace?.name).map { $0 as String } ?? "unnamed colour space")"
 }
 
 func pasteboardTiff(_ name: String) {
