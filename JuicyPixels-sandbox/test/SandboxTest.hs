@@ -410,7 +410,7 @@ unit_bmpFromDib = forM_ (juicyBitmaps <> craftedBitmaps <> [("JPEG", bitmap (bit
 
 unit_bmpLimits :: IO ()
 unit_bmpLimits = do
-  bmp <- evaluate $ BL.toStrict $ JP.encodeBitmap $ photo (4096, 2048)
+  let bmp = BL.toStrict $ JP.encodeBitmap $ photo (4096, 2048)
   sandboxedWith defaultLimits {memoryLimitMB = 32} Right bmp >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right bmp >>= assertBool "4096x2048 BMP refused within 256 MiB" . isRight
   decodeImage (options defaultLimits Right) {maxPixels = 4096 * 2048 - 1} bmp >>= (@?= Left "image is too large") . void
