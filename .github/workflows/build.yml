@@ -362,6 +362,26 @@ jobs:
           name: sandbox-fixtures
           path: ${{ runner.temp }}/sandbox-fixtures
 
+  sandbox-macos-tiffs:
+    name: TIFF files that macOS writes for copied images
+    if: *sandbox-run
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Write TIFF files with ImageIO and AppKit, and copy images with screencapture, Preview and Finder
+        run: bash .github/scripts/macos-tiffs.sh "$RUNNER_TEMP/macos-tiffs"
+
+      - name: List the layouts of the TIFF files
+        run: python3 -I .github/scripts/tiff-layouts.py "$RUNNER_TEMP/macos-tiffs" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-tiffs
+          path: ${{ runner.temp }}/macos-tiffs
+
   sandbox-measure:
     name: sandbox checks and measurements on ${{ matrix.platform }}
     if: *sandbox-run
