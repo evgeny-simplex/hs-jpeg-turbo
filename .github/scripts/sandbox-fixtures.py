@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import struct
 import sys
@@ -6,7 +7,7 @@ import zlib
 
 from PIL import Image
 
-photo, logo, icc, out, work = sys.argv[1:]
+photo, logo, icc, bmpsuite, out, work = sys.argv[1:]
 workloads = os.path.join(out, "workloads")
 largest = os.path.join(out, "largest")
 generated = os.path.join(out, "generated")
@@ -89,6 +90,20 @@ source.save(os.path.join(workloads, "photo-1280x720.png"))
 source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440.png"))
 shutil.copy(logo, os.path.join(workloads, "logo-1630x466.png"))
 Image.open(logo).convert("RGBA").resize((1024, 4096), Image.LANCZOS).save(os.path.join(workloads, "tall-1024x4096-rgba.png"))
+source.save(os.path.join(workloads, "photo-1280x720.bmp"))
+source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440.bmp"))
+source.resize((1024, 4096), Image.LANCZOS).save(os.path.join(workloads, "tall-1024x4096.bmp"))
+
+refused_or_profiled = ("rgb24png.bmp", "rgb24rle24.bmp", "pal1huffmsb.bmp", "rgba64.bmp", "rgb24prof2.bmp")
+with open(os.path.join(bmpsuite, "bmpsuite.html")) as f:
+    rows = re.findall(r"<tr>(.*?)</tr>", f.read(), re.S)
+for row in rows:
+    files = re.findall(r"<td[^>]*>[gq]/([\w-]+\.bmp)</td>", row)
+    references = re.findall(r'<img src="([\w-]+\.png)">', row)
+    if files and references and files[0] not in refused_or_profiled:
+        reference = Image.open(os.path.join(bmpsuite, "pal8nonsquare-e.png" if files[0] == "pal8nonsquare.bmp" else references[0])).convert("RGBA")
+        with open(os.path.join(out, "bmp-reference", files[0] + ".pam"), "wb") as f:
+            f.write(f"P7\nWIDTH {reference.width}\nHEIGHT {reference.height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".encode() + reference.tobytes())
 
 big = source.resize((16384, 16384), Image.BICUBIC)
 big.save(os.path.join(largest, "largest-16384x16384.jpg"), quality=90)

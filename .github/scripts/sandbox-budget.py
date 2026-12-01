@@ -1,6 +1,6 @@
 import sys
 
-FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF"}
+FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF", "5": "BMP"}
 KINDS = ["corpus", "changed", "worst case", "crafted", "frames"]
 BASE, PER_BYTE = 1048576, 16
 RATES = [16, 32, 64, 128, 256, 512, 1024]

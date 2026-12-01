@@ -41,6 +41,17 @@ def write_png(name, width, height, depth, color_type, pixel_bits, interlaced=Fal
         f.write(chunk(b"IEND", b""))
 
 
+def write_bmp(name, width, height, bit_count, compression, table, pixels):
+    info = struct.pack("<IiiHHIIiiII", 40, width, height, 1, bit_count, compression, len(pixels), 0, 0, 0, 0)
+    offset = 14 + len(info) + len(table)
+    with open(os.path.join(calibration, name), "wb") as f:
+        f.write(b"BM" + struct.pack("<IHHI", offset + len(pixels), 0, 0, offset) + info + table + pixels)
+
+
+def rle(codes_per_row, rows, code):
+    return b"".join(b"".join(code() for _ in range(codes_per_row)) + b"\0\0" for _ in range(rows)) + b"\0\1"
+
+
 def write_netpbm(name, width, height, channels, flat=False):
     with open(os.path.join(work, name), "wb") as f:
         f.write(b"P6" if channels == 3 else b"P5")
@@ -85,3 +96,12 @@ with open(os.path.join(work, "scans-64-grey.txt"), "w") as f:
 
 for width, height, name in [(1024, 1024, "1024x1024"), (1, 16383, "1x16383"), (16383, 1, "16383x1")]:
     Image.frombytes("RGBA", (width, height), rng.randbytes(width * height * 4)).save(os.path.join(work, f"noise-rgba-{name}.png"))
+
+write_bmp("worst-bmp-bitfields16-1bit-1024x1024.bmp", 1024, 1024, 16, 6, struct.pack("<4I", 1, 2, 4, 8), rng.randbytes(1024 * 1024 * 2))
+write_bmp("worst-bmp-pal1-4096x4096.bmp", 4096, 4096, 1, 0, rng.randbytes(8), rng.randbytes(4096 * 4096 // 8))
+write_bmp("worst-bmp-rle4-runs-1024x1024.bmp", 1024, 1024, 4, 2, rng.randbytes(64), rle(1024, 1024, lambda: bytes([1, rng.randrange(256)])))
+write_bmp("worst-bmp-rle8-runs-1024x1024.bmp", 1024, 1024, 8, 1, rng.randbytes(1024), rle(1024, 1024, lambda: bytes([1, rng.randrange(256)])))
+write_bmp("worst-bmp-rle8-literals-1024x1024.bmp", 1024, 1024, 8, 1, rng.randbytes(1024), rle(341, 1024, lambda: b"\0\3" + rng.randbytes(3) + b"\0"))
+write_bmp("worst-bmp-rle8-deltas-1024x1024.bmp", 1024, 1024, 8, 1, rng.randbytes(1024), rle(1024, 1024, lambda: b"\0\2\1\0"))
+for width, height in [(1, 16383), (16383, 1)]:
+    write_bmp(f"worst-bmp-rgb24-{width}x{height}.bmp", width, height, 24, 0, b"", rng.randbytes((width * 3 + 3) // 4 * 4 * height))

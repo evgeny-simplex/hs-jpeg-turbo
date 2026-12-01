@@ -11,10 +11,15 @@ tmp=$RUNNER_TEMP/fixtures
 testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
-mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$tmp/calibration"
+mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
 cp "$WEBP_TEST_DATA/libwebp_tests.md5" "$out/"
 cp "$GIF_TEST_SUITE"/*.gif "$out/gif-suite/"
+git clone --quiet https://github.com/jsummers/bmpsuite "$tmp/bmpsuite"
+git -C "$tmp/bmpsuite" checkout --quiet 555e43af40c330249234279b6d2bc6162370a2f0
+gcc -O2 "$tmp/bmpsuite/bmpsuite.c" -lm -o "$tmp/bmpsuite/bmpsuite"
+(cd "$tmp/bmpsuite" && ./bmpsuite && md5sum --check --quiet checksums)
+cp "$tmp/bmpsuite"/[gqb]/*.bmp "$out/bmp/"
 python3 -I .github/scripts/gif-workloads.py "$out/animations"
 curl -fsSL -o "$tmp/$release.tar.gz" "$url"
 echo "1c5ffab71efecefa0e3c23516c3a3a1dccb45cc310ae1095c6f14ae268e38067  $tmp/$release.tar.gz" | sha256sum --check
@@ -36,7 +41,7 @@ cp "$tmp/tall/tall-lossless.webp" "$tmp/tall/tall-lossy-alpha.webp" "$out/worklo
 
 python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/pip" install --quiet pillow==11.3.0
-"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$out" "$tmp"
+"$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$tmp/bmpsuite/html" "$out" "$tmp"
 "$bin/cwebp" -quiet -q 90 -m 0 "$tmp/largest-8192x8192.ppm" -o "$out/largest/lossy-8192x8192.webp"
 "$bin/cwebp" -quiet -lossless -z 0 "$tmp/largest-16383x16383.ppm" -o "$out/largest/largest-16383x16383-lossless.webp"
 rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"

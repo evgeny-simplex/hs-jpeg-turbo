@@ -7,9 +7,10 @@ package=JuicyPixels-sandbox
 library=$(sed -n '/^library$/,/^$/p' $package/$package.cabal)
 options=$(echo "$library" | sed -n 's/^  cc-options: //p')
 sources=$(echo "$library" | grep -oE 'cbits/[^ ]+\.c' | sed "s|^|$package/|")
-inputs=$(ls jpeg-turbo/cbits/mozjpeg/testimages/*.jpg JuicyPixels-spng/cbits/libspng/tests/images/*.png "$WEBP_TEST_DATA"/*.webp)
+inputs=$(ls jpeg-turbo/cbits/mozjpeg/testimages/*.jpg JuicyPixels-spng/cbits/libspng/tests/images/*.png "$WEBP_TEST_DATA"/*.webp "$FIXTURES"/bmp/*.bmp)
 animations=$(ls "$FIXTURES"/animations/*.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif "$FIXTURES"/generated/webp-animation-*)
-changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/logo-1630x466-alpha.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif)
+changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/logo-1630x466-alpha.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif \
+  "$FIXTURES"/bmp/pal4rletrns.bmp "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp)
 
 sanitize() {
   local memory=$1 mmap=$2 side
@@ -35,7 +36,7 @@ python3 -I - "$out/count-reserved.tsv" "$out/count-grown.tsv" <<'PY' | tee -a "$
 import collections
 import sys
 
-FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF"}
+FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF", "5": "BMP"}
 STATUSES = {"0": "decoded", "-7": "refused by the decoder", "-8": "refused at the memory limit", "-3": "out of memory", "-1": "trapped", "-2": "invalid output"}
 counts = collections.Counter()
 unexpected = []

@@ -88,7 +88,7 @@ def tolerance(file, native, simd, arm):
         return 0
     if kind(file) == "JPG" and "#" in file and simd:
         return 255
-    if kind(file) in ("WEBP", "GIF") and native["image"] != native["size"][:2]:
+    if kind(file) in ("WEBP", "GIF", "BMP") and native["image"] != native["size"][:2]:
         return 3
     return 0
 
@@ -193,5 +193,50 @@ def md5(out, name, *lists):
     return 1 if failed else 0
 
 
+def premultiplied(samples):
+    return bytes(s if i % 4 == 3 else (s * samples[i | 3] + 127) // 255 for i, s in enumerate(samples))
+
+
+def pam(path):
+    with open(path, "rb") as f:
+        header, samples = f.read().split(b"ENDHDR\n", 1)
+    fields = dict(line.split(b" ", 1) for line in header.split(b"\n")[1:-1])
+    return (int(fields[b"WIDTH"]), int(fields[b"HEIGHT"]), int(fields[b"DEPTH"])), samples
+
+
+def images(out, name, references):
+    failed = False
+    files = sorted(os.listdir(references))
+    for variant in ("sandbox", "native"):
+        directory = directories(out, variant, name).get(FULL)
+        if not directory:
+            continue
+        within, different = [], []
+        for file in files:
+            size, samples = pam(os.path.join(references, file))
+            output_path = os.path.join(directory, f"{file[: -len('.pam')]}.out")
+            if not os.path.isfile(output_path):
+                different.append(f"{file}: missing")
+                continue
+            output = read(output_path)
+            if output["status"]:
+                different.append(f"{file}: refused, {output['message']!r}")
+                continue
+            if output["size"] != size:
+                different.append(f"{file}: size {output['size']}, reference {size}")
+                continue
+            differences = [abs(a - b) for a, b in zip(premultiplied(output["samples"]), premultiplied(samples))]
+            note = f"{file}: {sum(1 for d in differences if d)} of {len(differences)} samples differ, by up to {max(differences)}"
+            if max(differences) == 1:
+                within.append(note)
+            elif max(differences) > 1:
+                different.append(note)
+        print(f"- {variant}, full size: {len(files) - len(within) - len(different)} of {len(files)} outputs equal to the reference images of BMP Suite after premultiplication, {len(within)} within 1")
+        for note in within + different:
+            print(f"  - {note}")
+        failed = failed or bool(different)
+    return 1 if failed else 0
+
+
 mode, *arguments = sys.argv[1:]
-sys.exit({"manifest": manifest, "reference": reference, "native": native, "md5": md5}[mode](*arguments))
+sys.exit({"manifest": manifest, "reference": reference, "native": native, "md5": md5, "images": images}[mode](*arguments))
