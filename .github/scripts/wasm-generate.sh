@@ -49,7 +49,7 @@ mkdir -p "$work" "$gen/wasm2c/simde/wasm"
   compile "$webp_flags" $(webp_sources)
   compile "$spng_flags" $(spng_sources)
   compile "$jpeg_flags" $(jpeg_sources)
-  compile "" $package/guest/gif.c $package/guest/guest.c
+  compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/guest.c
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"

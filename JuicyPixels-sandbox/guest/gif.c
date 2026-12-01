@@ -3,9 +3,7 @@
 #include "guest.h"
 
 #define WUFFS_IMPLEMENTATION
-#define WUFFS_CONFIG__STATIC_FUNCTIONS
 #define WUFFS_CONFIG__MODULES
-#define WUFFS_CONFIG__MODULE__BASE
 #define WUFFS_CONFIG__MODULE__GIF
 #define WUFFS_CONFIG__MODULE__LZW
 #include "wuffs/release/c/wuffs-v0.3.c"

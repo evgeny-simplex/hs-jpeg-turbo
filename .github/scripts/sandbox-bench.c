@@ -184,6 +184,8 @@ static uint32_t image_format(const uint8_t *data, size_t size)
     return FORMAT_WEBP;
   if (size >= 6 && (!memcmp(data, "GIF87a", 6) || !memcmp(data, "GIF89a", 6)))
     return FORMAT_GIF;
+  if (size >= 2 && !memcmp(data, "BM", 2))
+    return FORMAT_BMP;
   return 0;
 }
 
@@ -201,6 +203,8 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
     return webp_header(data, size, width, height, frames, &loops);
   case FORMAT_GIF:
     return gif_header(data, size, width, height, frames, &loops);
+  case FORMAT_BMP:
+    return bmp_header(data, size, width, height);
   default:
     return "unsupported image format";
   }
@@ -215,6 +219,8 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
     return png_decode(data, size, width, height, four_channels, image);
   case FORMAT_GIF:
     return gif_decode(data, size, width, height, four_channels, image);
+  case FORMAT_BMP:
+    return bmp_decode(data, size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }

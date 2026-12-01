@@ -70,7 +70,7 @@ build() {
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
     png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
     webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
-    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-gif"
+    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
     if [ $arch = arm ]; then
@@ -81,7 +81,7 @@ build() {
       -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -c $png_sources "$root/$package/guest/decode.c" "$root/$package/guest/png.c") &
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c" \
       "$root/$package/guest/frames.c") &
-    (cd "$out/obj-gif" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/gif.c") &
+    (cd "$out/obj-wuffs" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/wuffs.c" "$root/$package/guest/gif.c" "$root/$package/guest/bmp.c") &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*

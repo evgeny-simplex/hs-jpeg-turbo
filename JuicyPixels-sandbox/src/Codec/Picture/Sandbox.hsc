@@ -226,6 +226,7 @@ readHeader header = do
     #{const FORMAT_PNG} -> Right $ imageHeader PNG
     #{const FORMAT_WEBP} -> Right $ imageHeader WebP
     #{const FORMAT_GIF} -> Right $ imageHeader GIF
+    #{const FORMAT_BMP} -> Right $ imageHeader BMP
     _ -> Left "invalid sandbox output"
 
 readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))

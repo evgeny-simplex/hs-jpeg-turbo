@@ -49,6 +49,12 @@ const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, 
 
 const char *gif_animation(const uint8_t *data, size_t size, Animation *animation);
 
+const char *bmp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height);
+
+const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+
+const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint32_t *width, uint32_t *height);
+
 void frames_still(Image *image, uint32_t width, uint32_t height);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata);
