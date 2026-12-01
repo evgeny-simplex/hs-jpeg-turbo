@@ -299,7 +299,7 @@ bmpFromDib dib = "BM" <> le32 (14 + toInteger (B.length dib)) <> le32 0 <> le32 
       | infoSize == 40 && compression == 6 = 16
       | otherwise = 0
     entries
-      | colours == 0 && bitCount <= 8 = 2 ^ bitCount
+      | colours == 0 && bitCount `elem` [1, 2, 4, 8] = 2 ^ bitCount
       | otherwise = colours
     entrySize = if core then 3 else 4
     field offset size
