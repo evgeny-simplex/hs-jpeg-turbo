@@ -1,7 +1,7 @@
 module SandboxTest where
 
 import Codec.Compression.Zlib qualified as Z
-import Codec.Picture (DynamicImage(..), Image(..), Palette, Pixel8, PixelCMYK8(..), PixelRGB8(..), PixelRGBA8(..), generateImage, pixelAt)
+import Codec.Picture (DynamicImage(..), Image(..), Palette, Pixel16, Pixel8, PixelCMYK8(..), PixelRGB16(..), PixelRGB8(..), PixelRGBA16(..), PixelRGBA8(..), PixelYA8(..), generateImage, pixelAt)
 import Codec.Picture qualified as JP
 import Codec.Picture.Gif (GifDisposalMethod(..), GifEncode(..), GifFrame(..), GifLooping(..), encodeComplexGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
@@ -23,7 +23,7 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isDigit, isSpace)
 import Data.Either (isLeft, isRight)
-import Data.List (dropWhileEnd, foldl', isSuffixOf, nub, sort, transpose, zip4)
+import Data.List (dropWhileEnd, foldl', isSuffixOf, mapAccumL, nub, sort, sortOn, transpose, zip4)
 import Data.Maybe (fromMaybe)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as VM
@@ -418,6 +418,65 @@ unit_bmpLimits = do
   counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) bmp
   void (decoded counted) @?= Left "budget exceeded"
 
+unit_tiffSameAsJuicyPixels :: IO ()
+unit_tiffSameAsJuicyPixels = forM_ juicyTiffs \(name, tiff) -> do
+  let expected = either error premultipliedImage $ JP.decodeTiff tiff
+  decodeImage (options defaultLimits Right) tiff
+    >>= assertEqual name (Right (ImageHeader TIFF 37 23 1 1, "RGBA8", expected, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+      let (layout, _, _, _) = samples image in (header, layout, premultipliedImage image, metadata)
+
+unit_tiffLayouts :: IO ()
+unit_tiffLayouts = forM_ craftedTiffs \(name, (w, h), tiff, expected) ->
+  decodeImage (options defaultLimits Right) tiff
+    >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, V.fromList expected, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+      (header, premultipliedImage image, metadata)
+
+unit_tiffScaled :: IO ()
+unit_tiffScaled = forM_ [("24-bit", JP.encodeTiff $ photo (64, 48)), ("32-bit with alpha", JP.encodeTiff $ gradient (64, 48)), ("8-bit grey with alpha", JP.encodeTiff $ greyAlpha (64, 48))] \(name, encoded) -> do
+  let tiff = BL.toStrict encoded
+  Right (ImageRGBA8 full, _) <- sandboxedWith defaultLimits Right tiff
+  Right (ImageRGBA8 half, _) <- sandboxedWith defaultLimits (Right . halve) tiff
+  let largest = V.maximum $ halfDifferences 64 (premultipliedSamples $ imageData full) (premultipliedSamples $ imageData half)
+  assertBool (name <> ": samples at half size differ from the averages of the full decode by up to " <> show largest) $ largest <= 2
+
+unit_tiffMetadata :: IO ()
+unit_tiffMetadata = do
+  profile <- B.readFile $ jpegDir </> "test3.icc"
+  let tiff = tiffFile False strips (rgbTags <> [(34675, 7, map fromIntegral $ B.unpack profile)]) [B.pack rgbSamples]
+      expected = Metadata (Just profile) (Just tiff)
+  sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
+  frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) tiff
+  framesMetadata frames @?= expected
+  closeFrames frames
+
+unit_tiffMalformed :: IO ()
+unit_tiffMalformed = do
+  let grey = tiffFile False strips (basicTags (3, 2) [8] 1) [B.pack [1 .. 6]]
+      entriesEnd = 8 + 6 + 2 + 12 * 7
+      refused message input = sandboxedWith defaultLimits Right input >>= (@?= Left message) . void
+  Right (full, _) <- sandboxedWith defaultLimits Right grey
+  forM_ [B.take n grey | n <- [0 .. entriesEnd - 1]] \input ->
+    sandboxedWith defaultLimits Right input >>= assertBool ("TIFF truncated to " <> show (B.length input) <> " bytes decoded") . isLeft
+  forM_ [B.take n grey | n <- [entriesEnd .. B.length grey - 1]] \input ->
+    fmap (samples . fst) <$> sandboxedWith defaultLimits Right input >>= assertEqual ("TIFF without " <> show (B.length grey - B.length input) <> " bytes of its next directory offset") (Right $ samples full)
+  refused "unsupported image format" "II*"
+  refused "unsupported image format" $ "II+\0" <> B.drop 4 grey
+  refused "tiff: Cannot read TIFF header" "II*\0"
+  refused "image side exceeds 16384" $ tiffFile False strips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
+  refused "Sorry, can not handle images with IEEE floating-point samples" $ tiffFile False strips (basicTags (3, 2) [16] 1 <> [(339, 3, [3])]) [B.replicate 12 0]
+  refused "Sorry, requested compression method is not configured" $ tiffFile False strips (rgbTags <> [(259, 3, [7])]) [B.pack rgbSamples]
+  void <$> openFrames (options defaultLimits Right) (const Animation) grey >>= (@?= Left "invalid decode options")
+
+unit_tiffLimits :: IO ()
+unit_tiffLimits = do
+  let tiff = BL.toStrict $ JP.encodeTiff $ photo (4096, 2048)
+  sandboxedWith defaultLimits {memoryLimitMB = 32} Right tiff >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits Right tiff >>= assertBool "4096x2048 TIFF refused within 256 MiB" . isRight
+  decodeImage (options defaultLimits Right) {maxPixels = 4096 * 2048 - 1} tiff >>= (@?= Left "image is too large") . void
+  sandboxedWith defaultLimits {timeoutMs = 1} Right tiff >>= (@?= Left "deadline exceeded") . void
+  counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) tiff
+  void (decoded counted) @?= Left "budget exceeded"
+
 unit_limits :: IO ()
 unit_limits = do
   png <- largePng
@@ -433,7 +492,7 @@ unit_limits = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   sandboxedWith defaultLimits (\(w, h) -> Right (w - 1, h)) jpeg >>= (@?= Left "invalid decode options") . void
   decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) >>= (@?= Left "image is too large") . void
-  sandboxedWith defaultLimits Right "II*\0" >>= (@?= Left "unsupported image format") . void
+  sandboxedWith defaultLimits Right "\0\0\1\0" >>= (@?= Left "unsupported image format") . void
   ok <- decodeImageCounted defaultBudget (options defaultLimits Right) jpeg
   assertBool "iterations counted" $ iterations ok > 0
   (\(header, _, _) -> header) <$> decoded ok @?= Right (ImageHeader JPEG 227 149 1 1)
@@ -450,12 +509,13 @@ unit_moduleOutputChecks = do
   header [0, 4, 100, 200, 3, 0] "" >>= (@?= Right (ImageHeader GIF 100 200 3 0))
   header [0, 4, 100, 200, 3, 65536] "" >>= (@?= Right (ImageHeader GIF 100 200 3 65536))
   header [0, 5, 100, 200, 1, 1] "" >>= (@?= Right (ImageHeader BMP 100 200 1 1))
+  header [0, 6, 100, 200, 1, 1] "" >>= (@?= Right (ImageHeader TIFF 100 200 1 1))
   header [at + 24, 1, 1, 1, 1, 1] "unsupported image format\0" >>= (@?= Left "unsupported image format")
   forM_
-    [[0, 0, 1, 1, 1, 1], [0, 6, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [0, 4, 1, 1, 3, 65537], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
+    [[0, 0, 1, 1, 1, 1], [0, 7, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1], [0, 3, 65536, 1, 1, 1], [0, 3, 1, 0, 1, 1], [0, 3, 1, 65536, 1, 1], [0, 4, 1, 1, 0, 1], [0, 4, 1, 1, 3, 65537], [maxBound, 1, 1, 1, 1, 1], [at + 24, 1, 1, 1, 1, 1]]
     \fields -> header fields "\0" >>= (@?= Left "invalid sandbox output")
   readSandboxHeader limits maxBound (words32 [0, 1, 1, 1, 1, 1]) >>= (@?= Left "invalid sandbox output")
-  forM_ [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (3, 2), (3, 3), (4, 3), (5, 3)] \(format, layout) ->
+  forM_ [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3)] \(format, layout) ->
     output 0 format (2, 3) [0, 2, 3, layout, pixels, 0, 0, 0, 0] "" >>= (@?= Right ())
   output 16 3 (2, 3) [0, 2, 3, 2, pixels, pixels, 16, pixels, 16] "" >>= (@?= Right ())
   output 0 1 (2, 3) [at + 36, 2, 3, 2, pixels, 0, 0, 0, 0] "invalid decode options\0" >>= (@?= Left "invalid decode options")
@@ -471,6 +531,9 @@ unit_moduleOutputChecks = do
     , (0, 5, (2, 3), [0, 2, 3, 1, pixels, 0, 0, 0, 0])
     , (0, 5, (2, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
     , (0, 5, (2, 3), [0, 2, 3, 4, pixels, 0, 0, 0, 0])
+    , (0, 6, (2, 3), [0, 2, 3, 1, pixels, 0, 0, 0, 0])
+    , (0, 6, (2, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
+    , (0, 6, (2, 3), [0, 2, 3, 4, pixels, 0, 0, 0, 0])
     , (0, 1, (2, 3), [0, 2, 3, 0, pixels, 0, 0, 0, 0])
     , (0, 1, (2, 3), [0, 2, 3, 5, pixels, 0, 0, 0, 0])
     , (0, 2, (3, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0])
@@ -563,7 +626,7 @@ unit_stillFrames = do
       grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 37 23)
       undeclaredAlpha = flipBit 24 4 randomAlpha
       jpegSizes = [id, \(w, h) -> ((w + 1) `div` 2, (h + 1) `div` 2)]
-      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 frameScales)] <> map (,frameScales) (pngs <> webps <> [animatedWebp] <> generatedGifs <> map snd (juicyBitmaps <> craftedBitmaps))
+      inputs = [(jpeg, jpegSizes), (cmyk, jpegSizes), (grey, jpegSizes), (undeclaredAlpha, take 2 frameScales)] <> map (,frameScales) (pngs <> webps <> [animatedWebp] <> generatedGifs <> map snd (juicyBitmaps <> craftedBitmaps <> juicyTiffs) <> [tiff | (_, _, tiff, _) <- craftedTiffs])
   forM_ inputs \(input, scales) -> forM_ scales \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either assertFailure pure =<< decodeImage decodeOptions input
@@ -1185,3 +1248,74 @@ bitmap info table pixels = "BM" <> le 4 (14 + B.length body) <> le 4 0 <> le 4 (
 
 bitmapInfo :: (Int, Int) -> Int -> Int -> Int -> ByteString
 bitmapInfo (w, h) bitCount compression colours = le 4 40 <> le 4 w <> le 4 h <> le 2 1 <> le 2 bitCount <> le 4 compression <> B.replicate 12 0 <> le 4 colours <> le 4 0
+
+juicyTiffs :: [(String, ByteString)]
+juicyTiffs =
+  [ ("8-bit grey", tiff (generateImage (\x y -> fromIntegral (x * 5 + y * 3)) 37 23 :: Image Pixel8))
+  , ("8-bit grey with alpha", tiff $ greyAlpha (37, 23))
+  , ("24-bit", tiff $ photo (37, 23))
+  , ("32-bit with alpha", tiff $ gradient (37, 23))
+  , ("16-bit grey", tiff (generateImage (\x y -> level (x * 5 + y * 3)) 37 23 :: Image Pixel16))
+  , ("48-bit", tiff $ generateImage (\x y -> PixelRGB16 (level $ x * 7) (level $ y * 11) (level $ (x + y) * 4)) 37 23)
+  , ("64-bit with alpha", tiff $ generateImage (\x y -> PixelRGBA16 (level $ x * 7) (level $ y * 11) (level $ (x + y) * 4) (level $ x * 5 + y * 13)) 37 23)
+  ]
+  where
+    tiff image = BL.toStrict $ JP.encodeTiff image
+    level v = 257 * fromIntegral (v `mod` 256)
+
+greyAlpha :: (Int, Int) -> Image PixelYA8
+greyAlpha (w, h) = generateImage (\x y -> PixelYA8 (fromIntegral $ x * 5 + y * 3) (fromIntegral $ x * 7 + y * 11)) w h
+
+craftedTiffs :: [(String, (Int, Int), ByteString, [Word8])]
+craftedTiffs =
+  [ ("big-endian RGB in two strips", (3, 2), tiffFile True strips (rgbTags <> [(278, 3, [1])]) [B.pack $ take 9 rgbSamples, B.pack $ drop 9 rgbSamples], opaque rgbSamples)
+  , ("LZW RGB", (3, 2), tiffFile False strips (rgbTags <> [(259, 3, [5])]) [lzwLiterals rgbSamples], opaque rgbSamples)
+  , ("PackBits grey", (6, 1), tiffFile False strips (basicTags (6, 1) [8] 1 <> [(259, 3, [32773])]) [B.pack [0xFD, 5, 1, 9, 8]], opaque $ concatMap (replicate 3) [5, 5, 5, 5, 9, 8])
+  , ("tiled RGB", (3, 2), tiffFile False tiles (rgbTags <> [(322, 3, [16]), (323, 3, [16])]) [tile], opaque rgbSamples)
+  , ("RGB in separate planes", (3, 2), tiffFile False strips (rgbTags <> [(284, 3, [2])]) [B.pack [s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
+  , ("8-bit palette", (3, 2), tiffFile False strips (basicTags (3, 2) [8] 3 <> [(320, 3, concatMap (map (257 *)) $ transpose $ map paletteEntry [0 .. 255])]) [B.pack [0, 1, 2, 253, 254, 255]], opaque $ concatMap (map fromIntegral . paletteEntry) [0, 1, 2, 253, 254, 255])
+  , ("1-bit min-is-white", (3, 2), tiffFile False strips (basicTags (3, 2) [1] 0) [B.pack [0xA0, 0x40]], opaque $ concatMap (replicate 3) [0, 255, 0, 255, 0, 255])
+  , ("8-bit grey with associated alpha", (3, 2), tiffFile False strips (basicTags (3, 2) [8, 8] 1 <> [(338, 3, [1])]) [B.pack [10, 20, 0, 0, 30, 30, 5, 255, 100, 200, 1, 2]], [10, 10, 10, 20, 0, 0, 0, 0, 30, 30, 30, 30, 5, 5, 5, 255, 100, 100, 100, 200, 1, 1, 1, 2])
+  , ("orientation 6, rows as stored", (3, 2), tiffFile False strips (rgbTags <> [(274, 3, [6])]) [B.pack rgbSamples], opaque rgbSamples)
+  ]
+  where
+    tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
+    paletteEntry i = [i, 255 - i, i * 7 `mod` 256]
+
+tiffFile :: Bool -> (Int, Int) -> [(Int, Int, [Int])] -> [ByteString] -> ByteString
+tiffFile bigEndian (offsetsTag, countsTag) entries chunks = header <> B.concat chunks <> field 2 (length tags) <> foldMap fst ifd <> field 4 0 <> foldMap snd ifd
+  where
+    field n v = (if bigEndian then B.reverse else id) (le n v)
+    header = (if bigEndian then "MM\0*" else "II*\0") <> field 4 ifdOffset
+    ifdOffset = 8 + sum (map B.length chunks)
+    tags = sortOn (\(tag, _, _) -> tag) $ (offsetsTag, 4, init $ scanl (+) 8 $ map B.length chunks) : (countsTag, 4, map B.length chunks) : entries
+    ifd = snd $ mapAccumL entry (ifdOffset + 6 + 12 * length tags) tags
+    entry at (tag, kind, values)
+      | B.length bytes <= 4 = (at, (prefix <> bytes <> B.replicate (4 - B.length bytes) 0, B.empty))
+      | otherwise = (at + B.length bytes, (prefix <> field 4 at, bytes))
+      where
+        bytes = foldMap (field $ fromMaybe 1 $ lookup kind [(3, 2), (4, 4)]) values
+        prefix = field 2 tag <> field 2 kind <> field 4 (length values)
+
+basicTags :: (Int, Int) -> [Int] -> Int -> [(Int, Int, [Int])]
+basicTags (w, h) sampleBits photometric = [(256, 4, [w]), (257, 4, [h]), (258, 3, sampleBits), (262, 3, [photometric]), (277, 3, [length sampleBits])]
+
+rgbTags :: [(Int, Int, [Int])]
+rgbTags = basicTags (3, 2) [8, 8, 8] 2
+
+rgbSamples :: [Word8]
+rgbSamples = [10, 20 .. 180]
+
+strips, tiles :: (Int, Int)
+strips = (273, 279)
+tiles = (324, 325)
+
+opaque :: [Word8] -> [Word8]
+opaque (r : g : b : rest) = r : g : b : 255 : opaque rest
+opaque _ = []
+
+lzwLiterals :: [Word8] -> ByteString
+lzwLiterals values = B.pack [octet $ drop i stream | i <- [0, 8 .. length stream - 1]]
+  where
+    stream = concat [[testBit code k | k <- [8, 7 .. 0]] | code <- 256 : map fromIntegral values <> [257 :: Int]]
+    octet = foldl' (\byte bit -> byte * 2 + fromIntegral (fromEnum bit)) 0 . take 8 . (<> repeat False)

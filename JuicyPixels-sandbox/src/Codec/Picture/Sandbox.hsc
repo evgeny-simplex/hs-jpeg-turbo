@@ -55,7 +55,7 @@ import Foreign.C.Types (CInt(..), CSize(..))
 
 #include "sandbox.h"
 
-data ImageFormat = JPEG | PNG | WebP | GIF | BMP
+data ImageFormat = JPEG | PNG | WebP | GIF | BMP | TIFF
   deriving (Eq, Show)
 
 data ImageHeader = ImageHeader
@@ -122,6 +122,7 @@ defaultPerPixel = \case
   WebP -> 64
   GIF -> 64
   BMP -> 64
+  TIFF -> 64
 
 unlimitedBudget :: Budget
 unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
