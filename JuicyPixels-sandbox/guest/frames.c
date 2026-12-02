@@ -55,13 +55,18 @@ static const char *scale_canvas(Image *image, uint32_t canvas_width, uint32_t ca
   return error;
 }
 
+static const char *check_size(uint32_t width, uint32_t height, uint32_t canvas_width, uint32_t canvas_height)
+{
+  return width < 1 || width > canvas_width || height < 1 || height > canvas_height ? "invalid decode options" : NULL;
+}
+
 const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   uint32_t canvas_width, canvas_height;
   const char *error = gif_first_frame(data, size, &image->pixels, &canvas_width, &canvas_height);
 
-  if (!error && (width < 1 || width > canvas_width || height < 1 || height > canvas_height))
-    error = "invalid decode options";
+  if (!error)
+    error = check_size(width, height, canvas_width, canvas_height);
   return error ? error : scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
@@ -105,8 +110,8 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   const char *error = bmp_pixels(data, size, &image->pixels, &canvas_width, &canvas_height);
 
   image->layout = LAYOUT_RGBA8;
-  if (!error && (width < 1 || width > canvas_width || height < 1 || height > canvas_height))
-    error = "invalid decode options";
+  if (!error)
+    error = check_size(width, height, canvas_width, canvas_height);
   if (error || (width == canvas_width && height == canvas_height))
     return error;
   premultiply(image, (size_t)canvas_width * canvas_height);
@@ -118,8 +123,8 @@ const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32
   uint32_t canvas_width, canvas_height;
   const char *error = tiff_pixels(data, size, image, &canvas_width, &canvas_height);
 
-  if (!error && (width < 1 || width > canvas_width || height < 1 || height > canvas_height))
-    error = "invalid decode options";
+  if (!error)
+    error = check_size(width, height, canvas_width, canvas_height);
   if (error)
     return error;
   premultiply(image, (size_t)canvas_width * canvas_height);
