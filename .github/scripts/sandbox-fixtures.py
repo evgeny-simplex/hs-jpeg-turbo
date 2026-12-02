@@ -112,7 +112,7 @@ def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=Fa
         f.write(b"II*\0" + struct.pack("<I", ifd) + data + struct.pack("<H", len(entries)) + packed + bytes(4) + values)
 
 
-def icc(space, tags):
+def icc_profile(space, tags):
     start = 132 + 12 * len(tags)
     entries, body = b"", b""
     for signature, data in tags:
@@ -128,7 +128,7 @@ XYZ_D50_TO_LINEAR_SRGB = [[3.1338561, -1.6168667, -0.4906146], [-0.9787684, 1.91
 
 
 def linear_rgb_profile(colorants):
-    return icc(b"RGB ", [(c + b"XYZ", b"XYZ " + bytes(4) + struct.pack(">3i", *xyz)) for c, xyz in zip((b"r", b"g", b"b"), colorants)] + [(c + b"TRC", LINEAR_CURVE) for c in (b"r", b"g", b"b")])
+    return icc_profile(b"RGB ", [(c + b"XYZ", b"XYZ " + bytes(4) + struct.pack(">3i", *xyz)) for c, xyz in zip((b"r", b"g", b"b"), colorants)] + [(c + b"TRC", LINEAR_CURVE) for c in (b"r", b"g", b"b")])
 
 
 def to_linear(level):
@@ -218,7 +218,7 @@ float_images = {
     "float16-rgb": (16, 2, small_pixels, (), small),
     "float-rgba-linear-srgb": (32, 2, [tuple(to_linear(v) for v in p[:3]) + (p[3] / 255,) for p in translucent_pixels], [(338, 3, [2]), (34675, 7, linear_rgb_profile(SRGB_COLORANTS))], translucent),
     "float-rgba-associated": (32, 2, [tuple(v / 255 * p[3] / 255 for v in p[:3]) + (p[3] / 255,) for p in translucent_pixels], [(338, 3, [1])], translucent),
-    "float-grey-linear": (32, 1, [(to_linear(v),) for v in small.convert("L").getdata()], [(34675, 7, icc(b"GRAY", [(b"kTRC", LINEAR_CURVE)]))], small.convert("L")),
+    "float-grey-linear": (32, 1, [(to_linear(v),) for v in small.convert("L").getdata()], [(34675, 7, icc_profile(b"GRAY", [(b"kTRC", LINEAR_CURVE)]))], small.convert("L")),
     "float-rgb-linear-display-p3": (32, 2, small_pixels, [(34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], Image.frombytes("RGB", small.size, b"".join(bytes(display_p3_to_srgb(p)) for p in small_pixels))),
 }
 planar = {"": False, "-separate": True}
