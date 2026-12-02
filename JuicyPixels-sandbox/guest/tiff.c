@@ -18,6 +18,7 @@ typedef struct {
   uint16_t bits;
   uint16_t colours;
   uint16_t alpha;
+  uint16_t channels;
   uint16_t planes;
   uint16_t chunk_samples;
 } FloatLayout;
@@ -26,8 +27,8 @@ typedef struct {
   FloatLayout layout;
   int to_srgb;
   double matrix[3][3];
-  double alpha_levels[255];
-  double colour_levels[255];
+  double alpha_thresholds[255];
+  double colour_thresholds[255];
 } FloatConversion;
 
 static const int32_t srgb_colorants[3][3] = {{0x6FA2, 0x6299, 0x24A0}, {0x38F5, 0xB785, 0x0F84}, {0x0390, 0x18DA, 0xB6CF}};
@@ -291,9 +292,10 @@ static const char *float_layout(TIFF *tif, FloatLayout *layout)
     layout->alpha = EXTRASAMPLE_ASSOCALPHA;
   else
     layout->alpha = 0;
-  if (layout->colours == 0 || samples < layout->colours + (layout->alpha ? 1 : 0))
+  layout->channels = layout->colours + (layout->alpha ? 1 : 0);
+  if (layout->colours == 0 || samples < layout->channels)
     return "unsupported floating-point photometric interpretation";
-  layout->planes = planar == PLANARCONFIG_SEPARATE ? layout->colours + (layout->alpha ? 1 : 0) : 1;
+  layout->planes = planar == PLANARCONFIG_SEPARATE ? layout->channels : 1;
   layout->chunk_samples = planar == PLANARCONFIG_SEPARATE ? 1 : samples;
   return NULL;
 }
@@ -448,23 +450,23 @@ static int linear_light(const uint8_t *profile, uint32_t size, uint16_t colours,
   return 1;
 }
 
-static void level_thresholds(double levels[255], int to_srgb)
+static void level_thresholds(double thresholds[255], int to_srgb)
 {
   int k;
 
   for (k = 1; k < 256; k++) {
     const double encoded = (k - 0.5) / 255;
 
-    levels[k - 1] = !to_srgb ? encoded : encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
+    thresholds[k - 1] = !to_srgb ? encoded : encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
   }
 }
 
-static uint8_t level(const double levels[255], double value)
+static uint8_t level(const double thresholds[255], double value)
 {
   uint32_t found = 0, step;
 
   for (step = 128; step; step >>= 1)
-    if (found + step <= 255 && levels[found + step - 1] <= value)
+    if (thresholds[found + step - 1] <= value)
       found += step;
   return (uint8_t)found;
 }
@@ -501,9 +503,9 @@ static void float_pixel(const FloatConversion *conversion, double samples[4], ui
     if (layout->colours == 3 && conversion->to_srgb)
       for (value = 0, i = 0; i < 3; i++)
         value += conversion->matrix[c][i] * samples[i];
-    rgba[c] = level(conversion->colour_levels, value);
+    rgba[c] = level(conversion->colour_thresholds, value);
   }
-  rgba[3] = level(conversion->alpha_levels, alpha);
+  rgba[3] = level(conversion->alpha_thresholds, alpha);
 }
 
 static const char *convert_float_chunks(TIFF *tif, const FloatConversion *conversion, uint8_t *rgba, uint32_t width, uint32_t height)
@@ -511,7 +513,7 @@ static const char *convert_float_chunks(TIFF *tif, const FloatConversion *conver
   const FloatLayout *layout = &conversion->layout;
   const int tiled = TIFFIsTiled(tif);
   const tmsize_t chunk_size = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
-  const uint32_t bytes = layout->bits / 8, used = layout->colours + (layout->alpha ? 1 : 0);
+  const uint32_t bytes = layout->bits / 8;
   uint32_t chunk_width = width, chunk_height = height, x0, y0, x, y, p, s;
   double samples[4];
   uint8_t *chunks;
@@ -537,7 +539,7 @@ static const char *convert_float_chunks(TIFF *tif, const FloatConversion *conver
         for (x = x0; x < width && x - x0 < chunk_width; x++) {
           const size_t at = ((size_t)(y - y0) * chunk_width + (x - x0)) * layout->chunk_samples;
 
-          for (s = 0; s < used; s++)
+          for (s = 0; s < layout->channels; s++)
             samples[s] = sample_value(layout->planes > 1 ? chunks + (size_t)chunk_size * s + at * bytes : chunks + (at + s) * bytes, layout->bits);
           float_pixel(conversion, samples, rgba + ((size_t)y * width + x) * 4);
         }
@@ -557,8 +559,8 @@ static const char *float_pixels(TIFF *tif, Image *image, uint32_t width, uint32_
     return error;
   conversion.to_srgb = TIFFGetField(tif, TIFFTAG_ICCPROFILE, &profile_size, &profile) &&
                        linear_light(profile, profile_size, conversion.layout.colours, conversion.matrix);
-  level_thresholds(conversion.alpha_levels, 0);
-  level_thresholds(conversion.colour_levels, conversion.to_srgb);
+  level_thresholds(conversion.alpha_thresholds, 0);
+  level_thresholds(conversion.colour_thresholds, conversion.to_srgb);
   image->layout = LAYOUT_RGBA8;
   if (!(image->pixels = malloc((size_t)width * height * 4)))
     return "image is too large";
