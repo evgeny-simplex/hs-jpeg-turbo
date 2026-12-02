@@ -91,13 +91,18 @@ def tiff_reference(path):
     return None
 
 
-def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False):
+def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False, tile=None):
     channels = len(pixels[0])
+    depth = 1 if separate else channels
     planes = [[pixel[c] for pixel in pixels] for c in range(channels)] if separate else [[v for pixel in pixels for v in pixel]]
-    chunks = [struct.pack(f"<{len(plane)}{'e' if bits == 16 else 'f'}", *plane) for plane in planes]
+    width, height = tile or size
+    chunks = [struct.pack(f"<{width * height * depth}{'e' if bits == 16 else 'f'}", *(v for y in range(top, top + height) for v in plane[(y * size[0] + left) * depth:(y * size[0] + left + width) * depth]))
+              for plane in planes for top in range(0, size[1], height) for left in range(0, size[0], width)]
     data = b"".join(chunks)
-    entries = sorted([(256, 4, [size[0]]), (257, 4, [size[1]]), (258, 3, [bits] * channels), (262, 3, [photometric]), (273, 4, list(itertools.accumulate(map(len, chunks), initial=8))[:-1]),
-                      (277, 3, [channels]), (278, 4, [size[1]]), (279, 4, list(map(len, chunks))), (284, 3, [2 if separate else 1]), (339, 3, [3] * channels)] + list(tags))
+    offsets, counts = list(itertools.accumulate(map(len, chunks), initial=8))[:-1], list(map(len, chunks))
+    chunk_tags = [(322, 3, [width]), (323, 3, [height]), (324, 4, offsets), (325, 4, counts)] if tile else [(273, 4, offsets), (278, 4, [height]), (279, 4, counts)]
+    entries = sorted([(256, 4, [size[0]]), (257, 4, [size[1]]), (258, 3, [bits] * channels), (262, 3, [photometric]), (277, 3, [channels]), (284, 3, [2 if separate else 1]),
+                      (339, 3, [3] * channels)] + chunk_tags + list(tags))
     ifd = 8 + len(data)
     outside = ifd + 6 + 12 * len(entries)
     packed, values = b"", b""
@@ -221,21 +226,24 @@ float_images = {
     "float-grey-linear": (32, 1, [(to_linear(v),) for v in small.convert("L").getdata()], [(34675, 7, icc_profile(b"GRAY", [(b"kTRC", LINEAR_CURVE)]))], small.convert("L")),
     "float-rgb-linear-display-p3": (32, 2, small_pixels, [(34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], Image.frombytes("RGB", small.size, b"".join(bytes(display_p3_to_srgb(p)) for p in small_pixels))),
 }
-planar = {"": False, "-separate": True}
+layouts = {"": (False, None), "-separate": (True, None), "-separate-tiled": (True, (16, 16))}
 for name, (bits, photometric, pixels, tags, _) in float_images.items():
-    for suffix, separate in planar.items():
-        write_float_tiff(os.path.join(tiffs, f"{name}{suffix}.tiff"), small.size, bits, photometric, pixels, tags, separate)
-structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
+    for suffix, layout in layouts.items():
+        write_float_tiff(os.path.join(tiffs, f"{name}{suffix}.tiff"), small.size, bits, photometric, pixels, tags, *layout)
+untiled = [("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
+structures = [("tiled", ["-t", "-w", "16", "-l", "16"])] + untiled
 predictor = ("lzw-predictor", ["-c", "lzw:2"])
 separate = ("separate", ["-p", "separate"])
 deflate = [("zip-predictor", ["-c", "zip:2"]), ("zip-separate", ["-c", "zip", "-p", "separate"])]
 jpeg = [("jpeg-rows16", ["-c", "jpeg", "-r", "16"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
 floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"])]
-variants = {"rgb": [predictor, separate] + deflate + jpeg, "rgba": [predictor, separate] + deflate, "grey": [predictor] + jpeg, "grey16": [predictor], "bilevel": []}
-variants.update({name + suffix: floats for name in float_images for suffix in planar})
-for name, extra in variants.items():
+variants = {"rgb": [predictor, separate] + deflate + jpeg + structures, "rgba": [predictor, separate] + deflate + structures, "grey": [predictor] + jpeg + structures,
+            "grey16": [predictor] + structures, "bilevel": structures}
+variants.update({name: floats + structures for name in float_images})
+variants.update({name + "-separate": floats + untiled for name in float_images})
+for name, chosen in variants.items():
     origin = os.path.join(tiffs, f"{name}.tiff" if name.startswith("float") else f"pillow-{name}.tiff")
-    for variant, options in extra + structures:
+    for variant, options in chosen:
         subprocess.run([tiffcp, *options, origin, os.path.join(tiffs, f"tiffcp-{name}-{variant}.tiff")], check=True)
 for name in sorted(os.listdir(tiffs)):
     try:
@@ -246,8 +254,8 @@ for name in sorted(os.listdir(tiffs)):
         with open(os.path.join(out, "tiff-reference", name + ".pam"), "wb") as f:
             f.write(pam(*reference))
 for name, (*_, expected) in float_images.items():
-    for origin in (name + suffix for suffix in planar):
-        for fixture in [f"{origin}.tiff"] + [f"tiffcp-{origin}-{variant}.tiff" for variant, _ in variants[origin] + structures]:
+    for origin in (name + suffix for suffix in layouts):
+        for fixture in [f"{origin}.tiff"] + [f"tiffcp-{origin}-{variant}.tiff" for variant, _ in variants.get(origin, [])]:
             with open(os.path.join(out, "tiff-reference", fixture + ".pam"), "wb") as f:
                 f.write(pam(expected.size, expected.convert("RGBA").tobytes()))
 rng = random.Random(20261202)
