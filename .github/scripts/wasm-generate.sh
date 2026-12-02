@@ -16,7 +16,7 @@ link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-si
 webp_flags="-DNDEBUG -D__SSE__ -D__SSE2__ -I $EMSCRIPTEN_COMPAT -I $webp"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz"
 jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $jpeg -I $jpeg/mozjpeg"
-tiff_flags="-I $tiff/libtiff -I $zlib"
+tiff_flags="-I $tiff/libtiff -I $zlib -I $jpeg -I $jpeg/mozjpeg"
 
 webp_sources() {
   grep -v "^$webp/src/dsp/cpu\.c$" $package/guest/libwebp.txt

@@ -6,7 +6,8 @@ static tjhandle current;
 
 _Noreturn void guest_longjmp(void)
 {
-  guest_message(current ? tj3GetErrorStr(current) : "JPEG error");
+  if (current)
+    guest_message(tj3GetErrorStr(current));
   __builtin_trap();
 }
 

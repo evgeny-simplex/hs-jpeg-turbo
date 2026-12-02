@@ -22,6 +22,7 @@ static void report(const char *module, const char *format, va_list arguments)
     return;
   vsnprintf(text, sizeof(text), format, arguments);
   snprintf(reported, sizeof(reported), "%s: %s", module ? module : "tiff", text);
+  guest_message(reported);
 }
 
 TIFFErrorHandler _TIFFwarningHandler = NULL;
