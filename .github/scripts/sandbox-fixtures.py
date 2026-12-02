@@ -1,3 +1,4 @@
+import itertools
 import os
 import random
 import re
@@ -90,11 +91,13 @@ def tiff_reference(path):
     return None
 
 
-def write_float_tiff(path, size, bits, photometric, pixels, tags=()):
+def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False):
     channels = len(pixels[0])
-    data = struct.pack(f"<{len(pixels) * channels}{'e' if bits == 16 else 'f'}", *(v for pixel in pixels for v in pixel))
-    entries = sorted([(256, 4, [size[0]]), (257, 4, [size[1]]), (258, 3, [bits] * channels), (262, 3, [photometric]), (273, 4, [8]), (277, 3, [channels]),
-                      (278, 4, [size[1]]), (279, 4, [len(data)]), (339, 3, [3] * channels)] + list(tags))
+    planes = [[pixel[c] for pixel in pixels] for c in range(channels)] if separate else [[v for pixel in pixels for v in pixel]]
+    chunks = [struct.pack(f"<{len(plane)}{'e' if bits == 16 else 'f'}", *plane) for plane in planes]
+    data = b"".join(chunks)
+    entries = sorted([(256, 4, [size[0]]), (257, 4, [size[1]]), (258, 3, [bits] * channels), (262, 3, [photometric]), (273, 4, list(itertools.accumulate(map(len, chunks), initial=8))[:-1]),
+                      (277, 3, [channels]), (278, 4, [size[1]]), (279, 4, list(map(len, chunks))), (284, 3, [2 if separate else 1]), (339, 3, [3] * channels)] + list(tags))
     ifd = 8 + len(data)
     outside = ifd + 6 + 12 * len(entries)
     packed, values = b"", b""
@@ -218,16 +221,18 @@ float_images = {
     "float-grey-linear": (32, 1, [(to_linear(v),) for v in small.convert("L").getdata()], [(34675, 7, icc(b"GRAY", [(b"kTRC", LINEAR_CURVE)]))], small.convert("L")),
     "float-rgb-linear-display-p3": (32, 2, small_pixels, [(34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], Image.frombytes("RGB", small.size, b"".join(bytes(display_p3_to_srgb(p)) for p in small_pixels))),
 }
+planar = {"": False, "-separate": True}
 for name, (bits, photometric, pixels, tags, _) in float_images.items():
-    write_float_tiff(os.path.join(tiffs, f"{name}.tiff"), small.size, bits, photometric, pixels, tags)
+    for suffix, separate in planar.items():
+        write_float_tiff(os.path.join(tiffs, f"{name}{suffix}.tiff"), small.size, bits, photometric, pixels, tags, separate)
 structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
 predictor = ("lzw-predictor", ["-c", "lzw:2"])
 separate = ("separate", ["-p", "separate"])
 deflate = [("zip-predictor", ["-c", "zip:2"]), ("zip-separate", ["-c", "zip", "-p", "separate"])]
 jpeg = [("jpeg-rows16", ["-c", "jpeg", "-r", "16"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
-floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"]), separate]
+floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"])]
 variants = {"rgb": [predictor, separate] + deflate + jpeg, "rgba": [predictor, separate] + deflate, "grey": [predictor] + jpeg, "grey16": [predictor], "bilevel": []}
-variants.update({name: floats for name in float_images})
+variants.update({name + suffix: floats for name in float_images for suffix in planar})
 for name, extra in variants.items():
     origin = os.path.join(tiffs, f"{name}.tiff" if name.startswith("float") else f"pillow-{name}.tiff")
     for variant, options in extra + structures:
@@ -241,14 +246,16 @@ for name in sorted(os.listdir(tiffs)):
         with open(os.path.join(out, "tiff-reference", name + ".pam"), "wb") as f:
             f.write(pam(*reference))
 for name, (*_, expected) in float_images.items():
-    for fixture in [f"{name}.tiff"] + [f"tiffcp-{name}-{variant}.tiff" for variant, _ in variants[name] + structures]:
-        with open(os.path.join(out, "tiff-reference", fixture + ".pam"), "wb") as f:
-            f.write(pam(expected.size, expected.convert("RGBA").tobytes()))
+    for origin in (name + suffix for suffix in planar):
+        for fixture in [f"{origin}.tiff"] + [f"tiffcp-{origin}-{variant}.tiff" for variant, _ in variants[origin] + structures]:
+            with open(os.path.join(out, "tiff-reference", fixture + ".pam"), "wb") as f:
+                f.write(pam(expected.size, expected.convert("RGBA").tobytes()))
 rng = random.Random(20261202)
 for bits in (32, 16):
     noise = [tuple(rng.uniform(-0.5, 1.5) for _ in range(4)) for _ in range(1024 * 1024)]
-    write_float_tiff(os.path.join(out, "calibration", f"worst-tiff-float{bits}-linear-display-p3-rgba-1024x1024.tiff"), (1024, 1024), bits, 2, noise,
-                     [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
+    for directory, suffix, separate in [(os.path.join(out, "calibration"), "", False), (work, "-separate", True)]:
+        write_float_tiff(os.path.join(directory, f"worst-tiff-float{bits}-linear-display-p3-rgba{suffix}-1024x1024.tiff"), (1024, 1024), bits, 2, noise,
+                         [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], separate)
 write_float_tiff(os.path.join(work, "flat-float32-linear-display-p3-rgba-2048x2048.tiff"), (2048, 2048), 32, 2, [(0.5, 0.25, 0.125, 0.75)] * (2048 * 2048),
                  [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
 

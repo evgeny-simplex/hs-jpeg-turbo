@@ -62,9 +62,10 @@ calibration=$out/calibration
 "$tmp/libtiff/tools/tiffcp" -c lzw:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-lzw-predictor-separate-rgba16-1024x1024.tiff"
 "$tmp/libtiff/tools/tiffcp" -c zip:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-zip-predictor-separate-rgba16-1024x1024.tiff"
 for bits in 32 16; do
-  float=$calibration/worst-tiff-float$bits-linear-display-p3-rgba-1024x1024.tiff
-  "$tmp/libtiff/tools/tiffcp" -c zip:3 -p separate "$float" "$calibration/worst-tiff-zip-float$bits-predictor-separate-rgba-1024x1024.tiff"
-  "$tmp/libtiff/tools/tiffcp" -c lzw:3 -t -w 16 -l 16 "$float" "$calibration/worst-tiff-lzw-float$bits-predictor-tiles16-rgba-1024x1024.tiff"
+  "$tmp/libtiff/tools/tiffcp" -c zip:3 "$tmp/worst-tiff-float$bits-linear-display-p3-rgba-separate-1024x1024.tiff" \
+    "$calibration/worst-tiff-zip-float$bits-predictor-separate-rgba-1024x1024.tiff"
+  "$tmp/libtiff/tools/tiffcp" -c lzw:3 -t -w 16 -l 16 "$calibration/worst-tiff-float$bits-linear-display-p3-rgba-1024x1024.tiff" \
+    "$calibration/worst-tiff-lzw-float$bits-predictor-tiles16-rgba-1024x1024.tiff"
 done
 "$tmp/libtiff/tools/tiffcp" -c zip:3 "$tmp/flat-float32-linear-display-p3-rgba-2048x2048.tiff" "$calibration/worst-tiff-zip-float32-flat-linear-display-p3-rgba-2048x2048.tiff"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
