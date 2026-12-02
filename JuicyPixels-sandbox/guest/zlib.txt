@@ -1,0 +1,5 @@
+JuicyPixels-sandbox/guest/zlib/adler32.c
+JuicyPixels-sandbox/guest/zlib/inffast.c
+JuicyPixels-sandbox/guest/zlib/inflate.c
+JuicyPixels-sandbox/guest/zlib/inftrees.c
+JuicyPixels-sandbox/guest/zlib/zutil.c

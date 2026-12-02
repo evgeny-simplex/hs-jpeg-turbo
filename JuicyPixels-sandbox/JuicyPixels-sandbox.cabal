@@ -3,7 +3,7 @@ cabal-version: 3.0
 name:           JuicyPixels-sandbox
 version:        0.1.0.0
 synopsis:       JPEG, PNG, WebP, GIF, BMP and TIFF decoding in a WebAssembly sandbox
-description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs and libtiff compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode and each frame.
+description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs, libtiff and zlib compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode and each frame.
 category:       Codec, Image
 author:         simplex.chat
 maintainer:     chat@simplex.chat
@@ -24,6 +24,7 @@ license-files:
     cbits/licenses/emscripten/LICENSE
     cbits/licenses/wuffs/LICENSE
     cbits/licenses/libtiff/LICENSE.md
+    cbits/licenses/zlib/LICENSE
 build-type:     Simple
 extra-source-files:
     CHANGELOG.md

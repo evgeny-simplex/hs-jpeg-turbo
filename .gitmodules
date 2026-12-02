@@ -16,3 +16,6 @@
 [submodule "JuicyPixels-sandbox/guest/libtiff"]
 	path = JuicyPixels-sandbox/guest/libtiff
 	url = https://gitlab.com/libtiff/libtiff
+[submodule "JuicyPixels-sandbox/guest/zlib"]
+	path = JuicyPixels-sandbox/guest/zlib
+	url = https://github.com/madler/zlib
