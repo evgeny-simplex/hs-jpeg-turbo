@@ -16,6 +16,7 @@
 - The pixels, the ICC profile and the EXIF payload are copied out of the instance once, into the GHC heap, only when the size of the pixels equals the requested one and their layout is valid for the format; the ICC profile and the EXIF payload of a session are copied in the same way when it opens, and the pixels of each frame once, into the caller's buffer, only when their size equals the requested one; a trap, the memory limit, the budget or the deadline returns an error.
 - decodeImageCounted and openFramesWithBudget apply every Budget as a count of iterations, a zero one included; unlimitedBudget is maxBound iterations.
 - The C of the module compiles only with WASM_RT_MEMCHECK_BOUNDS_CHECK=1 and WASM_RT_STACK_DEPTH_COUNT=1, the cc-options of the library.
+- The C of the module is compiled with -ffp-contract=off, so that the floating-point operations of the module, such as libtiff's CIELab conversion, round as in WebAssembly: GCC fuses multiplications and additions by default, and the module built by GCC for Linux aarch64 decoded a CIELab TIFF of the calibration to other samples than the module on the other targets.
 - Outputs of 2^30 pixels or more are refused with "image is too large".
 - Loop counts above 65536, the largest of GIF, and frame durations above 2^24 - 1 ms, the largest of WebP, are refused with "invalid sandbox output".
 - A growth of the linear memory beyond memoryLimitMB returns "image is too large"; a failed allocation of the host, or of a growth below memoryLimitMB, returns "out of memory".
