@@ -122,7 +122,7 @@ defaultPerPixel = \case
   WebP -> 64
   GIF -> 64
   BMP -> 64
-  TIFF -> 64
+  TIFF -> 256
 
 unlimitedBudget :: Budget
 unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
