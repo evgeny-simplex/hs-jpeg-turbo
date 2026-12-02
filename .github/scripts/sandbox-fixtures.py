@@ -249,6 +249,8 @@ for bits in (32, 16):
     noise = [tuple(rng.uniform(-0.5, 1.5) for _ in range(4)) for _ in range(1024 * 1024)]
     write_float_tiff(os.path.join(out, "calibration", f"worst-tiff-float{bits}-linear-display-p3-rgba-1024x1024.tiff"), (1024, 1024), bits, 2, noise,
                      [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
+write_float_tiff(os.path.join(work, "flat-float32-linear-display-p3-rgba-2048x2048.tiff"), (2048, 2048), 32, 2, [(0.5, 0.25, 0.125, 0.75)] * (2048 * 2048),
+                 [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
 
 big = source.resize((16384, 16384), Image.BICUBIC)
 big.save(os.path.join(largest, "largest-16384x16384.jpg"), quality=90)

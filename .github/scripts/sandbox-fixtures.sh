@@ -66,6 +66,7 @@ for bits in 32 16; do
   "$tmp/libtiff/tools/tiffcp" -c zip:3 -p separate "$float" "$calibration/worst-tiff-zip-float$bits-predictor-separate-rgba-1024x1024.tiff"
   "$tmp/libtiff/tools/tiffcp" -c lzw:3 -t -w 16 -l 16 "$float" "$calibration/worst-tiff-lzw-float$bits-predictor-tiles16-rgba-1024x1024.tiff"
 done
+"$tmp/libtiff/tools/tiffcp" -c zip:3 "$tmp/flat-float32-linear-display-p3-rgba-2048x2048.tiff" "$calibration/worst-tiff-zip-float32-flat-linear-display-p3-rgba-2048x2048.tiff"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
   -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null
@@ -92,12 +93,16 @@ for coding in huffman arithmetic; do
 done
 "$cjpeg" -revert -quality 100 -restart 1B -outfile "$calibration/worst-jpeg-restart1-420-1024x1024.jpg" "$work/noise-1024x1024.ppm"
 "$tmp/venv/bin/python" -I - "$calibration" <<'PY'
+import itertools
 import os
 import struct
 import sys
 
 calibration = sys.argv[1]
-for name, photometric, channels, extra in [("444-huffman", 6, 3, [(530, 3, [1, 1])]), ("444-arithmetic", 6, 3, [(530, 3, [1, 1])]), ("cmyk-huffman", 5, 4, []), ("cmyk-arithmetic", 5, 4, [])]:
+layouts = {"444": (6, 3, [(530, 3, [1, 1])]), "cmyk": (5, 4, [])}
+for layout, content, coding in itertools.product(layouts, ["", "flat-"], ["huffman", "arithmetic"]):
+    name = f"{layout}-{content}{coding}"
+    photometric, channels, extra = layouts[layout]
     with open(os.path.join(calibration, f"worst-jpeg-refine-{name}-1024x1024.jpg"), "rb") as f:
         jpeg = f.read()
     tags = sorted([(256, 4, [1024]), (257, 4, [1024]), (258, 3, [8] * channels), (259, 3, [7]), (262, 3, [photometric]), (273, 4, [8]), (277, 3, [channels]),
