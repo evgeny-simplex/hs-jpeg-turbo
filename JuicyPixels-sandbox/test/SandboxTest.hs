@@ -31,6 +31,7 @@ import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, alloca, castPtr, free, peek)
 import Foreign.C.Types (CInt(..), CUChar, CULong(..))
 import GHC.ByteOrder (ByteOrder(..))
+import GHC.Float (castFloatToWord32)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -443,12 +444,27 @@ unit_tiffScaled = forM_ [("24-bit", JP.encodeTiff $ photo (64, 48)), ("32-bit wi
 unit_tiffMetadata :: IO ()
 unit_tiffMetadata = do
   profile <- B.readFile $ jpegDir </> "test3.icc"
-  let tiff = tiffFile LittleEndian strips (rgbTags <> [(34675, 7, map fromIntegral $ B.unpack profile)]) [B.pack rgbSamples]
-      expected = Metadata (Just profile) (Just tiff)
-  sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
-  frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) tiff
-  framesMetadata frames @?= expected
-  closeFrames frames
+  let profileTag = (34675, 7, map fromIntegral $ B.unpack profile)
+      integers = tiffFile LittleEndian strips (rgbTags <> [profileTag]) [B.pack rgbSamples]
+      floats = tiffFile LittleEndian strips (basicTags (3, 2) [32, 32, 32] 2 <> [(339, 3, [3, 3, 3]), profileTag]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
+  forM_ [integers, floats] \tiff -> do
+    let expected = Metadata (Just profile) (Just tiff)
+    sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
+    frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) tiff
+    framesMetadata frames @?= expected
+    closeFrames frames
+
+unit_tiffJpeg :: IO ()
+unit_tiffJpeg = do
+  colour <- encodeRGB 90 Nothing $ photo (32, 16)
+  let grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3)) 37 23 :: Image Pixel8)
+      cases = [("JPEG YCbCr", colour, (32, 16), basicTags (32, 16) [8, 8, 8] 6 <> [(530, 3, [2, 2])]), ("JPEG grey", grey, (37, 23), basicTags (37, 23) [8] 1)]
+  forM_ cases \(name, jpeg, (w, h), tags) -> do
+    (jpegImage, _) <- either assertFailure pure =<< sandboxedWith defaultLimits Right jpeg
+    let tiff = tiffFile LittleEndian strips (tags <> [(259, 3, [7])]) [jpeg]
+    decodeImage (options defaultLimits Right) tiff
+      >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, premultipliedImage jpegImage, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+        (header, premultipliedImage image, metadata)
 
 unit_tiffMalformed :: IO ()
 unit_tiffMalformed = do
@@ -464,9 +480,12 @@ unit_tiffMalformed = do
   refused "unsupported image format" $ "II+\0" <> B.drop 4 grey
   refused "tiff: Cannot read TIFF header" "II*\0"
   refused "image side exceeds 16384" $ tiffFile LittleEndian strips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
-  refused "Sorry, can not handle images with IEEE floating-point samples" $ tiffFile LittleEndian strips (basicTags (3, 2) [16] 1 <> [(339, 3, [3])]) [B.replicate 12 0]
-  forM_ [7, 8] \compression ->
+  refused "unsupported floating-point sample size" $ tiffFile LittleEndian strips (basicTags (3, 2) [64] 1 <> [(339, 3, [3])]) [B.replicate 48 0]
+  refused "unsupported floating-point photometric interpretation" $ tiffFile LittleEndian strips (basicTags (3, 2) [32, 32, 32, 32] 5 <> [(339, 3, [3, 3, 3, 3])]) [B.replicate 96 0]
+  forM_ [34925, 50000] \compression ->
     refused "Sorry, requested compression method is not configured" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [compression])]) [B.pack rgbSamples]
+  refused "ZIPDecode: Decoding error at scanline 0, incorrect header check" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [8])]) [B.pack rgbSamples]
+  refused "JPEGLib: Not a JPEG file: starts with 0x0a 0x14" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [7])]) [B.pack rgbSamples]
   void <$> openFrames (options defaultLimits Right) (const Animation) grey >>= (@?= Left "invalid decode options")
 
 unit_tiffLimits :: IO ()
@@ -1040,6 +1059,9 @@ chunk fourcc payload = fourcc <> le 4 (B.length payload) <> payload <> B.replica
 le :: Int -> Int -> ByteString
 le n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [0 .. n - 1]]
 
+be :: Int -> Int -> ByteString
+be n = B.reverse . le n
+
 timed :: IO a -> IO (a, Double)
 timed action = do
   start <- sandboxNowNs
@@ -1279,10 +1301,32 @@ craftedTiffs =
   , ("1-bit min-is-white", (3, 2), tiffFile LittleEndian strips (basicTags (3, 2) [1] 0) [B.pack [0xA0, 0x40]], opaque $ concatMap (replicate 3) [0, 255, 0, 255, 0, 255])
   , ("8-bit grey with associated alpha", (3, 2), tiffFile LittleEndian strips (basicTags (3, 2) [8, 8] 1 <> [(338, 3, [1])]) [B.pack [10, 20, 0, 0, 30, 30, 5, 255, 100, 200, 1, 2]], [10, 10, 10, 20, 0, 0, 0, 0, 30, 30, 30, 30, 5, 5, 5, 255, 100, 100, 100, 200, 1, 1, 1, 2])
   , ("orientation 6, rows as stored", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(274, 3, [6])]) [B.pack rgbSamples], opaque rgbSamples)
+  , ("Adobe Deflate RGB", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(259, 3, [8])]) [deflated $ B.pack rgbSamples], opaque rgbSamples)
+  , ("Deflate RGB with horizontal differencing", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(259, 3, [32946]), (317, 3, [2])]) [deflated $ B.pack $ differenced rgbSamples], opaque rgbSamples)
+  , ("32-bit float RGB, clamped", (3, 2), tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2) [float32Samples LittleEndian $ [-0.5, 1.5, 0 / 0] <> map level (drop 3 rgbSamples)], opaque $ [0, 255, 0] <> drop 3 rgbSamples)
+  , ("32-bit float RGB in separate planes, big-endian", (3, 2), tiffFile BigEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [(284, 3, [2])]) [float32Samples BigEndian [level s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
+  , ("16-bit float grey, clamped", (6, 1), tiffFile LittleEndian strips (floatTags (6, 1) [16] 1) [foldMap (le 2) [0x3C00, 0x3800, 0x3400, 0x7C00, 0xFC00, 0x7E00]], opaque $ concatMap (replicate 3) [255, 128, 64, 255, 0, 0])
+  , ("32-bit float RGBA with a linear sRGB profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [2]), profileTag "RGB " linearSrgb]) [float32Samples LittleEndian $ map linear [10, 128, 250] <> [1] <> map linear [0, 64, 255] <> [level 128]], premultiplied [10, 128, 250, 255, 0, 64, 255, 128])
+  , ("32-bit float RGB with a linear Display P3 profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32] 2 <> [profileTag "RGB " linearDisplayP3]) [float32Samples LittleEndian [0.5, 0.25, 0.1, 0.05, 0.6, 0.3]], opaque [197, 134, 80, 0, 207, 145])
+  , ("32-bit float grey with a linear grey profile", (3, 1), tiffFile LittleEndian strips (floatTags (3, 1) [32] 1 <> [profileTag "GRAY" [("kTRC", linearCurve)]]) [float32Samples LittleEndian $ map linear [0, 100, 200]], opaque $ concatMap (replicate 3) [0, 100, 200])
+  , ("32-bit float RGBA with associated alpha", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [1])]) [float32Samples LittleEndian [0.2, 0.1, 0.3, 0.5, 0.4, 0.4, 0.4, 0]], premultiplied [102, 51, 153, 128, 0, 0, 0, 0])
   ]
   where
     tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
     paletteEntry i = [i, 255 - i, i * 7 `mod` 256]
+    deflated = BL.toStrict . Z.compress . BL.fromStrict
+    differenced = concatMap (\row -> zipWith (-) row (replicate 3 0 <> row)) . takeWhile (not . null) . map (take 9) . iterate (drop 9)
+    floatTags size bits photometric = basicTags size bits photometric <> [(339, 3, map (const 3) bits)]
+    level :: Word8 -> Float
+    level v = fromIntegral v / 255
+    linear :: Int -> Float
+    linear v = let s = fromIntegral v / 255 :: Double in realToFrac $ if s <= 0.04045 then s / 12.92 else ((s + 0.055) / 1.055) ** 2.4
+    premultiplied = V.toList . premultipliedSamples . V.fromList
+    profileTag space tags = (34675, 7, map fromIntegral $ B.unpack $ iccBytes space tags)
+    linearSrgb = colorants [(0x6FA2, 0x38F5, 0x0390), (0x6299, 0xB785, 0x18DA), (0x24A0, 0x0F84, 0xB6CF)]
+    linearDisplayP3 = colorants [(0x83DF, 0x3DBF, -0x45), (0x4ABF, 0xB137, 0x0AB9), (0x2838, 0x110A, 0xC8B9)]
+    colorants xyz = concat [[(c <> "XYZ", "XYZ \0\0\0\0" <> foldMap (be 4) [x, y, z]), (c <> "TRC", linearCurve)] | (c, (x, y, z)) <- zip ["r", "g", "b"] xyz]
+    linearCurve = "para\0\0\0\0\0\0\0\0" <> be 4 0x10000
 
 tiffFile :: ByteOrder -> (Int, Int) -> [(Int, Int, [Int])] -> [ByteString] -> ByteString
 tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunks <> field 2 (length tags) <> foldMap fst ifd <> field 4 0 <> foldMap snd ifd
@@ -1300,6 +1344,15 @@ tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunk
       where
         bytes = foldMap (field $ fromMaybe 1 $ lookup kind [(3, 2), (4, 4)]) values
         prefix = field 2 tag <> field 2 kind <> field 4 (length values)
+
+float32Samples :: ByteOrder -> [Float] -> ByteString
+float32Samples order = foldMap $ (case order of BigEndian -> be 4; LittleEndian -> le 4) . fromIntegral . castFloatToWord32
+
+iccBytes :: ByteString -> [(ByteString, ByteString)] -> ByteString
+iccBytes space tags =be 4 (last offsets) <> B.replicate 12 0 <> space <> "XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 88 0 <> be 4 (length tags) <> entries <> foldMap snd tags
+  where
+    offsets = scanl (+) (132 + 12 * length tags) (map (B.length . snd) tags)
+    entries = mconcat [signature <> be 4 offset <> be 4 (B.length body) | ((signature, body), offset) <- zip tags offsets]
 
 basicTags :: (Int, Int) -> [Int] -> Int -> [(Int, Int, [Int])]
 basicTags (w, h) sampleBits photometric = [(256, 4, [w]), (257, 4, [h]), (258, 3, sampleBits), (262, 3, [photometric]), (277, 3, [length sampleBits])]
