@@ -446,7 +446,7 @@ unit_tiffMetadata = do
   profile <- B.readFile $ jpegDir </> "test3.icc"
   let profileTag = (34675, 7, map fromIntegral $ B.unpack profile)
       integers = tiffFile LittleEndian strips (rgbTags <> [profileTag]) [B.pack rgbSamples]
-      floats = tiffFile LittleEndian strips (basicTags (3, 2) [32, 32, 32] 2 <> [(339, 3, [3, 3, 3]), profileTag]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
+      floats = tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [profileTag]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
   forM_ [integers, floats] \tiff -> do
     let expected = Metadata (Just profile) (Just tiff)
     sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
@@ -480,8 +480,8 @@ unit_tiffMalformed = do
   refused "unsupported image format" $ "II+\0" <> B.drop 4 grey
   refused "tiff: Cannot read TIFF header" "II*\0"
   refused "image side exceeds 16384" $ tiffFile LittleEndian strips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
-  refused "unsupported floating-point sample size" $ tiffFile LittleEndian strips (basicTags (3, 2) [64] 1 <> [(339, 3, [3])]) [B.replicate 48 0]
-  refused "unsupported floating-point photometric interpretation" $ tiffFile LittleEndian strips (basicTags (3, 2) [32, 32, 32, 32] 5 <> [(339, 3, [3, 3, 3, 3])]) [B.replicate 96 0]
+  refused "unsupported floating-point sample size" $ tiffFile LittleEndian strips (floatTags (3, 2) [64] 1) [B.replicate 48 0]
+  refused "unsupported floating-point photometric interpretation" $ tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32, 32] 5) [B.replicate 96 0]
   forM_ [34925, 50000] \compression ->
     refused "Sorry, requested compression method is not configured" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [compression])]) [B.pack rgbSamples]
   refused "ZIPDecode: Decoding error at scanline 0, incorrect header check" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [8])]) [B.pack rgbSamples]
@@ -1316,7 +1316,6 @@ craftedTiffs =
     paletteEntry i = [i, 255 - i, i * 7 `mod` 256]
     deflated = BL.toStrict . Z.compress . BL.fromStrict
     differenced = concatMap (\row -> zipWith (-) row (replicate 3 0 <> row)) . takeWhile (not . null) . map (take 9) . iterate (drop 9)
-    floatTags size bits photometric = basicTags size bits photometric <> [(339, 3, map (const 3) bits)]
     level :: Word8 -> Float
     level v = fromIntegral v / 255
     linear :: Int -> Float
@@ -1349,13 +1348,16 @@ float32Samples :: ByteOrder -> [Float] -> ByteString
 float32Samples order = foldMap $ (case order of BigEndian -> be 4; LittleEndian -> le 4) . fromIntegral . castFloatToWord32
 
 iccBytes :: ByteString -> [(ByteString, ByteString)] -> ByteString
-iccBytes space tags =be 4 (last offsets) <> B.replicate 12 0 <> space <> "XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 88 0 <> be 4 (length tags) <> entries <> foldMap snd tags
+iccBytes space tags = be 4 (last offsets) <> B.replicate 12 0 <> space <> "XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 88 0 <> be 4 (length tags) <> entries <> foldMap snd tags
   where
     offsets = scanl (+) (132 + 12 * length tags) (map (B.length . snd) tags)
     entries = mconcat [signature <> be 4 offset <> be 4 (B.length body) | ((signature, body), offset) <- zip tags offsets]
 
 basicTags :: (Int, Int) -> [Int] -> Int -> [(Int, Int, [Int])]
 basicTags (w, h) sampleBits photometric = [(256, 4, [w]), (257, 4, [h]), (258, 3, sampleBits), (262, 3, [photometric]), (277, 3, [length sampleBits])]
+
+floatTags :: (Int, Int) -> [Int] -> Int -> [(Int, Int, [Int])]
+floatTags size sampleBits photometric = basicTags size sampleBits photometric <> [(339, 3, map (const 3) sampleBits)]
 
 rgbTags :: [(Int, Int, [Int])]
 rgbTags = basicTags (3, 2) [8, 8, 8] 2
