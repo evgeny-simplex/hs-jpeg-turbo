@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,24 @@ typedef struct {
   uint64_t size;
   uint64_t offset;
 } Input;
+
+typedef struct {
+  uint16_t bits;
+  uint16_t colours;
+  uint16_t alpha;
+  uint16_t planes;
+  uint16_t chunk_samples;
+} FloatLayout;
+
+typedef struct {
+  FloatLayout layout;
+  int to_srgb;
+  double matrix[3][3];
+  double alpha_levels[255];
+  double colour_levels[255];
+} FloatConversion;
+
+static const int32_t srgb_colorants[3][3] = {{0x6FA2, 0x6299, 0x24A0}, {0x38F5, 0xB785, 0x0F84}, {0x0390, 0x18DA, 0xB6CF}};
 
 static char reported[SANDBOX_MESSAGE_SIZE];
 
@@ -172,9 +191,45 @@ static const char *failure(void)
   return guest_message(reported[0] ? reported : "invalid TIFF");
 }
 
+static int has_float_samples(TIFF *tif)
+{
+  uint16_t format;
+
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &format);
+  return format == SAMPLEFORMAT_IEEEFP;
+}
+
+static const char *float_layout(TIFF *tif, FloatLayout *layout)
+{
+  uint16_t compression, samples, planar, photometric, extras, *extra;
+
+  TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &compression);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &layout->bits);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &samples);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &extras, &extra);
+  if (!TIFFIsCODECConfigured(compression))
+    return "Sorry, requested compression method is not configured";
+  if (layout->bits != 16 && layout->bits != 32)
+    return "unsupported floating-point sample size";
+  layout->colours = !TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photometric) ? 0 : photometric == PHOTOMETRIC_RGB ? 3 : photometric == PHOTOMETRIC_MINISBLACK ? 1 : 0;
+  if (extras && (extra[0] == EXTRASAMPLE_ASSOCALPHA || extra[0] == EXTRASAMPLE_UNASSALPHA))
+    layout->alpha = extra[0];
+  else if ((extras && extra[0] == EXTRASAMPLE_UNSPECIFIED && samples > 3) || (!extras && samples == 4 && layout->colours == 3))
+    layout->alpha = EXTRASAMPLE_ASSOCALPHA;
+  else
+    layout->alpha = 0;
+  if (layout->colours == 0 || samples < layout->colours + (layout->alpha ? 1 : 0))
+    return "unsupported floating-point photometric interpretation";
+  layout->planes = planar == PLANARCONFIG_SEPARATE ? layout->colours + (layout->alpha ? 1 : 0) : 1;
+  layout->chunk_samples = planar == PLANARCONFIG_SEPARATE ? 1 : samples;
+  return NULL;
+}
+
 static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t *height)
 {
   char refusal[1024];
+  FloatLayout layout;
 
   reported[0] = 0;
   if (!(*tif = TIFFClientOpen("tiff", "r", input, read_input, write_nothing, seek_input, close_input, input_size, map_input, NULL)))
@@ -183,6 +238,8 @@ static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t
   TIFFGetField(*tif, TIFFTAG_IMAGELENGTH, height);
   if (*width > SANDBOX_MAX_SIDE || *height > SANDBOX_MAX_SIDE)
     return "image side exceeds 16384";
+  if (has_float_samples(*tif))
+    return float_layout(*tif, &layout);
   if (!TIFFRGBAImageOK(*tif, refusal))
     return guest_message(refusal);
   return NULL;
@@ -215,27 +272,237 @@ static const char *read_icc_profile(TIFF *tif, Image *image)
   return NULL;
 }
 
+static const char *rgba_pixels(TIFF *tif, Image *image, uint32_t width, uint32_t height)
+{
+  TIFFRGBAImage rgba;
+  char refusal[1024];
+  const char *error = NULL;
+
+  if (!TIFFRGBAImageBegin(&rgba, tif, 1, refusal))
+    return guest_message(refusal);
+  rgba.req_orientation = rgba.orientation;
+  image->layout = rgba.isContig && rgba.samplesperpixel == 2 && rgba.alpha == EXTRASAMPLE_UNASSALPHA ? LAYOUT_RGBA8 : LAYOUT_RGBA8_PREMULTIPLIED;
+  if (!(image->pixels = malloc((size_t)width * height * 4)))
+    error = "image is too large";
+  else if (!TIFFRGBAImageGet(&rgba, (uint32_t *)image->pixels, width, height))
+    error = failure();
+  TIFFRGBAImageEnd(&rgba);
+  return error ? error : read_icc_profile(tif, image);
+}
+
+static uint32_t be32(const uint8_t *p)
+{
+  return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static const uint8_t *icc_tag(const uint8_t *profile, uint32_t size, const char *signature, uint32_t *length)
+{
+  const uint32_t count = size >= 132 ? be32(profile + 128) : 0;
+  uint32_t i, offset;
+
+  for (i = 0; i < count && i < (size - 132) / 12; i++) {
+    const uint8_t *entry = profile + 132 + 12 * i;
+
+    if (memcmp(entry, signature, 4))
+      continue;
+    offset = be32(entry + 4);
+    *length = be32(entry + 8);
+    return offset <= size && *length <= size - offset ? profile + offset : NULL;
+  }
+  return NULL;
+}
+
+static int linear_curve(const uint8_t *profile, uint32_t size, const char *signature)
+{
+  uint32_t length;
+  const uint8_t *curve = icc_tag(profile, size, signature, &length);
+
+  if (!curve || length < 12)
+    return 0;
+  if (!memcmp(curve, "curv", 4))
+    return be32(curve + 8) == 0 || (be32(curve + 8) == 1 && length >= 14 && curve[12] == 1 && curve[13] == 0);
+  return !memcmp(curve, "para", 4) && length >= 16 && curve[8] == 0 && curve[9] == 0 && be32(curve + 12) == 0x10000;
+}
+
+static int colorants(const uint8_t *profile, uint32_t size, double xyz[3][3])
+{
+  static const char *const signatures[3] = {"rXYZ", "gXYZ", "bXYZ"};
+  uint32_t length;
+  int c, i;
+
+  for (c = 0; c < 3; c++) {
+    const uint8_t *tag = icc_tag(profile, size, signatures[c], &length);
+
+    if (!tag || length < 20 || memcmp(tag, "XYZ ", 4))
+      return 0;
+    for (i = 0; i < 3; i++)
+      xyz[i][c] = (int32_t)be32(tag + 8 + 4 * i) / 65536.0;
+  }
+  return 1;
+}
+
+static void srgb_matrix(const double xyz[3][3], double matrix[3][3])
+{
+  double srgb[3][3], inverse[3][3], determinant;
+  int i, j, k;
+
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 3; j++)
+      srgb[i][j] = srgb_colorants[i][j] / 65536.0;
+  determinant = srgb[0][0] * (srgb[1][1] * srgb[2][2] - srgb[1][2] * srgb[2][1]) - srgb[0][1] * (srgb[1][0] * srgb[2][2] - srgb[1][2] * srgb[2][0]) +
+                srgb[0][2] * (srgb[1][0] * srgb[2][1] - srgb[1][1] * srgb[2][0]);
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 3; j++)
+      inverse[i][j] = (srgb[(j + 1) % 3][(i + 1) % 3] * srgb[(j + 2) % 3][(i + 2) % 3] - srgb[(j + 1) % 3][(i + 2) % 3] * srgb[(j + 2) % 3][(i + 1) % 3]) /
+                      determinant;
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 3; j++)
+      for (matrix[i][j] = 0, k = 0; k < 3; k++)
+        matrix[i][j] += inverse[i][k] * xyz[k][j];
+}
+
+static int linear_light(const uint8_t *profile, uint32_t size, uint16_t colours, double matrix[3][3])
+{
+  double xyz[3][3];
+
+  if (size < 132)
+    return 0;
+  if (colours == 1)
+    return !memcmp(profile + 16, "GRAY", 4) && linear_curve(profile, size, "kTRC");
+  if (memcmp(profile + 16, "RGB ", 4) || !linear_curve(profile, size, "rTRC") || !linear_curve(profile, size, "gTRC") ||
+      !linear_curve(profile, size, "bTRC") || !colorants(profile, size, xyz))
+    return 0;
+  srgb_matrix(xyz, matrix);
+  return 1;
+}
+
+static void level_thresholds(double levels[255], int to_srgb)
+{
+  int k;
+
+  for (k = 1; k < 256; k++) {
+    const double encoded = (k - 0.5) / 255;
+
+    levels[k - 1] = !to_srgb ? encoded : encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
+  }
+}
+
+static uint8_t level(const double levels[255], double value)
+{
+  uint32_t found = 0, step;
+
+  for (step = 128; step; step >>= 1)
+    if (found + step <= 255 && levels[found + step - 1] <= value)
+      found += step;
+  return (uint8_t)found;
+}
+
+static double sample_value(const uint8_t *sample, uint16_t bits)
+{
+  uint16_t half;
+  float single;
+  int exponent;
+  double magnitude;
+
+  if (bits == 32) {
+    memcpy(&single, sample, sizeof(single));
+    return single;
+  }
+  memcpy(&half, sample, sizeof(half));
+  exponent = half >> 10 & 0x1F;
+  magnitude = exponent == 0x1F ? (half & 0x3FF ? NAN : INFINITY) : ldexp(exponent ? (half & 0x3FF) | 0x400 : half & 0x3FF, (exponent ? exponent : 1) - 25);
+  return half & 0x8000 ? -magnitude : magnitude;
+}
+
+static void float_pixel(const FloatConversion *conversion, double samples[4], uint8_t *rgba)
+{
+  const FloatLayout *layout = &conversion->layout;
+  const double alpha = layout->alpha ? samples[layout->colours] : 1, coverage = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
+  int c, i;
+
+  if (layout->alpha == EXTRASAMPLE_ASSOCALPHA)
+    for (c = 0; c < layout->colours; c++)
+      samples[c] = coverage > 0 ? samples[c] / coverage : 0;
+  for (c = 0; c < 3; c++) {
+    double value = samples[layout->colours == 3 ? c : 0];
+
+    if (layout->colours == 3 && conversion->to_srgb)
+      for (value = 0, i = 0; i < 3; i++)
+        value += conversion->matrix[c][i] * samples[i];
+    rgba[c] = level(conversion->colour_levels, value);
+  }
+  rgba[3] = level(conversion->alpha_levels, alpha);
+}
+
+static const char *convert_float_chunks(TIFF *tif, const FloatConversion *conversion, uint8_t *rgba, uint32_t width, uint32_t height)
+{
+  const FloatLayout *layout = &conversion->layout;
+  const int tiled = TIFFIsTiled(tif);
+  const tmsize_t chunk_size = tiled ? TIFFTileSize(tif) : TIFFStripSize(tif);
+  const uint32_t bytes = layout->bits / 8, used = layout->colours + (layout->alpha ? 1 : 0);
+  uint32_t chunk_width = width, chunk_height = height, x0, y0, x, y, p, s;
+  double samples[4];
+  uint8_t *chunks;
+  const char *error = NULL;
+
+  if (tiled) {
+    TIFFGetField(tif, TIFFTAG_TILEWIDTH, &chunk_width);
+    TIFFGetField(tif, TIFFTAG_TILELENGTH, &chunk_height);
+  } else {
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &chunk_height);
+  }
+  if (chunk_size <= 0)
+    return failure();
+  if ((uint64_t)chunk_size * layout->planes > SIZE_MAX || !(chunks = malloc((size_t)chunk_size * layout->planes)))
+    return "image is too large";
+  for (y0 = 0; !error && y0 < height; y0 += chunk_height)
+    for (x0 = 0; !error && x0 < width; x0 += chunk_width) {
+      for (p = 0; !error && p < layout->planes; p++)
+        if ((tiled ? TIFFReadEncodedTile(tif, TIFFComputeTile(tif, x0, y0, 0, (uint16_t)p), chunks + (size_t)chunk_size * p, chunk_size)
+                   : TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, y0, (uint16_t)p), chunks + (size_t)chunk_size * p, chunk_size)) < 0)
+          error = failure();
+      for (y = y0; !error && y < height && y - y0 < chunk_height; y++)
+        for (x = x0; x < width && x - x0 < chunk_width; x++) {
+          const size_t at = ((size_t)(y - y0) * chunk_width + (x - x0)) * layout->chunk_samples;
+
+          for (s = 0; s < used; s++)
+            samples[s] = sample_value(layout->planes > 1 ? chunks + (size_t)chunk_size * s + at * bytes : chunks + (at + s) * bytes, layout->bits);
+          float_pixel(conversion, samples, rgba + ((size_t)y * width + x) * 4);
+        }
+    }
+  free(chunks);
+  return error;
+}
+
+static const char *float_pixels(TIFF *tif, Image *image, uint32_t width, uint32_t height)
+{
+  FloatConversion conversion;
+  uint32_t profile_size;
+  void *profile;
+  const char *error = float_layout(tif, &conversion.layout);
+
+  if (error)
+    return error;
+  conversion.to_srgb = TIFFGetField(tif, TIFFTAG_ICCPROFILE, &profile_size, &profile) &&
+                       linear_light(profile, profile_size, conversion.layout.colours, conversion.matrix);
+  level_thresholds(conversion.alpha_levels, 0);
+  level_thresholds(conversion.colour_levels, conversion.to_srgb);
+  image->layout = LAYOUT_RGBA8;
+  if (!(image->pixels = malloc((size_t)width * height * 4)))
+    return "image is too large";
+  if ((error = convert_float_chunks(tif, &conversion, image->pixels, width, height)))
+    return error;
+  return conversion.to_srgb ? NULL : read_icc_profile(tif, image);
+}
+
 const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height)
 {
   Input input = {data, size, 0};
-  TIFFRGBAImage rgba;
-  char refusal[1024];
   TIFF *tif;
   const char *error = open_tiff(&input, &tif, width, height);
 
-  if (!error && !TIFFRGBAImageBegin(&rgba, tif, 1, refusal))
-    error = guest_message(refusal);
-  if (!error) {
-    rgba.req_orientation = rgba.orientation;
-    image->layout = rgba.isContig && rgba.samplesperpixel == 2 && rgba.alpha == EXTRASAMPLE_UNASSALPHA ? LAYOUT_RGBA8 : LAYOUT_RGBA8_PREMULTIPLIED;
-    if (!(image->pixels = malloc((size_t)*width * *height * 4)))
-      error = "image is too large";
-    else if (!TIFFRGBAImageGet(&rgba, (uint32_t *)image->pixels, *width, *height))
-      error = failure();
-    TIFFRGBAImageEnd(&rgba);
-  }
   if (!error)
-    error = read_icc_profile(tif, image);
+    error = has_float_samples(tif) ? float_pixels(tif, image, *width, *height) : rgba_pixels(tif, image, *width, *height);
   if (tif)
     TIFFClose(tif);
   return error;
