@@ -261,9 +261,9 @@ for name, (*_, expected) in float_images.items():
 rng = random.Random(20261202)
 for bits in (32, 16):
     noise = [tuple(rng.uniform(-0.5, 1.5) for _ in range(4)) for _ in range(1024 * 1024)]
-    for directory, suffix, separate in [(os.path.join(out, "calibration"), "", False), (work, "-separate", True)]:
+    for directory, suffix in [(os.path.join(out, "calibration"), ""), (work, "-separate")]:
         write_float_tiff(os.path.join(directory, f"worst-tiff-float{bits}-linear-display-p3-rgba{suffix}-1024x1024.tiff"), (1024, 1024), bits, 2, noise,
-                         [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], separate)
+                         [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], *layouts[suffix])
 write_float_tiff(os.path.join(work, "flat-float32-linear-display-p3-rgba-2048x2048.tiff"), (2048, 2048), 32, 2, [(0.5, 0.25, 0.125, 0.75)] * (2048 * 2048),
                  [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
 
