@@ -443,7 +443,7 @@ unit_tiffScaled = forM_ [("24-bit", JP.encodeTiff $ photo (64, 48)), ("32-bit wi
 unit_tiffMetadata :: IO ()
 unit_tiffMetadata = do
   profile <- B.readFile $ jpegDir </> "test3.icc"
-  let tiff = tiffFile LittleEndianstrips (rgbTags <> [(34675, 7, map fromIntegral $ B.unpack profile)]) [B.pack rgbSamples]
+  let tiff = tiffFile LittleEndian strips (rgbTags <> [(34675, 7, map fromIntegral $ B.unpack profile)]) [B.pack rgbSamples]
       expected = Metadata (Just profile) (Just tiff)
   sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
   frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) tiff
@@ -452,7 +452,7 @@ unit_tiffMetadata = do
 
 unit_tiffMalformed :: IO ()
 unit_tiffMalformed = do
-  let grey = tiffFile LittleEndianstrips (basicTags (3, 2) [8] 1) [B.pack [1 .. 6]]
+  let grey = tiffFile LittleEndian strips (basicTags (3, 2) [8] 1) [B.pack [1 .. 6]]
       entriesEnd = 8 + 6 + 2 + 12 * 7
       refused message input = sandboxedWith defaultLimits Right input >>= (@?= Left message) . void
   Right (full, _) <- sandboxedWith defaultLimits Right grey
@@ -463,10 +463,10 @@ unit_tiffMalformed = do
   refused "unsupported image format" "II*"
   refused "unsupported image format" $ "II+\0" <> B.drop 4 grey
   refused "tiff: Cannot read TIFF header" "II*\0"
-  refused "image side exceeds 16384" $ tiffFile LittleEndianstrips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
-  refused "Sorry, can not handle images with IEEE floating-point samples" $ tiffFile LittleEndianstrips (basicTags (3, 2) [16] 1 <> [(339, 3, [3])]) [B.replicate 12 0]
+  refused "image side exceeds 16384" $ tiffFile LittleEndian strips (basicTags (16385, 1) [8] 1) [B.replicate 16385 0]
+  refused "Sorry, can not handle images with IEEE floating-point samples" $ tiffFile LittleEndian strips (basicTags (3, 2) [16] 1 <> [(339, 3, [3])]) [B.replicate 12 0]
   forM_ [7, 8] \compression ->
-    refused "Sorry, requested compression method is not configured" $ tiffFile LittleEndianstrips (rgbTags <> [(259, 3, [compression])]) [B.pack rgbSamples]
+    refused "Sorry, requested compression method is not configured" $ tiffFile LittleEndian strips (rgbTags <> [(259, 3, [compression])]) [B.pack rgbSamples]
   void <$> openFrames (options defaultLimits Right) (const Animation) grey >>= (@?= Left "invalid decode options")
 
 unit_tiffLimits :: IO ()
@@ -1271,14 +1271,14 @@ greyAlpha (w, h) = generateImage (\x y -> PixelYA8 (fromIntegral $ x * 5 + y * 3
 craftedTiffs :: [(String, (Int, Int), ByteString, [Word8])]
 craftedTiffs =
   [ ("big-endian RGB in two strips", (3, 2), tiffFile BigEndian strips (rgbTags <> [(278, 3, [1])]) [B.pack $ take 9 rgbSamples, B.pack $ drop 9 rgbSamples], opaque rgbSamples)
-  , ("LZW RGB", (3, 2), tiffFile LittleEndianstrips (rgbTags <> [(259, 3, [5])]) [lzwLiterals rgbSamples], opaque rgbSamples)
-  , ("PackBits grey", (6, 1), tiffFile LittleEndianstrips (basicTags (6, 1) [8] 1 <> [(259, 3, [32773])]) [B.pack [0xFD, 5, 1, 9, 8]], opaque $ concatMap (replicate 3) [5, 5, 5, 5, 9, 8])
-  , ("tiled RGB", (3, 2), tiffFile LittleEndiantiles (rgbTags <> [(322, 3, [16]), (323, 3, [16])]) [tile], opaque rgbSamples)
-  , ("RGB in separate planes", (3, 2), tiffFile LittleEndianstrips (rgbTags <> [(284, 3, [2])]) [B.pack [s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
-  , ("8-bit palette", (3, 2), tiffFile LittleEndianstrips (basicTags (3, 2) [8] 3 <> [(320, 3, concatMap (map (257 *)) $ transpose $ map paletteEntry [0 .. 255])]) [B.pack [0, 1, 2, 253, 254, 255]], opaque $ concatMap (map fromIntegral . paletteEntry) [0, 1, 2, 253, 254, 255])
-  , ("1-bit min-is-white", (3, 2), tiffFile LittleEndianstrips (basicTags (3, 2) [1] 0) [B.pack [0xA0, 0x40]], opaque $ concatMap (replicate 3) [0, 255, 0, 255, 0, 255])
-  , ("8-bit grey with associated alpha", (3, 2), tiffFile LittleEndianstrips (basicTags (3, 2) [8, 8] 1 <> [(338, 3, [1])]) [B.pack [10, 20, 0, 0, 30, 30, 5, 255, 100, 200, 1, 2]], [10, 10, 10, 20, 0, 0, 0, 0, 30, 30, 30, 30, 5, 5, 5, 255, 100, 100, 100, 200, 1, 1, 1, 2])
-  , ("orientation 6, rows as stored", (3, 2), tiffFile LittleEndianstrips (rgbTags <> [(274, 3, [6])]) [B.pack rgbSamples], opaque rgbSamples)
+  , ("LZW RGB", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(259, 3, [5])]) [lzwLiterals rgbSamples], opaque rgbSamples)
+  , ("PackBits grey", (6, 1), tiffFile LittleEndian strips (basicTags (6, 1) [8] 1 <> [(259, 3, [32773])]) [B.pack [0xFD, 5, 1, 9, 8]], opaque $ concatMap (replicate 3) [5, 5, 5, 5, 9, 8])
+  , ("tiled RGB", (3, 2), tiffFile LittleEndian tiles (rgbTags <> [(322, 3, [16]), (323, 3, [16])]) [tile], opaque rgbSamples)
+  , ("RGB in separate planes", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(284, 3, [2])]) [B.pack [s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
+  , ("8-bit palette", (3, 2), tiffFile LittleEndian strips (basicTags (3, 2) [8] 3 <> [(320, 3, concatMap (map (257 *)) $ transpose $ map paletteEntry [0 .. 255])]) [B.pack [0, 1, 2, 253, 254, 255]], opaque $ concatMap (map fromIntegral . paletteEntry) [0, 1, 2, 253, 254, 255])
+  , ("1-bit min-is-white", (3, 2), tiffFile LittleEndian strips (basicTags (3, 2) [1] 0) [B.pack [0xA0, 0x40]], opaque $ concatMap (replicate 3) [0, 255, 0, 255, 0, 255])
+  , ("8-bit grey with associated alpha", (3, 2), tiffFile LittleEndian strips (basicTags (3, 2) [8, 8] 1 <> [(338, 3, [1])]) [B.pack [10, 20, 0, 0, 30, 30, 5, 255, 100, 200, 1, 2]], [10, 10, 10, 20, 0, 0, 0, 0, 30, 30, 30, 30, 5, 5, 5, 255, 100, 100, 100, 200, 1, 1, 1, 2])
+  , ("orientation 6, rows as stored", (3, 2), tiffFile LittleEndian strips (rgbTags <> [(274, 3, [6])]) [B.pack rgbSamples], opaque rgbSamples)
   ]
   where
     tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
