@@ -80,3 +80,4 @@ print("|---|---|---|---|---|---|---|")
 for r in sorted((r for r in rows if r[1] in ("worst case", "crafted")), key=lambda r: (r[0], r[2], r[3])):
     print(f"| {r[2]} | {r[3]} | {r[4]} | {r[5]} | {r[6]} | {r[8]:.2f} | {r[9]:.2f} |")
 print()
+sys.exit(any(r[1] != "crafted" and r[0] in PACKAGE and r[8] > PACKAGE[r[0]] for r in rows))

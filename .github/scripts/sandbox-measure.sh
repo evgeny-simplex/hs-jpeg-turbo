@@ -286,7 +286,7 @@ if [ "${COUNT:-}" = 1 ]; then
     "$out/sandbox-$name.exe" frames-count $side $animations
   done > "$out/count.tsv"
   rates=$(sed -n 's/^  \(JPEG\|PNG\|WebP\|GIF\|BMP\|TIFF\) -> \([0-9][0-9]*\)$/\1=\2/p' $package/src/Codec/Picture/Sandbox.hsc)
-  $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
+  expect $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
 fi
 
 if [ -s "$out/failures.txt" ]; then
