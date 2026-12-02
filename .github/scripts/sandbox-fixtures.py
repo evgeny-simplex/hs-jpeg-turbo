@@ -1,4 +1,5 @@
 import os
+import random
 import re
 import shutil
 import struct
@@ -76,7 +77,7 @@ def pam(size, rgba):
 
 def tiff_reference(path):
     with Image.open(path) as image:
-        if image.info.get("compression") not in ("raw", "tiff_lzw", "packbits"):
+        if image.info.get("compression") not in ("raw", "tiff_lzw", "packbits", "tiff_adobe_deflate", "tiff_deflate", "jpeg", "tiff_jpeg"):
             return None
         if image.mode.startswith("I;16"):
             return image.size, b"".join(bytes([v >> 8] * 3 + [255]) for v in image.getdata())
@@ -87,6 +88,59 @@ def tiff_reference(path):
         if image.mode in ("1", "L", "LA", "P", "RGB", "RGBA", "RGBX"):
             return image.size, image.convert("RGBA").tobytes()
     return None
+
+
+def write_float_tiff(path, size, bits, photometric, pixels, tags=()):
+    channels = len(pixels[0])
+    data = struct.pack(f"<{len(pixels) * channels}{'e' if bits == 16 else 'f'}", *(v for pixel in pixels for v in pixel))
+    entries = sorted([(256, 4, [size[0]]), (257, 4, [size[1]]), (258, 3, [bits] * channels), (262, 3, [photometric]), (273, 4, [8]), (277, 3, [channels]),
+                      (278, 4, [size[1]]), (279, 4, [len(data)]), (339, 3, [3] * channels)] + list(tags))
+    ifd = 8 + len(data)
+    outside = ifd + 6 + 12 * len(entries)
+    packed, values = b"", b""
+    for tag, kind, value in entries:
+        raw = bytes(value) if kind == 7 else struct.pack(f"<{len(value)}{'H' if kind == 3 else 'I'}", *value)
+        if len(raw) > 4:
+            packed += struct.pack("<HHII", tag, kind, len(value), outside + len(values))
+            values += raw + bytes(len(raw) % 2)
+        else:
+            packed += struct.pack("<HHI", tag, kind, len(value)) + raw.ljust(4, b"\0")
+    with open(path, "wb") as f:
+        f.write(b"II*\0" + struct.pack("<I", ifd) + data + struct.pack("<H", len(entries)) + packed + bytes(4) + values)
+
+
+def icc(space, tags):
+    start = 132 + 12 * len(tags)
+    entries, body = b"", b""
+    for signature, data in tags:
+        entries += signature + struct.pack(">II", start + len(body), len(data))
+        body += data
+    return struct.pack(">I", start + len(body)) + bytes(12) + space + b"XYZ " + bytes(12) + b"acsp" + bytes(88) + struct.pack(">I", len(tags)) + entries + body
+
+
+LINEAR_CURVE = b"para" + bytes(8) + struct.pack(">i", 0x10000)
+SRGB_COLORANTS = [(0x6FA2, 0x38F5, 0x0390), (0x6299, 0xB785, 0x18DA), (0x24A0, 0x0F84, 0xB6CF)]
+DISPLAY_P3_COLORANTS = [(0x83DF, 0x3DBF, -0x45), (0x4ABF, 0xB137, 0x0AB9), (0x2838, 0x110A, 0xC8B9)]
+XYZ_D50_TO_LINEAR_SRGB = [[3.1338561, -1.6168667, -0.4906146], [-0.9787684, 1.9161415, 0.0334540], [0.0719453, -0.2289914, 1.4052427]]
+
+
+def linear_rgb_profile(colorants):
+    return icc(b"RGB ", [(c + b"XYZ", b"XYZ " + bytes(4) + struct.pack(">3i", *xyz)) for c, xyz in zip((b"r", b"g", b"b"), colorants)] + [(c + b"TRC", LINEAR_CURVE) for c in (b"r", b"g", b"b")])
+
+
+def to_linear(level):
+    s = level / 255
+    return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+
+def srgb_level(linear):
+    x = min(max(linear, 0.0), 1.0)
+    return int(255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055) + 0.5)
+
+
+def display_p3_to_srgb(rgb):
+    xyz = [sum(DISPLAY_P3_COLORANTS[c][i] / 65536 * rgb[c] for c in range(3)) for i in range(3)]
+    return tuple(srgb_level(sum(row[i] * xyz[i] for i in range(3))) for row in XYZ_D50_TO_LINEAR_SRGB)
 
 
 def write_png(path, side, row_filter):
@@ -130,6 +184,9 @@ source.save(os.path.join(workloads, "photo-1280x720-lzw.tiff"), compression="tif
 source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-lzw.tiff"), compression="tiff_lzw")
 Image.open(logo).convert("RGBA").save(os.path.join(workloads, "logo-1630x466-lzw.tiff"), compression="tiff_lzw")
 source.resize((1024, 4096), Image.LANCZOS).save(os.path.join(workloads, "tall-1024x4096-lzw.tiff"), compression="tiff_lzw")
+source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-deflate.tiff"), compression="tiff_adobe_deflate")
+source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-jpeg.tiff"), compression="jpeg")
+write_float_tiff(os.path.join(workloads, "photo-1280x720-float.tiff"), source.size, 32, 2, [tuple(v / 255 for v in p) for p in source.getdata()])
 
 tiffs = os.path.join(out, "tiff")
 small = source.resize((64, 48), Image.LANCZOS)
@@ -149,15 +206,32 @@ tiff_images = {
 }
 for name, image in tiff_images.items():
     image.save(os.path.join(tiffs, f"pillow-{name}.tiff"))
-    for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate"):
+    for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate") + (("jpeg",) if name in ("rgb", "grey") else ()):
         image.save(os.path.join(tiffs, f"pillow-{name}-{compression}.tiff"), compression=compression)
+small_pixels = [tuple(v / 255 for v in p) for p in small.getdata()]
+translucent_pixels = list(translucent.getdata())
+float_images = {
+    "float-rgb": (32, 2, small_pixels, (), small),
+    "float16-rgb": (16, 2, small_pixels, (), small),
+    "float-rgba-linear-srgb": (32, 2, [tuple(to_linear(v) for v in p[:3]) + (p[3] / 255,) for p in translucent_pixels], [(338, 3, [2]), (34675, 7, linear_rgb_profile(SRGB_COLORANTS))], translucent),
+    "float-rgba-associated": (32, 2, [tuple(v / 255 * p[3] / 255 for v in p[:3]) + (p[3] / 255,) for p in translucent_pixels], [(338, 3, [1])], translucent),
+    "float-grey-linear": (32, 1, [(to_linear(v),) for v in small.convert("L").getdata()], [(34675, 7, icc(b"GRAY", [(b"kTRC", LINEAR_CURVE)]))], small.convert("L")),
+    "float-rgb-linear-display-p3": (32, 2, small_pixels, [(34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))], Image.frombytes("RGB", small.size, b"".join(bytes(display_p3_to_srgb(p)) for p in small_pixels))),
+}
+for name, (bits, photometric, pixels, tags, _) in float_images.items():
+    write_float_tiff(os.path.join(tiffs, f"{name}.tiff"), small.size, bits, photometric, pixels, tags)
 structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
 predictor = ("lzw-predictor", ["-c", "lzw:2"])
 separate = ("separate", ["-p", "separate"])
-variants = {"rgb": [predictor, separate], "rgba": [predictor, separate], "grey": [predictor], "grey16": [predictor], "bilevel": []}
+deflate = [("zip-predictor", ["-c", "zip:2"]), ("zip-separate", ["-c", "zip", "-p", "separate"])]
+jpeg = [("jpeg", ["-c", "jpeg"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
+floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"]), separate]
+variants = {"rgb": [predictor, separate] + deflate + jpeg, "rgba": [predictor, separate] + deflate, "grey": [predictor] + jpeg, "grey16": [predictor], "bilevel": []}
+variants.update({name: floats for name in float_images})
 for name, extra in variants.items():
+    origin = os.path.join(tiffs, f"{name}.tiff" if name.startswith("float") else f"pillow-{name}.tiff")
     for variant, options in extra + structures:
-        subprocess.run([tiffcp, *options, os.path.join(tiffs, f"pillow-{name}.tiff"), os.path.join(tiffs, f"tiffcp-{name}-{variant}.tiff")], check=True)
+        subprocess.run([tiffcp, *options, origin, os.path.join(tiffs, f"tiffcp-{name}-{variant}.tiff")], check=True)
 for name in sorted(os.listdir(tiffs)):
     try:
         reference = tiff_reference(os.path.join(tiffs, name))
@@ -166,6 +240,15 @@ for name in sorted(os.listdir(tiffs)):
     if reference:
         with open(os.path.join(out, "tiff-reference", name + ".pam"), "wb") as f:
             f.write(pam(*reference))
+for name, (*_, expected) in float_images.items():
+    for fixture in [f"{name}.tiff"] + [f"tiffcp-{name}-{variant}.tiff" for variant, _ in variants[name] + structures]:
+        with open(os.path.join(out, "tiff-reference", fixture + ".pam"), "wb") as f:
+            f.write(pam(expected.size, expected.convert("RGBA").tobytes()))
+rng = random.Random(20261202)
+for bits in (32, 16):
+    noise = [tuple(rng.uniform(-0.5, 1.5) for _ in range(4)) for _ in range(1024 * 1024)]
+    write_float_tiff(os.path.join(out, "calibration", f"worst-tiff-float{bits}-linear-display-p3-rgba-1024x1024.tiff"), (1024, 1024), bits, 2, noise,
+                     [(338, 3, [1]), (34675, 7, linear_rgb_profile(DISPLAY_P3_COLORANTS))])
 
 big = source.resize((16384, 16384), Image.BICUBIC)
 big.save(os.path.join(largest, "largest-16384x16384.jpg"), quality=90)

@@ -13,7 +13,9 @@ animations=$(ls "$FIXTURES"/animations/*.webp "$FIXTURES"/animations/partial-480
 changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/logo-1630x466-alpha.webp "$FIXTURES"/animations/partial-480x270.gif "$FIXTURES"/gif-suite/*.gif \
   "$FIXTURES"/bmp/pal4rletrns.bmp "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp "$FIXTURES"/tiff/pillow-rgb-tiff_lzw.tiff \
   "$FIXTURES"/tiff/pillow-rgba-packbits.tiff "$FIXTURES"/tiff/pillow-grey16.tiff "$FIXTURES"/tiff/pillow-palette.tiff "$FIXTURES"/tiff/pillow-ycbcr.tiff \
-  "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff)
+  "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff \
+  "$FIXTURES"/tiff/pillow-rgb-tiff_adobe_deflate.tiff "$FIXTURES"/tiff/tiffcp-rgb-zip-predictor.tiff "$FIXTURES"/tiff/pillow-rgb-jpeg.tiff "$FIXTURES"/tiff/tiffcp-rgb-jpeg-tiled.tiff \
+  "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff "$FIXTURES"/tiff/ojpeg_zackthecat_subsamp22_single_strip.tiff)
 
 sanitize() {
   local memory=$1 mmap=$2 side

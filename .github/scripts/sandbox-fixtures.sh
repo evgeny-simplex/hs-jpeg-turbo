@@ -18,9 +18,10 @@ cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
 for file in "$MACOS_TIFFS"/*.tiff; do
   cp "$file" "$out/tiff/macos-$(basename "$file")"
 done
-cmake -S JuicyPixels-sandbox/guest/libtiff -B "$tmp/libtiff" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dtiff-cxx=OFF -Djpeg=OFF \
-  -Djbig=OFF -Dlerc=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF > /dev/null
+cmake -S JuicyPixels-sandbox/guest/libtiff -B "$tmp/libtiff" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dtiff-cxx=OFF -Djpeg=ON \
+  -Dzlib=ON -Djbig=OFF -Dlerc=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF > /dev/null
 cmake --build "$tmp/libtiff" --target tiffcp --parallel > /dev/null
+[ "$(grep -cE '^#define (JPEG|ZIP)_SUPPORT 1$' "$tmp/libtiff/libtiff/tiffconf.h")" = 2 ]
 cp "$WEBP_TEST_DATA/libwebp_tests.md5" "$out/"
 cp "$GIF_TEST_SUITE"/*.gif "$out/gif-suite/"
 git clone --quiet https://github.com/jsummers/bmpsuite "$tmp/bmpsuite"
@@ -59,6 +60,12 @@ work=$tmp/calibration
 calibration=$out/calibration
 "$tmp/venv/bin/python" -I .github/scripts/sandbox-calibration.py "$work" "$calibration"
 "$tmp/libtiff/tools/tiffcp" -c lzw:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-lzw-predictor-separate-rgba16-1024x1024.tiff"
+"$tmp/libtiff/tools/tiffcp" -c zip:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-zip-predictor-separate-rgba16-1024x1024.tiff"
+for bits in 32 16; do
+  float=$calibration/worst-tiff-float$bits-linear-display-p3-rgba-1024x1024.tiff
+  "$tmp/libtiff/tools/tiffcp" -c zip:3 -p separate "$float" "$calibration/worst-tiff-zip-float$bits-predictor-separate-rgba-1024x1024.tiff"
+  "$tmp/libtiff/tools/tiffcp" -c lzw:3 -t -w 16 -l 16 "$float" "$calibration/worst-tiff-lzw-float$bits-predictor-tiles16-rgba-1024x1024.tiff"
+done
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
   -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null
@@ -84,6 +91,26 @@ for coding in huffman arithmetic; do
   "$cjpeg" -revert -quality 100 $flag -scans "$work/scans-64-grey.txt" -outfile "$calibration/worst-jpeg-scans64-grey-$coding-1024x1024.jpg" "$work/noise-1024x1024.pgm"
 done
 "$cjpeg" -revert -quality 100 -restart 1B -outfile "$calibration/worst-jpeg-restart1-420-1024x1024.jpg" "$work/noise-1024x1024.ppm"
+"$tmp/venv/bin/python" -I - "$calibration" <<'PY'
+import os
+import struct
+import sys
+
+calibration = sys.argv[1]
+for name, photometric, channels, extra in [("444-huffman", 6, 3, [(530, 3, [1, 1])]), ("444-arithmetic", 6, 3, [(530, 3, [1, 1])]), ("cmyk-huffman", 5, 4, []), ("cmyk-arithmetic", 5, 4, [])]:
+    with open(os.path.join(calibration, f"worst-jpeg-refine-{name}-1024x1024.jpg"), "rb") as f:
+        jpeg = f.read()
+    tags = sorted([(256, 4, [1024]), (257, 4, [1024]), (258, 3, [8] * channels), (259, 3, [7]), (262, 3, [photometric]), (273, 4, [8]), (277, 3, [channels]),
+                   (278, 4, [1024]), (279, 4, [len(jpeg)])] + extra)
+    outside = 8 + len(jpeg) + 6 + 12 * len(tags)
+    entries, values = b"", b""
+    for tag, kind, numbers in tags:
+        data = struct.pack(f"<{len(numbers)}{'H' if kind == 3 else 'I'}", *numbers)
+        entries += struct.pack("<HHI", tag, kind, len(numbers)) + (data.ljust(4, b"\0") if len(data) <= 4 else struct.pack("<I", outside + len(values)))
+        values += data if len(data) > 4 else b""
+    with open(os.path.join(calibration, f"worst-tiff-jpeg-refine-{name}-1024x1024.tiff"), "wb") as f:
+        f.write(b"II*\0" + struct.pack("<I", 8 + len(jpeg)) + jpeg + struct.pack("<H", len(tags)) + entries + b"\0\0\0\0" + values)
+PY
 "$bin/cwebp" -quiet -lossless -z 9 "$work/noise-rgba-1024x1024.png" -o "$calibration/worst-webp-lossless-1024x1024.webp"
 "$bin/cwebp" -quiet -q 100 -alpha_q 100 -exact "$work/noise-rgba-1024x1024.png" -o "$calibration/worst-webp-lossy-alpha-1024x1024.webp"
 "$bin/cwebp" -quiet -lossless -z 9 "$work/flat-rgba-1024x1024.png" -o "$calibration/worst-webp-lossless-flat-1024x1024.webp"

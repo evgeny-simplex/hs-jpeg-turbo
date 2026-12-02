@@ -137,3 +137,5 @@ write_tiff("worst-tiff-cmyk-1024x1024.tiff", 1024, 1024, [8] * 4, 5, [rng.randby
 write_tiff("worst-tiff-cielab16-1024x1024.tiff", 1024, 1024, [16] * 3, 8, [rng.randbytes(1024 * 1024 * 6)])
 Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3)).save(os.path.join(calibration, "worst-tiff-lzw-noise-rgb-1024x1024.tiff"), compression="tiff_lzw")
 Image.new("RGBA", (2048, 2048)).save(os.path.join(calibration, "worst-tiff-lzw-zero-rgba-2048x2048.tiff"), compression="tiff_lzw")
+Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3)).save(os.path.join(calibration, "worst-tiff-deflate-noise-rgb-1024x1024.tiff"), compression="tiff_adobe_deflate")
+Image.new("RGBA", (2048, 2048)).save(os.path.join(calibration, "worst-tiff-deflate-zero-rgba-2048x2048.tiff"), compression="tiff_adobe_deflate")

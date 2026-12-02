@@ -359,6 +359,11 @@ jobs:
 
       - *gif-test-suite
 
+      - name: Install libjpeg and zlib for tiffcp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjpeg-turbo8-dev zlib1g-dev
+
       - name: Encode the workloads, the animations, the largest picked images and the generated images, copy the libwebp test data, md5s, the GIF test suite and the TIFF files of libtiff and macOS
         env:
           MACOS_TIFFS: ${{ runner.temp }}/macos-tiffs

@@ -15,12 +15,13 @@ webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
 tiff=$package/guest/libtiff
+zlib=$package/guest/zlib
 arm=false
 case $(uname -m) in
   aarch64 | arm*) arm=true ;;
 esac
 sandbox_flags="-DSANDBOX -ffp-contract=off -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits -I $package/cbits/wasm2c"
-sandbox_sources="$package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
+sandbox_sources="$package/cbits/aeabi.c $package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
 sizes="128 16 1 1x1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
 conformance=
 corpus=
@@ -39,7 +40,9 @@ if [ "${BUILD_ONLY:-}" != 1 ]; then
     $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp "$FIXTURES"/bmp/pal4rletrns.bmp \
     "$FIXTURES"/bmp/pal8rle.bmp "$FIXTURES"/bmp/rgb16-565.bmp "$FIXTURES"/bmp/rgba32-1.bmp "$FIXTURES"/tiff/pillow-rgb-tiff_lzw.tiff \
     "$FIXTURES"/tiff/pillow-rgba-packbits.tiff "$FIXTURES"/tiff/pillow-grey16.tiff "$FIXTURES"/tiff/pillow-palette.tiff \
-    "$FIXTURES"/tiff/pillow-ycbcr.tiff "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff)
+    "$FIXTURES"/tiff/pillow-ycbcr.tiff "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff \
+    "$FIXTURES"/tiff/pillow-rgb-tiff_adobe_deflate.tiff "$FIXTURES"/tiff/tiffcp-rgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff \
+    "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff)
   conformance_animations=$(ls "$FIXTURES"/gif-suite/* "$FIXTURES"/generated/webp-animation-* "$FIXTURES"/bmp/* "$FIXTURES"/tiff/*)
   animations="$conformance_animations $(ls "$FIXTURES"/animations/*)"
   workloads=$(ls "$FIXTURES"/workloads/*)
@@ -70,13 +73,14 @@ build() {
     arm*) arch=arm ;;
   esac
   if [ "$variant" = native ]; then
-    local jpeg_sources png_sources webp_sources neon_sources tiff_sources
+    local jpeg_sources png_sources webp_sources neon_sources tiff_sources zlib_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
     png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
     webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
     tiff_sources=$(sed "s|^|$root/|" $package/guest/libtiff.txt)
-    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff"
+    zlib_sources=$(sed "s|^|$root/|" $package/guest/zlib.txt)
+    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff" "$out/obj-zlib"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
     if [ $arch = arm ]; then
@@ -88,7 +92,9 @@ build() {
     (cd "$out/obj-webp" && $command -DWEBP_USE_THREAD -DNDEBUG -iquote "$root/$package/guest" -I "$root/$webp" -c $webp_sources "$root/$package/guest/webp.c" \
       "$root/$package/guest/frames.c") &
     (cd "$out/obj-wuffs" && $command -iquote "$root/$package/guest" -c "$root/$package/guest/wuffs.c" "$root/$package/guest/gif.c" "$root/$package/guest/bmp.c") &
-    (cd "$out/obj-tiff" && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -c $tiff_sources "$root/$package/guest/tiff.c") &
+    (cd "$out/obj-tiff" && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -I "$root/$zlib" -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" \
+      -c $tiff_sources "$root/$package/guest/tiff.c") &
+    (cd "$out/obj-zlib" && $command -DNO_GZIP -c $zlib_sources) &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*
