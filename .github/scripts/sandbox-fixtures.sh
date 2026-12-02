@@ -58,7 +58,7 @@ rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"
 work=$tmp/calibration
 calibration=$out/calibration
 "$tmp/venv/bin/python" -I .github/scripts/sandbox-calibration.py "$work" "$calibration"
-"$tmp/libtiff/tools/tiffcp" -p contig -c lzw:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-lzw-predictor-rgba16-1024x1024.tiff"
+"$tmp/libtiff/tools/tiffcp" -c lzw:2 "$calibration/worst-tiff-separate-rgba16-1024x1024.tiff" "$calibration/worst-tiff-lzw-predictor-separate-rgba16-1024x1024.tiff"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
   -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null

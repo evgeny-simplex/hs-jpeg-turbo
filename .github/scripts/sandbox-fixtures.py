@@ -151,9 +151,12 @@ for name, image in tiff_images.items():
     image.save(os.path.join(tiffs, f"pillow-{name}.tiff"))
     for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate"):
         image.save(os.path.join(tiffs, f"pillow-{name}-{compression}.tiff"), compression=compression)
-structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("separate", ["-p", "separate"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
-for name in ("rgb", "rgba", "grey", "grey16", "bilevel"):
-    for variant, options in structures if name == "bilevel" else [("lzw-predictor", ["-c", "lzw:2"])] + structures:
+structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("big-endian", ["-B"]), ("rows1", ["-r", "1"])]
+predictor = ("lzw-predictor", ["-c", "lzw:2"])
+separate = ("separate", ["-p", "separate"])
+variants = {"rgb": [predictor, separate], "rgba": [predictor, separate], "grey": [predictor], "grey16": [predictor], "bilevel": []}
+for name, extra in variants.items():
+    for variant, options in extra + structures:
         subprocess.run([tiffcp, *options, os.path.join(tiffs, f"pillow-{name}.tiff"), os.path.join(tiffs, f"tiffcp-{name}-{variant}.tiff")], check=True)
 for name in sorted(os.listdir(tiffs)):
     try:
