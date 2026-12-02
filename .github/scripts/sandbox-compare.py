@@ -83,7 +83,7 @@ def reference(path, out, name):
     return 1 if missing or different else 0
 
 
-def signed_rescaler_sums(source, output):
+def rescaler_sums_past_int32(source, output):
     (source_width, source_height), (width, height) = source, output
     if source_height < height:
         return False
@@ -97,7 +97,7 @@ def tolerance(file, native, simd, arm):
     if kind(file) == "JPG" and "#" in file and simd:
         return 255
     if kind(file) in ("WEBP", "GIF", "BMP", "TIF", "TIFF") and native["image"] != native["size"][:2]:
-        return 255 if signed_rescaler_sums(native["image"], native["size"][:2]) else 3
+        return 255 if rescaler_sums_past_int32(native["image"], native["size"][:2]) else 3
     return 0
 
 
