@@ -307,6 +307,11 @@ jobs:
       - name: Compare JPEGs encoded with Neon and with the C code paths
         run: bash .github/scripts/armv7-check.sh
 
+      - name: Compare the conversions of 64-bit integers to floating point by the package's ARM EABI helpers with GCC's
+        run: |
+          bash .github/scripts/aeabi-check.sh dist-newstyle/aeabi-check.exe arm-linux-gnueabihf-gcc -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard -static
+          dist-newstyle/aeabi-check.exe
+
   sandbox-sanitizers:
     name: sandbox with sanitizers on truncated and changed images
     if: *full-run
@@ -526,6 +531,9 @@ jobs:
           bash .github/scripts/sandbox-tls.sh "Android armv7a" "$cc_armv7a"
           bash .github/scripts/sandbox-tls.sh "Android aarch64" "$cc_aarch64"
 
+      - name: Check that the armv7a objects define the ARM EABI helpers of conversions from 64-bit integers to floating point
+        run: bash .github/scripts/aeabi-symbols.sh "dist-newstyle/sandbox-tls/Android armv7a"
+
       - name: Build the native and sandboxed decoders
         env:
           BUILD_ONLY: 1
@@ -547,6 +555,9 @@ jobs:
             fi
           done
           bash .github/scripts/sandbox-measure.sh "Android, the core's nix compilers" "${configs[@]}"
+
+      - name: Build the comparison of the package's ARM EABI helpers with the conversions of the armv7a compiler
+        run: bash .github/scripts/aeabi-check.sh dist-newstyle/sandbox-measure/aeabi-check-ndk-armv7a.exe "$cc_armv7a" -static -no-pie -Wl,"$RUNNER_TEMP/tls-align.o"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -571,6 +582,11 @@ jobs:
         with:
           name: sandbox-android
           path: dist-newstyle/sandbox-measure
+
+      - name: Compare the conversions of 64-bit integers to floating point by the package's ARM EABI helpers with the armv7a compiler's
+        run: |
+          chmod +x dist-newstyle/sandbox-measure/aeabi-check-ndk-armv7a.exe
+          dist-newstyle/sandbox-measure/aeabi-check-ndk-armv7a.exe
 
       - name: Check and measure the sandbox against the reference and the native decoders
         env:
