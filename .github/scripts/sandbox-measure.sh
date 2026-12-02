@@ -101,18 +101,24 @@ expect() {
   "$@" || echo "$platform: $*" >> "$out/failures.txt"
 }
 
+in_batches() {
+  local files=$1
+  shift
+  printf '%s\0' $files | xargs -0 -n 256 "$@"
+}
+
 check() {
   local variant=$1 name=$2 size
   for size in 16384 64; do
     mkdir -p "$out/check-$variant-$name-$size"
-    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $corpus $calibration
-    "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size $animations
+    in_batches "$corpus $calibration" "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size
+    in_batches "$animations" "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size
   done
   "$out/$variant-$name.exe" check-changed "$out/check-$variant-$name-16384" 16384 $changed
   for size in $sizes; do
     mkdir -p "$out/check-$variant-$name-$size"
-    "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size $conformance
-    "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size $conformance_animations
+    in_batches "$conformance" "$out/$variant-$name.exe" check "$out/check-$variant-$name-$size" $size
+    in_batches "$conformance_animations" "$out/$variant-$name.exe" frames "$out/check-$variant-$name-$size" $size
   done
   if [ $variant = sandbox ] || [ "$measure" = true ]; then
     mkdir -p "$out/check-$variant-$name-4320"
