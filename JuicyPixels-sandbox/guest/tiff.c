@@ -5,6 +5,7 @@
 #include <string.h>
 #include "guest.h"
 #include "tiffiop.h"
+#include "jpeglib.h"
 #include "zlib.h"
 
 typedef struct {
@@ -134,6 +135,77 @@ int deflateParams(z_streamp stream, int level, int strategy)
   (void)stream;
   (void)level;
   (void)strategy;
+  __builtin_trap();
+}
+
+void unused_jpeg_CreateCompress(j_compress_ptr cinfo, int version, size_t size)
+{
+  (void)cinfo;
+  (void)version;
+  (void)size;
+  __builtin_trap();
+}
+
+void unused_jpeg_finish_compress(j_compress_ptr cinfo)
+{
+  (void)cinfo;
+  __builtin_trap();
+}
+
+void unused_jpeg_set_colorspace(j_compress_ptr cinfo, J_COLOR_SPACE colorspace)
+{
+  (void)cinfo;
+  (void)colorspace;
+  __builtin_trap();
+}
+
+void unused_jpeg_set_defaults(j_compress_ptr cinfo)
+{
+  (void)cinfo;
+  __builtin_trap();
+}
+
+void unused_jpeg_set_quality(j_compress_ptr cinfo, int quality, boolean baseline)
+{
+  (void)cinfo;
+  (void)quality;
+  (void)baseline;
+  __builtin_trap();
+}
+
+void unused_jpeg_start_compress(j_compress_ptr cinfo, boolean tables)
+{
+  (void)cinfo;
+  (void)tables;
+  __builtin_trap();
+}
+
+void unused_jpeg_suppress_tables(j_compress_ptr cinfo, boolean suppress)
+{
+  (void)cinfo;
+  (void)suppress;
+  __builtin_trap();
+}
+
+JDIMENSION unused_jpeg_write_raw_data(j_compress_ptr cinfo, JSAMPIMAGE data, JDIMENSION lines)
+{
+  (void)cinfo;
+  (void)data;
+  (void)lines;
+  __builtin_trap();
+}
+
+JDIMENSION unused_jpeg_write_scanlines(j_compress_ptr cinfo, JSAMPARRAY rows, JDIMENSION lines)
+{
+  (void)cinfo;
+  (void)rows;
+  (void)lines;
+  __builtin_trap();
+}
+
+void unused_jpeg_write_tables(j_compress_ptr cinfo)
+{
+  (void)cinfo;
   __builtin_trap();
 }
 
