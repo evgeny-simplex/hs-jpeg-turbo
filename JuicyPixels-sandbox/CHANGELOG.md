@@ -22,5 +22,6 @@
 - A growth of the linear memory beyond memoryLimitMB returns "image is too large"; a failed allocation of the host, or of a growth below memoryLimitMB, returns "out of memory".
 - Memory limits above PTRDIFF_MAX bytes, 2048 MiB or more on 32-bit targets, are refused with "invalid argument".
 - The C is compiled at -O3 for Android and Apple aarch64 and at -O2 elsewhere: with the clang of the Android aarch64 build, WebP decodes at 4.2 times the native time at -O2 and 1.8 to 1.9 at -O3.
+- On 32-bit ARM with the EABI, cbits/aeabi.c defines the run-time functions that convert 64-bit integers to floating point, __aeabi_l2f, __aeabi_ul2f, __aeabi_l2d and __aeabi_ul2d, rounded to the nearest value with ties to even, as weak hidden symbols with the base procedure call standard: the C of the module calls them since TIFF, and GHC's loader of the core's 32-bit Android build, which loads the package for Template Haskell, did not find __aeabi_ul2f. CI compares them with the conversions of GCC for armv7 and of the clang of the core's armv7a build at every bit length, at the rounding boundaries of 24 and 53 bits and at 2^22 random values, and checks that the package's objects built by that clang call no such conversion that they do not define.
 
 ## 0.1.0.0 - YYYY-MM-DD

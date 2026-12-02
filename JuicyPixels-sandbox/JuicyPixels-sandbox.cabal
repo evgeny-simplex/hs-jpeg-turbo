@@ -70,6 +70,7 @@ library
       cbits
       cbits/wasm2c
   c-sources:
+      cbits/aeabi.c
       cbits/clock.c
       cbits/host.c
       cbits/module.c
