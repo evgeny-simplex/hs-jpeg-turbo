@@ -224,7 +224,7 @@ structures = [("tiled", ["-t", "-w", "16", "-l", "16"]), ("big-endian", ["-B"]),
 predictor = ("lzw-predictor", ["-c", "lzw:2"])
 separate = ("separate", ["-p", "separate"])
 deflate = [("zip-predictor", ["-c", "zip:2"]), ("zip-separate", ["-c", "zip", "-p", "separate"])]
-jpeg = [("jpeg", ["-c", "jpeg"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
+jpeg = [("jpeg-rows16", ["-c", "jpeg", "-r", "16"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
 floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"]), separate]
 variants = {"rgb": [predictor, separate] + deflate + jpeg, "rgba": [predictor, separate] + deflate, "grey": [predictor] + jpeg, "grey16": [predictor], "bilevel": []}
 variants.update({name: floats for name in float_images})
