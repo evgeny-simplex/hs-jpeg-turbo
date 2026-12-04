@@ -106,6 +106,14 @@ cp "$WASI_LIBC_NOTICES/cloudlibc-LICENSE" "$gen/licenses/cloudlibc/LICENSE"
 cp "$EMSCRIPTEN_COMPAT/LICENSE" "$gen/licenses/emscripten/LICENSE"
 cp $package/guest/wuffs/LICENSE "$gen/licenses/wuffs/"
 cp $tiff/LICENSE.md "$gen/licenses/libtiff/"
+{
+  echo "The notices of the libtiff files that the module compiles, in addition to LICENSE.md"
+  for notice in tif_luv.c:1,23 tif_ojpeg.c:26,37 tif_hash_set.c:1,27 tif_lzw.c:1,24 tif_fax3.c:35,37; do
+    echo
+    echo "libtiff/${notice%%:*}:"
+    sed -n "${notice#*:}p" "$tiff/libtiff/${notice%%:*}"
+  done
+} > "$gen/licenses/libtiff/NOTICES"
 cp $zlib/LICENSE "$gen/licenses/zlib/"
 {
   echo "| File | Bytes |"
