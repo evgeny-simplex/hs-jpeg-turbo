@@ -37,3 +37,10 @@ osascript -e 'tell application "Preview" to quit' || true
 osascript -e "tell application \"Finder\" to reveal (POSIX file \"$out/safari-png-rgba.tiff\" as alias)" || echo "finder: reveal failed" >> "$out/notes.txt"
 sleep 2
 copy finder-copy keys Finder c
+
+codecs=$RUNNER_TEMP/tiff-codecs
+images=JuicyPixels-sandbox/guest/libtiff/test/images
+mkdir -p "$codecs"
+python3 -I .github/scripts/tiff-codecs.py "$codecs"
+"$tool" decode "$out" "$codecs"/*.tiff "$images"/testfax3_bug54_1dnoEOL.tif "$images"/testfax4.tiff "$images"/logluv-3c-16b.tiff \
+  "$images"/webp_lossless_rgba_alpha_fully_opaque.tif

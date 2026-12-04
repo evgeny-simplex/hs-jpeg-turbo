@@ -93,6 +93,23 @@ func describe(_ image: CGImage) -> String {
   "\(image.bitsPerComponent) bits per component, \(image.bitsPerPixel) bits per pixel, alpha \(image.alphaInfo.rawValue), bitmap info \(image.bitmapInfo.rawValue), \((image.colorSpace?.name).map { $0 as String } ?? "unnamed colour space")"
 }
 
+func firstRow(_ image: CGImage) -> String {
+  guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let pixels = context.data else { return "no context" }
+  context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+  let bytes = pixels.bindMemory(to: UInt8.self, capacity: image.width * 4)
+  return (0..<min(image.width, 8)).map { x in (0..<4).map { String(format: "%02x", bytes[x * 4 + $0]) }.joined() }.joined(separator: " ")
+}
+
+func decoded(_ path: String) -> String {
+  let options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
+  guard let data = FileManager.default.contents(atPath: path), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return "no image source" }
+  guard let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else {
+    return "not decoded, status \(CGImageSourceGetStatusAtIndex(source, 0).rawValue)"
+  }
+  return "\(image.width)x\(image.height), \(describe(image)), first row RGBA \(firstRow(image))"
+}
+
 func pasteboardTiff(_ name: String) {
   let board = NSPasteboard.general
   for (index, item) in (board.pasteboardItems ?? []).enumerated() {
@@ -189,8 +206,12 @@ case "pasteboard":
   pasteboardTiff(CommandLine.arguments[3])
 case "clear":
   NSPasteboard.general.clearContents()
+case "decode":
+  for path in CommandLine.arguments.dropFirst(3) {
+    notes.append("ImageIO decode of \(URL(fileURLWithPath: path).lastPathComponent): \(decoded(path))")
+  }
 default:
-  fatalError("usage: macos-tiffs write|pasteboard|clear DIR [NAME]")
+  fatalError("usage: macos-tiffs write|pasteboard|clear|decode DIR [NAME|FILE...]")
 }
 let notesFile = out.appendingPathComponent("notes.txt")
 let previous = (try? String(contentsOf: notesFile, encoding: .utf8)) ?? ""
