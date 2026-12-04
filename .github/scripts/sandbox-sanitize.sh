@@ -17,7 +17,7 @@ changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/lo
   "$FIXTURES"/tiff/pillow-rgb-tiff_adobe_deflate.tiff "$FIXTURES"/tiff/tiffcp-rgb-zip-predictor.tiff "$FIXTURES"/tiff/pillow-rgb-jpeg.tiff "$FIXTURES"/tiff/tiffcp-rgb-jpeg-tiled.tiff \
   "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff "$FIXTURES"/tiff/ojpeg_zackthecat_subsamp22_single_strip.tiff \
   "$FIXTURES"/tiff/pillow-bilevel-tiff_ccitt.tiff "$FIXTURES"/tiff/pillow-bilevel-tiff_raw_16.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g3-2d-fill.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g4.tiff \
-  "$FIXTURES"/tiff/codec-next-2bit.tiff)
+  "$FIXTURES"/tiff/codec-next-2bit.tiff "$FIXTURES"/tiff/codec-sgilog-logl-float.tiff "$FIXTURES"/tiff/codec-sgilog24-logluv-float.tiff "$FIXTURES"/tiff/logluv-3c-16b.tiff)
 
 sanitize() {
   local memory=$1 mmap=$2 side

@@ -43,7 +43,8 @@ if [ "${BUILD_ONLY:-}" != 1 ]; then
     "$FIXTURES"/tiff/pillow-ycbcr.tiff "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff \
     "$FIXTURES"/tiff/pillow-rgb-tiff_adobe_deflate.tiff "$FIXTURES"/tiff/tiffcp-rgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff \
     "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff "$FIXTURES"/tiff/pillow-bilevel-tiff_ccitt.tiff "$FIXTURES"/tiff/pillow-bilevel-tiff_raw_16.tiff \
-    "$FIXTURES"/tiff/tiffcp-bilevel-g3-2d-fill.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g4.tiff "$FIXTURES"/tiff/codec-next-2bit.tiff)
+    "$FIXTURES"/tiff/tiffcp-bilevel-g3-2d-fill.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g4.tiff "$FIXTURES"/tiff/codec-next-2bit.tiff "$FIXTURES"/tiff/codec-sgilog-logl-float.tiff \
+    "$FIXTURES"/tiff/codec-sgilog24-logluv-float.tiff "$FIXTURES"/tiff/logluv-3c-16b.tiff)
   conformance_animations=$(ls "$FIXTURES"/gif-suite/* "$FIXTURES"/generated/webp-animation-* "$FIXTURES"/bmp/* "$FIXTURES"/tiff/*)
   animations="$conformance_animations $(ls "$FIXTURES"/animations/*)"
   workloads=$(ls "$FIXTURES"/workloads/*)
