@@ -69,6 +69,8 @@ for bits in 32 16; do
     "$calibration/worst-tiff-lzw-float$bits-predictor-tiles16-rgba-1024x1024.tiff"
 done
 "$tmp/libtiff/tools/tiffcp" -c zip:3 "$tmp/flat-float32-linear-display-p3-rgba-2048x2048.tiff" "$calibration/worst-tiff-zip-float32-flat-linear-display-p3-rgba-2048x2048.tiff"
+"$tmp/libtiff/tools/tiffcp" -c g3:2d:fill "$work/checker-4096x4096.tiff" "$calibration/worst-tiff-g3-2d-fill-checker-4096x4096.tiff"
+"$tmp/libtiff/tools/tiffcp" -c g4 -r 1 "$work/column-1x16383.tiff" "$calibration/worst-tiff-g4-rows1-1x16383.tiff"
 cmake -S jpeg-turbo/cbits/mozjpeg -B "$tmp/mozjpeg" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DWITH_SIMD=0 \
   -DWITH_ARITH_ENC=1 -DWITH_ARITH_DEC=1 -DWITH_TURBOJPEG=1 > /dev/null
 cmake --build "$tmp/mozjpeg" --target cjpeg-static jpegtran-static turbojpeg-static --parallel > /dev/null

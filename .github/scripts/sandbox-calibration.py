@@ -139,3 +139,10 @@ Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3)).save(os.pat
 Image.new("RGBA", (2048, 2048)).save(os.path.join(calibration, "worst-tiff-lzw-zero-rgba-2048x2048.tiff"), compression="tiff_lzw")
 Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3)).save(os.path.join(calibration, "worst-tiff-deflate-noise-rgb-1024x1024.tiff"), compression="tiff_adobe_deflate")
 Image.new("RGBA", (2048, 2048)).save(os.path.join(calibration, "worst-tiff-deflate-zero-rgba-2048x2048.tiff"), compression="tiff_adobe_deflate")
+checker = Image.frombytes("1", (4096, 4096), b"".join(bytes([0x55 if y % 2 else 0xAA]) * 512 for y in range(4096)))
+for compression, name in [("tiff_ccitt", "ccitt-rle"), ("tiff_raw_16", "ccitt-rlew"), ("group3", "g3"), ("group4", "g4")]:
+    checker.save(os.path.join(calibration, f"worst-tiff-{name}-checker-4096x4096.tiff"), compression=compression)
+checker.save(os.path.join(work, "checker-4096x4096.tiff"))
+Image.frombytes("1", (16383, 1), bytes([0x55]) * 2048).save(os.path.join(calibration, "worst-tiff-g4-checker-16383x1.tiff"), compression="group4")
+Image.frombytes("1", (1, 16383), bytes([0x80, 0]) * 8191 + bytes([0x80])).save(os.path.join(work, "column-1x16383.tiff"))
+write_tiff("worst-tiff-next-runs1-1024x1024.tiff", 1024, 1024, [2], 1, [bytes([0x81, 0xC1] * 512) * 1024], [(259, 3, [32766])])
