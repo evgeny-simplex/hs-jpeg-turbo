@@ -24,6 +24,7 @@ license-files:
     cbits/licenses/emscripten/LICENSE
     cbits/licenses/wuffs/LICENSE
     cbits/licenses/libtiff/LICENSE.md
+    cbits/licenses/libtiff/NOTICES
     cbits/licenses/zlib/LICENSE
 build-type:     Simple
 extra-source-files:
