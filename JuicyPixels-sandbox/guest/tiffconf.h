@@ -12,6 +12,7 @@
 #endif
 
 #define HAVE_IEEEFP 1
+#define CCITT_SUPPORT 1
 #define JPEG_SUPPORT 1
 #define LZW_SUPPORT 1
 #define OJPEG_SUPPORT 1

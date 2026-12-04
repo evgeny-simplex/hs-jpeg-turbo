@@ -9,6 +9,8 @@ JuicyPixels-sandbox/guest/libtiff/libtiff/tif_dirread.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_dumpmode.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_error.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_extension.c
+JuicyPixels-sandbox/guest/libtiff/libtiff/tif_fax3.c
+JuicyPixels-sandbox/guest/libtiff/libtiff/tif_fax3sm.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_getimage.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_hash_set.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_jpeg.c
