@@ -131,6 +131,9 @@ jobs:
 
       - run: cabal test --enable-tests --test-show-details=direct all
 
+      - name: Decode a JPEG of 2000000 ICC profile segments within a GHC heap of 128 MiB
+        run: cabal test --enable-tests --test-show-details=direct --test-options='-p jpegIccSegments +RTS -M128m -RTS' JuicyPixels-sandbox
+
       - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |

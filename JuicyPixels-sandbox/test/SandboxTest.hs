@@ -61,6 +61,19 @@ unit_jpegMetadata = do
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [(0xE1, "http://ns.adobe.com/xap/1.0/\0"), (0xE1, "Exif\0\0" <> tiff), (0xE1, "Exif\0\0" <> B.reverse tiff)] >>= (@?= Right (Metadata Nothing (Just tiff)))
 
+unit_jpegIccSegments :: IO ()
+unit_jpegIccSegments = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  let segment = "\xFF\xE2\0\16ICC_PROFILE\0\1\1"
+      app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
+      inserted = 2000000 * B.length segment
+      byteAt i
+        | i < app0End = B.index jpeg i
+        | i < app0End + inserted = B.index segment ((i - app0End) `mod` B.length segment)
+        | otherwise = B.index jpeg (i - inserted)
+      input = fst $ B.unfoldrN (B.length jpeg + inserted) (\i -> Just (byteAt i, i + 1)) 0
+  sandboxedWith defaultLimits Right input >>= (@?= Right Nothing) . fmap (iccProfile . snd)
+
 unit_jpegSameAsJuicyPixels :: IO ()
 unit_jpegSameAsJuicyPixels = do
   let grey = generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8
