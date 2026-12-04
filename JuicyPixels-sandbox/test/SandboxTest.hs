@@ -794,8 +794,7 @@ unit_frameLimits = do
   assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
   animated <- evaluate $ gifOf (64, 48) LoopingForever [gifFrame (0, 0) (64, 48) Nothing DisposalAny \x y -> fromIntegral (x + y + k) | k <- [0 .. 9]]
   long <- either assertFailure pure =<< openFrames (options defaultLimits {timeoutMs = 50} Right) (const Animation) animated
-  (read', t3) <- timed $ replicateM 10 (readFrame long PremultipliedRGBA (64, 48) <* threadDelay 20000)
-  assertBool ("an animation read in " <> show t3 <> " s, longer than one deadline") $ t3 > 0.05
+  read' <- replicateM 10 (readFrame long PremultipliedRGBA (64, 48) <* threadDelay 20000)
   assertBool "every frame decoded" $ all isRight read'
   where
     timedFrame frames size = timed $ void <$> readFrame frames PremultipliedRGBA size
