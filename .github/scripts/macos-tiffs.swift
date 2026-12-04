@@ -55,6 +55,19 @@ func makeImage(_ space: CGColorSpace, bits: Int = 8, alpha: CGImageAlphaInfo = .
                  space: space, bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
 }
 
+func makeBilevel() -> CGImage? {
+  let bytesPerRow = (width + 7) / 8
+  var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+  for y in 0..<height {
+    for x in 0..<width where (x / 4 + y / 3) % 2 == 0 || x == y {
+      bytes[y * bytesPerRow + x / 8] |= UInt8(0x80 >> (x % 8))
+    }
+  }
+  guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+  return CGImage(width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceGray(),
+                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+}
+
 func encode(_ images: [CGImage], _ type: String, _ properties: [CFString: Any]? = nil) -> Data? {
   let data = NSMutableData()
   guard !images.isEmpty, let destination = CGImageDestinationCreateWithData(data as CFMutableData, type as CFString, images.count, nil) else { return nil }
@@ -196,6 +209,20 @@ func writeAll() {
       save("bitmaprep-\(label)-\(name).tiff", rep.tiffRepresentation(using: compression, factor: 0.9))
     }
     save("nsimage-cgimage-\(name).tiff", NSImage(cgImage: image, size: NSSize(width: width, height: height)).tiffRepresentation)
+  }
+  guard let bilevel = makeBilevel() else {
+    notes.append("bilevel: no image")
+    return
+  }
+  notes.append("bilevel: \(describe(bilevel))")
+  for compression in [1, 2, 3, 4, 32773] {
+    save("imageio-compression\(compression)-bilevel.tiff", encode([bilevel], "public.tiff", [kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFCompression: compression]]))
+  }
+  let rep = NSBitmapImageRep(cgImage: bilevel)
+  let faxCompressions: [(String, NSBitmapImageRep.TIFFCompression)] = [("ccittfax3", .ccittfax3), ("ccittfax4", .ccittfax4)]
+  notes.append("NSBitmapImageRep of bilevel: \(rep.bitsPerSample) bits per sample, \(rep.samplesPerPixel) samples, \(rep.colorSpaceName.rawValue)")
+  for (label, compression) in faxCompressions {
+    save("bitmaprep-\(label)-bilevel.tiff", rep.tiffRepresentation(using: compression, factor: 0))
   }
 }
 
