@@ -163,6 +163,22 @@ stops() {
   fi
 }
 
+largest_statuses() {
+  local sandbox=$out/sandbox-$1.exe memory file format
+  for memory in 512 1024; do
+    for file in $largest; do
+      case $file in
+        *.jpg) format=JPEG ;;
+        *.png) format=PNG ;;
+        *.webp) format=WebP ;;
+      esac
+      SANDBOX_MEMORY_MB=$memory SANDBOX_BUDGET_BASE=1048576 SANDBOX_BUDGET_PER_BYTE=16 \
+        SANDBOX_BUDGET_PER_PIXEL=$(sed -n "s/^  $format -> //p" $package/src/Codec/Picture/Sandbox.hsc) "$sandbox" count 4320 "$file" |
+        awk -F '\t' -v memory=$memory '{ print memory "\t" $1 "\t" $7 }'
+    done
+  done
+}
+
 if [ "${PREBUILT:-}" = 1 ]; then
   chmod +x "$out"/*.exe
   rm -rf "$out"/check-* "$out/failures.txt"
@@ -290,6 +306,16 @@ if [ "${COUNT:-}" = 1 ]; then
   done > "$out/count.tsv"
   rates=$(sed -n 's/^  \(JPEG\|PNG\|WebP\|GIF\|BMP\|TIFF\) -> \([0-9][0-9]*\)$/\1=\2/p' $package/src/Codec/Picture/Sandbox.hsc)
   expect $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
+  largest_statuses "$name" > "$out/largest.tsv"
+  {
+    echo "### $platform, $name: statuses of the largest picked images at the display size (4320) with 512 and 1024 MiB and the budget"
+    echo
+    echo '```'
+    cat "$out/largest.tsv"
+    echo '```'
+    echo
+  } | tee -a "$summary"
+  expect diff .github/scripts/sandbox-largest.tsv "$out/largest.tsv"
 fi
 
 if [ -s "$out/failures.txt" ]; then
