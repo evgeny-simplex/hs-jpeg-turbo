@@ -15,6 +15,7 @@
 #define CCITT_SUPPORT 1
 #define JPEG_SUPPORT 1
 #define LZW_SUPPORT 1
+#define NEXT_SUPPORT 1
 #define OJPEG_SUPPORT 1
 #define PACKBITS_SUPPORT 1
 #define ZIP_SUPPORT 1

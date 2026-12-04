@@ -15,6 +15,7 @@ JuicyPixels-sandbox/guest/libtiff/libtiff/tif_getimage.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_hash_set.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_jpeg.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_lzw.c
+JuicyPixels-sandbox/guest/libtiff/libtiff/tif_next.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_ojpeg.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_open.c
 JuicyPixels-sandbox/guest/libtiff/libtiff/tif_packbits.c
