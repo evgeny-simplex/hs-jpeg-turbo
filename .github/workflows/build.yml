@@ -70,12 +70,13 @@ jobs:
 
       - run: cabal build --enable-tests all
 
-      - name: Build the sandbox library from its source distribution
+      - name: Build the sandbox library from its source distribution, which contains every file of its cbits
         if: matrix.os == 'ubuntu-22.04' && matrix.ghc == '9.6.3'
         run: |
           cabal sdist JuicyPixels-sandbox --output-directory="$RUNNER_TEMP/sdist"
           tar -xzf "$RUNNER_TEMP"/sdist/JuicyPixels-sandbox-*.tar.gz -C "$RUNNER_TEMP/sdist"
           cd "$RUNNER_TEMP"/sdist/JuicyPixels-sandbox-*/
+          diff <(find "$GITHUB_WORKSPACE/JuicyPixels-sandbox/cbits" -type f -printf '%P\n' | sort) <(find cbits -type f -printf '%P\n' | sort)
           cabal build lib:JuicyPixels-sandbox
 
       - name: Report the size of the sandbox library
