@@ -488,7 +488,7 @@ jobs:
       - name: Check and measure the sandbox against the native decoders
         env:
           CONFIGS: ${{ matrix.configs }}
-          COUNT: ${{ inputs.measure && matrix.count || '' }}
+          COUNT: ${{ matrix.count || '' }}
           SIZE: ${{ matrix.size }}
           LIBS: ${{ matrix.libs }}
           PYTHON: ${{ matrix.python }}
