@@ -466,6 +466,15 @@ unit_tiffJpeg = do
       >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, premultipliedImage jpegImage, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
         (header, premultipliedImage image, metadata)
 
+unit_tiffFax :: IO ()
+unit_tiffFax = forM_ ["testfax3_bug54_1dnoEOL.tif", "testfax3_bug_513.tiff", "testfax4.tiff"] \name -> do
+  reference <- B.readFile $ tiffDir </> "refs" </> "o-" <> takeBaseName name <> ".tiff"
+  fax <- B.readFile $ tiffDir </> "images" </> name
+  expected <- either assertFailure (pure . digest) =<< sandboxedWith defaultLimits Right reference
+  fmap digest <$> sandboxedWith defaultLimits Right fax >>= assertEqual name (Right expected)
+  where
+    digest (image, _) = let (layout, w, h, v) = samples image in (layout, w, h, md5Hex $ bytes v)
+
 unit_tiffMalformed :: IO ()
 unit_tiffMalformed = do
   let grey = tiffFile LittleEndian strips (basicTags (3, 2) [8] 1) [B.pack [1 .. 6]]
@@ -815,9 +824,10 @@ unit_frameSessions = do
     pure done
   forM_ results \done -> takeMVar done >>= assertBool "every animation read on 8 threads as alone"
 
-jpegDir, pngDir :: FilePath
+jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
 pngDir = "../JuicyPixels-spng/cbits/libspng/tests/images"
+tiffDir = "guest/libtiff/test"
 
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
@@ -1310,6 +1320,11 @@ craftedTiffs =
   , ("32-bit float RGB with a linear Display P3 profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32] 2 <> [profileTag "RGB " linearDisplayP3]) [float32Samples LittleEndian [0.5, 0.25, 0.1, 0.05, 0.6, 0.3]], opaque [197, 134, 80, 0, 207, 145])
   , ("32-bit float grey with a linear grey profile", (3, 1), tiffFile LittleEndian strips (floatTags (3, 1) [32] 1 <> [profileTag "GRAY" [("kTRC", linearCurve)]]) [float32Samples LittleEndian $ map linear [0, 100, 200]], opaque $ concatMap (replicate 3) [0, 100, 200])
   , ("32-bit float RGBA with associated alpha", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [1])]) [float32Samples LittleEndian [0.2, 0.1, 0.3, 0.5, 0.4, 0.4, 0.4, 0]], premultiplied [102, 51, 153, 128, 0, 0, 0, 0])
+  , ("CCITT RLE", (16, 3), tiffFile LittleEndian strips (faxTags 0 2) [foldMap (aligned 8) faxRuns], opaque $ concatMap (replicate 3) faxGrey)
+  , ("CCITT RLE in 16-bit words, big-endian", (16, 3), tiffFile BigEndian strips (faxTags 0 32771) [foldMap (aligned 16) faxRuns], opaque $ concatMap (replicate 3) faxGrey)
+  , ("CCITT Group 3, 2-D with fill bits, least significant bit first", (16, 3), tiffFile LittleEndian strips (faxTags 0 3 <> [(266, 3, [2]), (292, 4, [5])]) [bits [(fromEnum $ c == '1', 1) | c <- group3]], opaque $ concatMap (replicate 3) faxGrey)
+  , ("CCITT Group 4 min-is-black tiles", (16, 3), tiffFile LittleEndian tiles (faxTags 1 4 <> [(322, 3, [16]), (323, 3, [16])]) [msbFirst $ map (== '1') group4], opaque $ concatMap (replicate 3 . (255 -)) faxGrey)
+  , ("NeXT 2-bit grey", (6, 3), tiffFile LittleEndian strips (basicTags (6, 3) [2] 1 <> [(259, 3, [32766])]) [B.pack [0, 0x1B, 0x10, 0x40, 0, 1, 0, 1, 0x60, 0x83, 3]], opaque $ concatMap (replicate 3) [0, 85, 170, 255, 0, 85, 255, 255, 255, 255, 85, 170, 170, 170, 170, 0, 0, 0])
   ]
   where
     tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
@@ -1326,6 +1341,15 @@ craftedTiffs =
     linearDisplayP3 = colorants [(0x83DF, 0x3DBF, -0x45), (0x4ABF, 0xB137, 0x0AB9), (0x2838, 0x110A, 0xC8B9)]
     colorants xyz = concat [[(c <> "XYZ", "XYZ \0\0\0\0" <> foldMap (be 4) [x, y, z]), (c <> "TRC", linearCurve)] | (c, (x, y, z)) <- zip ["r", "g", "b"] xyz]
     linearCurve = "para\0\0\0\0\0\0\0\0" <> be 4 0x10000
+    faxTags photometric compression = basicTags (16, 3) [1] photometric <> [(259, 3, [compression])]
+    (white1, white4, white5, black10, black11) = ("000111", "1011", "1100", "0000100", "0000101")
+    (horizontal, vertical, right1, left1, endOfLine) = ("001", "1", "011", "010", "000000000001")
+    faxRuns = [[white1, black10, white5], [white1, black11, white4], [white1, black10, white5]]
+    faxModes = [[horizontal, white1, black10, vertical], [vertical, right1, vertical], [vertical, left1, vertical]]
+    faxGrey = concat [255 : replicate black 0 <> replicate (15 - black) 255 | black <- [10, 11, 10]]
+    aligned n codes = let stream = concat codes in msbFirst $ map (== '1') $ stream <> replicate (negate (length stream) `mod` n) '0'
+    group3 = foldl' (\stream (tag, codes) -> stream <> replicate ((4 - length stream) `mod` 8) '0' <> endOfLine <> tag <> concat codes) "" $ zip ["1", "0", "0"] $ take 1 faxRuns <> drop 1 faxModes
+    group4 = concatMap concat (faxModes <> replicate 13 [vertical, vertical, vertical]) <> endOfLine <> endOfLine
 
 tiffFile :: ByteOrder -> (Int, Int) -> [(Int, Int, [Int])] -> [ByteString] -> ByteString
 tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunks <> field 2 (length tags) <> foldMap fst ifd <> field 4 0 <> foldMap snd ifd
@@ -1374,7 +1398,9 @@ opaque (r : g : b : rest) = r : g : b : 255 : opaque rest
 opaque _ = []
 
 lzwLiterals :: [Word8] -> ByteString
-lzwLiterals values = B.pack [octet $ drop i stream | i <- [0, 8 .. length stream - 1]]
+lzwLiterals values = msbFirst $ concat [[testBit code k | k <- [8, 7 .. 0]] | code <- 256 : map fromIntegral values <> [257 :: Int]]
+
+msbFirst :: [Bool] -> ByteString
+msbFirst stream = B.pack [octet $ drop i stream | i <- [0, 8 .. length stream - 1]]
   where
-    stream = concat [[testBit code k | k <- [8, 7 .. 0]] | code <- 256 : map fromIntegral values <> [257 :: Int]]
     octet = foldl' (\byte bit -> byte * 2 + fromIntegral (fromEnum bit)) 0 . take 8 . (<> repeat False)
