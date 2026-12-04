@@ -647,7 +647,7 @@ unit_neverEnding = do
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
   growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 0} 0 >>= assertBool "memory grown to 16 MiB without a deadline" . isRight
-  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 50, checkInterval = 2 ^ (30 :: Int)} (2 ^ (28 :: Int)) >>= (@?= Left "deadline exceeded")
+  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 20, checkInterval = 2 ^ (30 :: Int)} (2 ^ (29 :: Int)) >>= (@?= Left "deadline exceeded")
 
 unit_concurrent :: IO ()
 unit_concurrent = do
