@@ -271,7 +271,7 @@ jpegExif input = listToMaybe [B.drop 6 segment | (0xE1, segment) <- jpegSegments
 
 jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
 jpegIccProfile segments = do
-  chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk iccSegments
+  chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk (take 256 iccSegments)
   let profile = B.concat [chunk | (_, _, chunk) <- chunks]
   guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
   pure profile
