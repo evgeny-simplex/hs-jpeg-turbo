@@ -1325,6 +1325,7 @@ craftedTiffs =
   , ("CCITT Group 3, 2-D with fill bits, least significant bit first", (16, 3), tiffFile LittleEndian strips (faxTags 0 3 <> [(266, 3, [2]), (292, 4, [5])]) [bits [(fromEnum $ c == '1', 1) | c <- group3]], opaque $ concatMap (replicate 3) faxGrey)
   , ("CCITT Group 4 min-is-black tiles", (16, 3), tiffFile LittleEndian tiles (faxTags 1 4 <> [(322, 3, [16]), (323, 3, [16])]) [msbFirst $ map (== '1') group4], opaque $ concatMap (replicate 3 . (255 -)) faxGrey)
   , ("NeXT 2-bit grey", (6, 3), tiffFile LittleEndian strips (basicTags (6, 3) [2] 1 <> [(259, 3, [32766])]) [B.pack [0, 0x1B, 0x10, 0x40, 0, 1, 0, 1, 0x60, 0x83, 3]], opaque $ concatMap (replicate 3) [0, 85, 170, 255, 0, 85, 255, 255, 255, 255, 85, 170, 170, 170, 170, 0, 0, 0])
+  , ("SGILog LogL of 32-bit float samples", (3, 1), tiffFile LittleEndian strips (floatTags (3, 1) [32] 32844 <> [(259, 3, [34676])]) [B.pack [3, 0, 0x3E, 0x3F, 129, 0]], opaque $ concatMap (replicate 3) [0, 128, 181])
   ]
   where
     tile = B.concat [B.pack (take 9 $ drop (9 * row) rgbSamples) <> B.replicate 39 0 | row <- [0, 1]] <> B.replicate (48 * 14) 0
