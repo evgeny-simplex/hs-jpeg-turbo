@@ -106,12 +106,13 @@ func describe(_ image: CGImage) -> String {
   "\(image.bitsPerComponent) bits per component, \(image.bitsPerPixel) bits per pixel, alpha \(image.alphaInfo.rawValue), bitmap info \(image.bitmapInfo.rawValue), \((image.colorSpace?.name).map { $0 as String } ?? "unnamed colour space")"
 }
 
-func firstRow(_ image: CGImage) -> String {
+func leadingPixels(_ image: CGImage) -> String {
   guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let pixels = context.data else { return "no context" }
   context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-  let bytes = pixels.bindMemory(to: UInt8.self, capacity: image.width * 4)
-  return (0..<min(image.width, 8)).map { x in (0..<4).map { String(format: "%02x", bytes[x * 4 + $0]) }.joined() }.joined(separator: " ")
+  let bytes = pixels.bindMemory(to: UInt8.self, capacity: image.width * image.height * 4)
+  let row = { (y: Int) in (0..<min(image.width, 8)).map { x in (0..<4).map { String(format: "%02x", bytes[(y * image.width + x) * 4 + $0]) }.joined() }.joined(separator: " ") }
+  return (0..<min(image.height, 2)).map { "row \($0) RGBA \(row($0))" }.joined(separator: ", ")
 }
 
 func decoded(_ path: String) -> String {
@@ -120,7 +121,7 @@ func decoded(_ path: String) -> String {
   guard let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else {
     return "not decoded, status \(CGImageSourceGetStatusAtIndex(source, 0).rawValue)"
   }
-  return "\(image.width)x\(image.height), \(describe(image)), first row RGBA \(firstRow(image))"
+  return "\(image.width)x\(image.height), \(describe(image)), \(leadingPixels(image))"
 }
 
 func pasteboardTiff(_ name: String) {
