@@ -337,7 +337,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-18 libclang-rt-18-dev
 
-      - name: Decode truncated and changed images and animations in the sandbox with address and undefined behaviour sanitizers
+      - name: Decode truncated and changed images and animations, and stop decodes and loops by the deadline, the budget and the call depth, in the sandbox with address and undefined behaviour sanitizers
         env:
           CC: clang-18
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
