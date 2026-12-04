@@ -18,10 +18,11 @@ cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
 for file in "$MACOS_TIFFS"/*.tiff; do
   cp "$file" "$out/tiff/macos-$(basename "$file")"
 done
+python3 -I .github/scripts/tiff-codecs.py "$out/tiff"
 cmake -S JuicyPixels-sandbox/guest/libtiff -B "$tmp/libtiff" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dtiff-cxx=OFF -Djpeg=ON \
   -Dzlib=ON -Djbig=OFF -Dlerc=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF > /dev/null
 cmake --build "$tmp/libtiff" --target tiffcp --parallel > /dev/null
-[ "$(grep -cE '^#define (JPEG|ZIP)_SUPPORT 1$' "$tmp/libtiff/libtiff/tiffconf.h")" = 2 ]
+[ "$(grep -cE '^#define (CCITT|JPEG|ZIP)_SUPPORT 1$' "$tmp/libtiff/libtiff/tiffconf.h")" = 3 ]
 cp "$WEBP_TEST_DATA/libwebp_tests.md5" "$out/"
 cp "$GIF_TEST_SUITE"/*.gif "$out/gif-suite/"
 git clone --quiet https://github.com/jsummers/bmpsuite "$tmp/bmpsuite"

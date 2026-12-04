@@ -78,7 +78,7 @@ def pam(size, rgba):
 
 def tiff_reference(path):
     with Image.open(path) as image:
-        if image.info.get("compression") not in ("raw", "tiff_lzw", "packbits", "tiff_adobe_deflate", "tiff_deflate", "jpeg", "tiff_jpeg"):
+        if image.info.get("compression") not in ("raw", "tiff_ccitt", "group3", "group4", "tiff_raw_16", "tiff_lzw", "packbits", "tiff_adobe_deflate", "tiff_deflate", "jpeg", "tiff_jpeg"):
             return None
         if image.mode.startswith("I;16"):
             return image.size, b"".join(bytes([v >> 8] * 3 + [255]) for v in image.getdata())
@@ -194,6 +194,8 @@ Image.open(logo).convert("RGBA").save(os.path.join(workloads, "logo-1630x466-lzw
 source.resize((1024, 4096), Image.LANCZOS).save(os.path.join(workloads, "tall-1024x4096-lzw.tiff"), compression="tiff_lzw")
 source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-deflate.tiff"), compression="tiff_adobe_deflate")
 source.resize((2560, 1440), Image.LANCZOS).save(os.path.join(workloads, "photo-2560x1440-jpeg.tiff"), compression="jpeg")
+source.resize((2560, 1440), Image.LANCZOS).convert("1").save(os.path.join(workloads, "photo-2560x1440-g3.tiff"), compression="group3")
+source.resize((2560, 1440), Image.LANCZOS).convert("1").save(os.path.join(workloads, "photo-2560x1440-g4.tiff"), compression="group4")
 write_float_tiff(os.path.join(workloads, "photo-1280x720-float.tiff"), source.size, 32, 2, [tuple(v / 255 for v in p) for p in source.getdata()])
 
 tiffs = os.path.join(out, "tiff")
@@ -214,7 +216,7 @@ tiff_images = {
 }
 for name, image in tiff_images.items():
     image.save(os.path.join(tiffs, f"pillow-{name}.tiff"))
-    for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate") + (("jpeg",) if name in ("rgb", "grey") else ()):
+    for compression in ("tiff_lzw", "packbits", "tiff_adobe_deflate") + (("jpeg",) if name in ("rgb", "grey") else ()) + (("tiff_ccitt", "tiff_raw_16", "group3", "group4") if name == "bilevel" else ()):
         image.save(os.path.join(tiffs, f"pillow-{name}-{compression}.tiff"), compression=compression)
 small_pixels = [tuple(v / 255 for v in p) for p in small.getdata()]
 translucent_pixels = list(translucent.getdata())
@@ -236,9 +238,11 @@ predictor = ("lzw-predictor", ["-c", "lzw:2"])
 separate = ("separate", ["-p", "separate"])
 deflate = [("zip-predictor", ["-c", "zip:2"]), ("zip-separate", ["-c", "zip", "-p", "separate"])]
 jpeg = [("jpeg-rows16", ["-c", "jpeg", "-r", "16"]), ("jpeg-tiled", ["-c", "jpeg", "-t", "-w", "16", "-l", "16"])]
+fax = [("g3", ["-c", "g3"]), ("g3-2d-fill", ["-c", "g3:2d:fill"]), ("g3-2d-rows1", ["-c", "g3:2d", "-r", "1"]), ("g4", ["-c", "g4"]), ("g4-lsb2msb", ["-c", "g4", "-f", "lsb2msb"]),
+       ("g4-tiled", ["-c", "g4", "-t", "-w", "16", "-l", "16"])]
 floats = [("lzw-predictor", ["-c", "lzw:3"]), ("zip-predictor", ["-c", "zip:3"]), ("zip", ["-c", "zip"])]
 variants = {"rgb": [predictor, separate] + deflate + jpeg + structures, "rgba": [predictor, separate] + deflate + structures, "grey": [predictor] + jpeg + structures,
-            "grey16": [predictor] + structures, "bilevel": structures}
+            "grey16": [predictor] + structures, "bilevel": fax + structures}
 variants.update({name: floats + structures for name in float_images})
 variants.update({name + "-separate": floats + untiled for name in float_images})
 for name, chosen in variants.items():

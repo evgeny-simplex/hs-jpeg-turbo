@@ -15,7 +15,9 @@ changed=$(ls "$FIXTURES"/animations/photo-480x270.webp "$FIXTURES"/animations/lo
   "$FIXTURES"/tiff/pillow-rgba-packbits.tiff "$FIXTURES"/tiff/pillow-grey16.tiff "$FIXTURES"/tiff/pillow-palette.tiff "$FIXTURES"/tiff/pillow-ycbcr.tiff \
   "$FIXTURES"/tiff/tiffcp-rgb-tiled.tiff "$FIXTURES"/tiff/tiffcp-rgba-separate.tiff "$FIXTURES"/tiff/tiffcp-grey-lzw-predictor.tiff \
   "$FIXTURES"/tiff/pillow-rgb-tiff_adobe_deflate.tiff "$FIXTURES"/tiff/tiffcp-rgb-zip-predictor.tiff "$FIXTURES"/tiff/pillow-rgb-jpeg.tiff "$FIXTURES"/tiff/tiffcp-rgb-jpeg-tiled.tiff \
-  "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff "$FIXTURES"/tiff/ojpeg_zackthecat_subsamp22_single_strip.tiff)
+  "$FIXTURES"/tiff/tiffcp-float-rgba-linear-srgb-zip-predictor.tiff "$FIXTURES"/tiff/tiffcp-float16-rgb-lzw-predictor.tiff "$FIXTURES"/tiff/ojpeg_zackthecat_subsamp22_single_strip.tiff \
+  "$FIXTURES"/tiff/pillow-bilevel-tiff_ccitt.tiff "$FIXTURES"/tiff/pillow-bilevel-tiff_raw_16.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g3-2d-fill.tiff "$FIXTURES"/tiff/tiffcp-bilevel-g4.tiff \
+  "$FIXTURES"/tiff/codec-next-2bit.tiff)
 
 sanitize() {
   local memory=$1 mmap=$2 side
