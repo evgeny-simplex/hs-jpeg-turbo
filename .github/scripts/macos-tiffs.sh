@@ -10,6 +10,7 @@ mkdir -p "$out"
 sw_vers | tee "$out/notes.txt"
 swiftc -O .github/scripts/macos-tiffs.swift -o "$tool"
 "$tool" write "$out"
+"$tool" render "$out" "$out"/pasteboard-nsimage-exr.tiff "$out"/pasteboard-nsimage-png-rgba16.tiff
 
 copy() {
   local name=$1

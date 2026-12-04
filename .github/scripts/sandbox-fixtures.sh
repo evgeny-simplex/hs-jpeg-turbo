@@ -12,11 +12,14 @@ testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
 mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$out/tiff" \
-  "$out/tiff-reference" "$tmp/calibration"
+  "$out/tiff-reference" "$out/imageio-reference" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
 cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
 for file in "$MACOS_TIFFS"/*.tiff; do
   cp "$file" "$out/tiff/macos-$(basename "$file")"
+done
+for file in "$MACOS_TIFFS"/*.pam; do
+  cp "$file" "$out/imageio-reference/macos-$(basename "$file")"
 done
 python3 -I .github/scripts/tiff-codecs.py "$out/tiff"
 cmake -S JuicyPixels-sandbox/guest/libtiff -B "$tmp/libtiff" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dtiff-cxx=OFF -Djpeg=ON \

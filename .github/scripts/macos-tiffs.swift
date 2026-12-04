@@ -124,6 +124,20 @@ func decoded(_ path: String) -> String {
   return "\(image.width)x\(image.height), \(describe(image)), \(leadingPixels(image))"
 }
 
+func rendered(_ path: String) -> Data? {
+  guard let data = FileManager.default.contents(atPath: path), let source = CGImageSourceCreateWithData(data as CFData, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let pixels = context.data else { return nil }
+  context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+  let bytes = pixels.bindMemory(to: UInt8.self, capacity: image.width * image.height * 4)
+  let samples = (0..<image.width * image.height * 4).map { i -> UInt8 in
+    let alpha = Int(bytes[i | 3])
+    return i % 4 == 3 ? bytes[i] : alpha == 0 ? 0 : UInt8(min(255, (Int(bytes[i]) * 255 + alpha / 2) / alpha))
+  }
+  return Data("P7\nWIDTH \(image.width)\nHEIGHT \(image.height)\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".utf8) + samples
+}
+
 func pasteboardTiff(_ name: String) {
   let board = NSPasteboard.general
   for (index, item) in (board.pasteboardItems ?? []).enumerated() {
@@ -238,8 +252,14 @@ case "decode":
   for path in CommandLine.arguments.dropFirst(3) {
     notes.append("ImageIO decode of \(URL(fileURLWithPath: path).lastPathComponent): \(decoded(path))")
   }
+case "render":
+  for path in CommandLine.arguments.dropFirst(3) {
+    let name = URL(fileURLWithPath: path).lastPathComponent
+    guard let pam = rendered(path) else { fatalError("\(name): not rendered") }
+    try! pam.write(to: out.appendingPathComponent("\(name).pam"))
+  }
 default:
-  fatalError("usage: macos-tiffs write|pasteboard|clear|decode DIR [NAME|FILE...]")
+  fatalError("usage: macos-tiffs write|pasteboard|clear|decode|render DIR [NAME|FILE...]")
 }
 let notesFile = out.appendingPathComponent("notes.txt")
 let previous = (try? String(contentsOf: notesFile, encoding: .utf8)) ?? ""
