@@ -2808,6 +2808,7 @@ static u32 w2c_image_guest_error(w2c_image*);
 static u32 w2c_image_guest_load(w2c_image*, u32);
 static void w2c_image_guest_spin(w2c_image*);
 static u32 w2c_image_guest_tree(w2c_image*, u32);
+static u32 w2c_image_guest_grow(w2c_image*, u32);
 static u32 w2c_image_getenv(w2c_image*, u32);
 static void w2c_image_0x5F_assert_fail(w2c_image*, u32, u32, u32, u32);
 static u32 w2c_image_tree_0(w2c_image*, u32);
@@ -23218,6 +23219,21 @@ u32 w2c_image_tree(w2c_image* instance, u32 var_p0) {
   wasm_rt_segue_write_base((*instance->w2c_env_memory).data);
 #endif
   u32 ret = w2c_image_guest_tree(instance, var_p0);
+#if WASM_RT_USE_SEGUE_FOR_THIS_MODULE && !WASM_RT_SEGUE_FREE_SEGMENT
+  wasm_rt_segue_write_base(segue_saved_base);
+#endif
+  return ret;
+}
+
+/* export: 'grow' */
+u32 w2c_image_grow(w2c_image* instance, u32 var_p0) {
+#if WASM_RT_USE_SEGUE_FOR_THIS_MODULE
+#if !WASM_RT_SEGUE_FREE_SEGMENT
+  void* segue_saved_base = wasm_rt_segue_read_base();
+#endif
+  wasm_rt_segue_write_base((*instance->w2c_env_memory).data);
+#endif
+  u32 ret = w2c_image_guest_grow(instance, var_p0);
 #if WASM_RT_USE_SEGUE_FOR_THIS_MODULE && !WASM_RT_SEGUE_FREE_SEGMENT
   wasm_rt_segue_write_base(segue_saved_base);
 #endif
@@ -516402,6 +516418,146 @@ u32 w2c_image_guest_tree(w2c_image* instance, u32 var_p0) {
   wasm_rt_segue_write_base((*instance->w2c_env_memory).data);
 #endif
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+  FUNC_EPILOGUE;
+  return var_i0;
+}
+
+u32 w2c_image_guest_grow(w2c_image* instance, u32 var_p0) {
+  u32 var_l1 = 0, var_l2 = 0;
+  FUNC_PROLOGUE;
+  uint8_t* const wasm_rt_local_memory_base = (instance->w2c_env_memory)->data;
+  uint64_t wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+  (void)wasm_rt_local_memory_base;
+  (void)wasm_rt_local_memory_size;
+  u32 var_i0, var_i1, var_i2;
+  var_i0 = instance->w2c_0x5F_fuel;
+  var_i1 = 1u;
+  var_i0 -= var_i1;
+  instance->w2c_0x5F_fuel = var_i0;
+  var_i0 = instance->w2c_0x5F_fuel;
+  var_i1 = 0u;
+  var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
+  if (var_i0) {
+    var_i0 = w2c_env_refuel(instance->w2c_env_instance);
+    wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+    instance->w2c_0x5F_fuel = var_i0;
+  }
+  var_i0 = var_p0;
+  var_i0 = !(var_i0);
+  if (var_i0) {goto var_B1;}
+  var_i0 = var_p0;
+  var_l1 = var_i0;
+  var_i0 = var_p0;
+  var_i1 = 3u;
+  var_i0 &= var_i1;
+  var_l2 = var_i0;
+  var_i0 = !(var_i0);
+  if (var_i0) {goto var_B2;}
+  var_i0 = var_p0;
+  var_i1 = 4294967292u;
+  var_i0 &= var_i1;
+  var_l1 = var_i0;
+  var_L3: 
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 1u;
+    var_i0 -= var_i1;
+    instance->w2c_0x5F_fuel = var_i0;
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 0u;
+    var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
+    if (var_i0) {
+      var_i0 = w2c_env_refuel(instance->w2c_env_instance);
+      wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+      instance->w2c_0x5F_fuel = var_i0;
+    }
+    var_i0 = 0u;
+    var_i1 = 0u;
+    var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 1243288u);
+    var_i2 = 1u;
+    var_i1 += var_i2;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 1243288u, var_i1);
+    var_i0 = var_l2;
+    var_i1 = 4294967295u;
+    var_i0 += var_i1;
+    var_l2 = var_i0;
+    if (var_i0) {goto var_L3;}
+  var_B2:;
+  var_i0 = var_p0;
+  var_i1 = 4u;
+  var_i0 = var_i0 < var_i1;
+  if (var_i0) {goto var_B1;}
+  var_L5: 
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 1u;
+    var_i0 -= var_i1;
+    instance->w2c_0x5F_fuel = var_i0;
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 0u;
+    var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
+    if (var_i0) {
+      var_i0 = w2c_env_refuel(instance->w2c_env_instance);
+      wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+      instance->w2c_0x5F_fuel = var_i0;
+    }
+    var_i0 = 0u;
+    var_i1 = 0u;
+    var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 1243288u);
+    var_i2 = 1u;
+    var_i1 += var_i2;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 1243288u, var_i1);
+    var_i0 = 0u;
+    var_i1 = 0u;
+    var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 1243288u);
+    var_i2 = 1u;
+    var_i1 += var_i2;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 1243288u, var_i1);
+    var_i0 = 0u;
+    var_i1 = 0u;
+    var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 1243288u);
+    var_i2 = 1u;
+    var_i1 += var_i2;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 1243288u, var_i1);
+    var_i0 = 0u;
+    var_i1 = 0u;
+    var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 1243288u);
+    var_i2 = 1u;
+    var_i1 += var_i2;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 1243288u, var_i1);
+    var_i0 = var_l1;
+    var_i1 = 4294967292u;
+    var_i0 += var_i1;
+    var_l1 = var_i0;
+    if (var_i0) {goto var_L5;}
+  var_B1:;
+  var_i0 = 4294967295u;
+  var_l2 = var_i0;
+  var_L7: 
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 1u;
+    var_i0 -= var_i1;
+    instance->w2c_0x5F_fuel = var_i0;
+    var_i0 = instance->w2c_0x5F_fuel;
+    var_i1 = 0u;
+    var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
+    if (var_i0) {
+      var_i0 = w2c_env_refuel(instance->w2c_env_instance);
+      wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+      instance->w2c_0x5F_fuel = var_i0;
+    }
+    var_i0 = var_l2;
+    var_i1 = 1u;
+    var_i0 += var_i1;
+    var_l2 = var_i0;
+    var_i0 = 1u;
+    var_i0 = wasm_rt_grow_memory(instance->w2c_env_memory, var_i0);
+#if WASM_RT_USE_SEGUE_FOR_THIS_MODULE
+    wasm_rt_segue_write_base((*instance->w2c_env_memory).data);
+#endif
+    wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+    var_i1 = 4294967295u;
+    var_i0 = var_i0 != var_i1;
+    if (var_i0) {goto var_L7;}
+  var_i0 = var_l2;
   FUNC_EPILOGUE;
   return var_i0;
 }

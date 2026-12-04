@@ -119,6 +119,9 @@ void w2c_image_spin(w2c_image*);
 /* export: 'tree' */
 u32 w2c_image_tree(w2c_image*, u32);
 
+/* export: 'grow' */
+u32 w2c_image_grow(w2c_image*, u32);
+
 /* export: 'fuel' */
 u32* w2c_image_fuel(w2c_image* instance);
 
