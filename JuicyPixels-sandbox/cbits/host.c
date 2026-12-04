@@ -825,6 +825,13 @@ static void tree(sandbox *session, void *argument)
   call->value = w2c_image_tree(&session->instance, call->argument);
 }
 
+static void grow(sandbox *session, void *argument)
+{
+  Test *call = argument;
+
+  call->value = w2c_image_grow(&session->instance, call->argument);
+}
+
 typedef struct {
   uint32_t address, length, format, width, height;
   const uint8_t *data;
@@ -892,6 +899,15 @@ int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, 
   int status = run_test(limits, 0, tree, &test, message);
 
   *value = test.value;
+  return status;
+}
+
+int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pages, char *message)
+{
+  Test test = {iterations, 0};
+  int status = run_test(limits, 0, grow, &test, message);
+
+  *pages = test.value;
   return status;
 }
 

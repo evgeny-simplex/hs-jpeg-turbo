@@ -29,6 +29,7 @@ module Codec.Picture.Sandbox
   , loadSandboxByte
   , spinSandbox
   , treeSandbox
+  , growSandbox
   , readSandboxHeader
   , readSandboxOutput
   , readSandboxStart
@@ -354,6 +355,11 @@ treeSandbox limits budget depth = with 0 \value -> do
   r <- testCall limits budget \l message -> sandboxTree l depth value message
   traverse (const $ peek value) r
 
+growSandbox :: Limits -> Word32 -> IO (Either String Word32)
+growSandbox limits iterations = with 0 \pages -> do
+  r <- testCall limits maxBound \l message -> sandboxGrow l iterations pages message
+  traverse (const $ peek pages) r
+
 readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either String ImageHeader)
 readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
   r <- testCall limits maxBound \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
@@ -398,6 +404,8 @@ foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr 
 foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_grow" sandboxGrow :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> CString -> IO CInt
 
