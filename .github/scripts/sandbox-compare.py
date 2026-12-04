@@ -83,6 +83,22 @@ def reference(path, out, name):
     return 1 if missing or different else 0
 
 
+def refusals(out, name, path):
+    expected = dict(line.rstrip("\n").split("\t") for line in open(path))
+    directory = directories(out, "sandbox", name)[FULL]
+    outputs = {file[: -len(".out")]: str(read(os.path.join(directory, file))["status"]) for file in os.listdir(directory) if "#" not in file}
+    different = [
+        f"{file}: status {outputs[file]}, expected {expected.get(file, '0')}" if file in outputs else f"{file}: missing"
+        for file in sorted(set(outputs) | set(expected))
+        if outputs.get(file) != expected.get(file, "0")
+    ]
+    refused = sum(1 for status in outputs.values() if status != "0")
+    print(f"- sandbox, full size: {len(outputs)} unchanged inputs, {refused} refused; {len(different)} with another status than in {os.path.basename(path)}")
+    for note in different:
+        print(f"  - {note}")
+    return 1 if different else 0
+
+
 def rescaler_sums_past_int32(source, output):
     (source_width, source_height), (width, height) = source, output
     if source_height < height:
@@ -104,8 +120,8 @@ def tolerance(file, native, simd, arm):
 def compare(file, native, sandbox, simd, arm):
     changed = "#" in file
     if native["status"] and sandbox["status"]:
-        if sandbox["status"] == -7 and native["message"] != sandbox["message"]:
-            return "different messages", f"native {native['message']!r}, sandbox {sandbox['message']!r}", True
+        if (sandbox["status"] == -7 or not changed) and (native["status"], native["message"]) != (sandbox["status"], sandbox["message"]):
+            return "different refusals", f"native {native['status']} {native['message']!r}, sandbox {sandbox['status']} {sandbox['message']!r}", True
         return "both refused", None, False
     if native["status"]:
         return "native refused", f"native {native['message']!r}", True
@@ -247,4 +263,4 @@ def images(out, name, references, source):
 
 
 mode, *arguments = sys.argv[1:]
-sys.exit({"manifest": manifest, "reference": reference, "native": native, "md5": md5, "images": images}[mode](*arguments))
+sys.exit({"manifest": manifest, "reference": reference, "refusals": refusals, "native": native, "md5": md5, "images": images}[mode](*arguments))

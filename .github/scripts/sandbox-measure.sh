@@ -196,7 +196,7 @@ for config in "$@"; do
   fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference, the native outputs, the md5s of the test data and the reference images of BMP Suite and Pillow"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the committed refusals, the native outputs, the md5s of the test data and the reference images of BMP Suite and Pillow"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -207,6 +207,7 @@ for config in "$@"; do
     else
       expect $python -I .github/scripts/sandbox-compare.py reference "$FIXTURES/reference.tsv" "$out" "$name"
     fi
+    expect $python -I .github/scripts/sandbox-compare.py refusals "$out" "$name" .github/scripts/sandbox-refusals.tsv
     expect $python -I .github/scripts/sandbox-compare.py native "$out" "$name" "$(uname -m)"
     expect $python -I .github/scripts/sandbox-compare.py md5 "$out" "$name" "$FIXTURES/libwebp_tests.md5" .github/scripts/libjpeg-turbo.md5
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/bmp-reference" "BMP Suite"
