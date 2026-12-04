@@ -293,6 +293,16 @@ for config in "$@"; do
       echo '```'
       echo
     } | tee -a "$summary"
+    {
+      echo "### $platform, $name: the linear memory grown page by page up to the limit, without a deadline"
+      echo
+      echo '```'
+      for memory in 128 512 1024; do
+        SANDBOX_MEMORY_MB=$memory "$out/sandbox-$name.exe" grow
+      done
+      echo '```'
+      echo
+    } | tee -a "$summary"
   fi
 done
 

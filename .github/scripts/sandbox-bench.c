@@ -7,8 +7,6 @@
 #endif
 #ifndef _WIN32
 #include <pthread.h>
-#endif
-#ifdef __linux__
 #include <sys/resource.h>
 #endif
 
@@ -754,6 +752,32 @@ static int concurrent(int threads, const char *path)
   free(jobs);
   return 0;
 }
+
+static double peak_resident_mib(void)
+{
+  struct rusage usage;
+
+  getrusage(RUSAGE_SELF, &usage);
+#ifdef __APPLE__
+  return usage.ru_maxrss / 1048576.0;
+#else
+  return usage.ru_maxrss / 1024.0;
+#endif
+}
+
+static int grow(void)
+{
+  char message[SANDBOX_MESSAGE_SIZE];
+  const double before = peak_resident_mib();
+  const uint64_t start = sandbox_now_ns();
+  uint32_t pages = 0;
+  const int status = sandbox_grow(call_limits(start), 0, &pages, message);
+
+  printf("linear memory of at most %llu MiB grown page by page\tstatus %d %s\t%u pages, %.1f MiB, grown\telapsed ms %.3f\tpeak resident MiB %.1f before, %.1f after\n",
+         (unsigned long long)(limits.memory_limit >> 20), status, message, pages, pages / 16.0, (sandbox_now_ns() - start) / 1e6, before,
+         peak_resident_mib());
+  return status != 0;
+}
 #endif
 #endif
 
@@ -808,11 +832,13 @@ static int run(int argc, char **argv)
 #ifndef _WIN32
   if (argc == 4 && !strcmp(argv[1], "concurrent"))
     return concurrent(atoi(argv[2]), argv[3]);
+  if (argc == 2 && !strcmp(argv[1], "grow"))
+    return grow();
 #endif
 #endif
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
                   "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | frames-count|frames-count-changed SIZE FILE... | spin REPEAT | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
 }
