@@ -304,6 +304,7 @@ static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t
 {
   char refusal[1024];
   FloatLayout layout;
+  uint16_t compression;
 
   reported[0] = 0;
   if (!(*tif = TIFFClientOpen("tiff", "r", input, read_input, write_nothing, seek_input, close_input, input_size, map_input, NULL)))
@@ -312,6 +313,9 @@ static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t
   TIFFGetField(*tif, TIFFTAG_IMAGELENGTH, height);
   if (*width > SANDBOX_MAX_SIDE || *height > SANDBOX_MAX_SIDE)
     return "image side exceeds 16384";
+  TIFFGetFieldDefaulted(*tif, TIFFTAG_COMPRESSION, &compression);
+  if (compression == COMPRESSION_SGILOG || compression == COMPRESSION_SGILOG24)
+    TIFFSetField(*tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);
   if (has_float_samples(*tif))
     return float_layout(*tif, &layout);
   if (!TIFFRGBAImageOK(*tif, refusal))
