@@ -644,3 +644,22 @@ jobs:
         run: |
           bash .github/scripts/sandbox-measure.sh "macOS aarch64, the compiler of the core's iOS build" "nixpkgs-clang|$RUNNER_TEMP/cc-ios/bin/cc -O2 -DWASM_RT_USE_MMAP=0" \
             "nixpkgs-clang-O3|$RUNNER_TEMP/cc-ios/bin/cc -O3 -DWASM_RT_USE_MMAP=0"
+
+  all-ok:
+    name: every job passed or was skipped
+    needs: [build, sandbox-generate, build-full, armv7, sandbox-sanitizers, sandbox-fixtures, sandbox-macos-tiffs, sandbox-measure, sandbox-android-build, sandbox-android-run, sandbox-ios]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Compare the jobs of the workflow with the jobs that this job needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          diff <(sed -n '/^jobs:$/,$ s/^  \([a-z0-9-]*\):$/\1/p' .github/workflows/build.yml | grep -vx all-ok | sort) \
+            <(python3 -I -c 'import json, os; print("\n".join(json.loads(os.environ["NEEDS"])))' | sort)
+
+      - name: Fail when a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
