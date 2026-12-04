@@ -40,7 +40,19 @@ copy finder-copy keys Finder c
 
 codecs=$RUNNER_TEMP/tiff-codecs
 images=JuicyPixels-sandbox/guest/libtiff/test/images
+libtiff=$RUNNER_TEMP/libtiff
 mkdir -p "$codecs"
 python3 -I .github/scripts/tiff-codecs.py "$codecs"
+brew install --quiet jbigkit lerc zstd > /dev/null || echo "brew: jbigkit, lerc or zstd not installed" >> "$out/notes.txt"
+cmake -S JuicyPixels-sandbox/guest/libtiff -B "$libtiff" -DCMAKE_PREFIX_PATH="$(brew --prefix)" -DBUILD_SHARED_LIBS=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF \
+  -Dtiff-cxx=OFF -Djbig=ON -Dlerc=ON -Dzstd=ON > /dev/null
+cmake --build "$libtiff" --target tiffcp --parallel > /dev/null
+grep -E '^#define (JBIG|LERC|ZSTD)_SUPPORT' "$libtiff/libtiff/tiffconf.h" >> "$out/notes.txt" || true
+for codec in zstd:minisblack-1c-8b lerc:minisblack-1c-8b jbig:miniswhite-1c-1b; do
+  if ! "$libtiff/tools/tiffcp" -c "${codec%%:*}" "$images/${codec#*:}.tiff" "$codecs/codec-${codec%%:*}.tiff"; then
+    echo "tiffcp -c ${codec%%:*}: failed" >> "$out/notes.txt"
+    rm -f "$codecs/codec-${codec%%:*}.tiff"
+  fi
+done
 "$tool" decode "$out" "$codecs"/*.tiff "$images"/testfax3_bug54_1dnoEOL.tif "$images"/testfax4.tiff "$images"/logluv-3c-16b.tiff \
   "$images"/webp_lossless_rgba_alpha_fully_opaque.tif
