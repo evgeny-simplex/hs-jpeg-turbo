@@ -131,16 +131,6 @@ bool wasm_rt_is_initialized(void)
   return true;
 }
 
-uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
-{
-  const int beyond_limit = delta > memory->max_pages - memory->pages;
-  const uint64_t pages = wasm_rt_grow_memory(memory, delta);
-
-  if (pages == (uint64_t)-1)
-    current()->grow_failed = beyond_limit ? SANDBOX_MEMORY_LIMIT : SANDBOX_OUT_OF_MEMORY;
-  return pages;
-}
-
 wasm_rt_memory_t *w2c_env_memory(struct w2c_env *env)
 {
   return &env->memory;
@@ -169,6 +159,18 @@ static void check_deadline(struct w2c_env *env)
 {
   if (env->deadline_ns && sandbox_now_ns() >= env->deadline_ns)
     stop(env, SANDBOX_DEADLINE);
+}
+
+uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
+{
+  const int beyond_limit = delta > memory->max_pages - memory->pages;
+  const uint64_t pages = wasm_rt_grow_memory(memory, delta);
+  sandbox *session = current();
+
+  if (pages == (uint64_t)-1)
+    session->grow_failed = beyond_limit ? SANDBOX_MEMORY_LIMIT : SANDBOX_OUT_OF_MEMORY;
+  check_deadline(&session->env);
+  return pages;
 }
 
 uint32_t w2c_env_refuel(struct w2c_env *env)
