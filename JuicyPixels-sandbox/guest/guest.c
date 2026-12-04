@@ -224,6 +224,17 @@ __attribute__((export_name("tree"))) uint32_t guest_tree(uint32_t depth)
   return branch(depth);
 }
 
+__attribute__((export_name("grow"))) uint32_t guest_grow(uint32_t iterations)
+{
+  uint32_t pages = 0;
+
+  while (iterations--)
+    sink++;
+  while (__builtin_wasm_memory_grow(0, 1) != SIZE_MAX)
+    pages++;
+  return pages;
+}
+
 char *getenv(const char *name)
 {
   (void)name;
