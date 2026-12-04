@@ -71,6 +71,10 @@ def write_tiff(name, width, height, bits, photometric, chunks, tags=(), tiled=Fa
         f.write(b"II*\0" + struct.pack("<I", ifd) + b"".join(chunks) + struct.pack("<H", len(tags)) + entries + b"\0\0\0\0" + values)
 
 
+def sgilog_literals(planes):
+    return b"".join(bytes([len(part)]) + part for plane in planes for part in (plane[i : i + 127] for i in range(0, len(plane), 127)))
+
+
 def write_netpbm(name, width, height, channels, flat=False):
     with open(os.path.join(work, name), "wb") as f:
         f.write(b"P6" if channels == 3 else b"P5")
@@ -146,3 +150,7 @@ checker.save(os.path.join(work, "checker-4096x4096.tiff"))
 Image.frombytes("1", (16383, 1), bytes([0x55]) * 2048).save(os.path.join(calibration, "worst-tiff-g4-checker-16383x1.tiff"), compression="group4")
 Image.frombytes("1", (1, 16383), bytes([0x80, 0]) * 8191 + bytes([0x80])).save(os.path.join(work, "column-1x16383.tiff"))
 write_tiff("worst-tiff-next-runs1-1024x1024.tiff", 1024, 1024, [2], 1, [bytes([0x81, 0xC1] * 512) * 1024], [(259, 3, [32766])])
+for name, photometric, samples, planes in [("logluv", 32845, 3, 4), ("logl", 32844, 1, 2)]:
+    write_tiff(f"worst-tiff-sgilog-{name}-noise-1024x1024.tiff", 1024, 1024, [32] * samples, photometric,
+               [b"".join(sgilog_literals([rng.randbytes(1024) for _ in range(planes)]) for _ in range(1024))], [(259, 3, [34676]), (339, 3, [3] * samples)])
+write_tiff("worst-tiff-sgilog24-noise-1024x1024.tiff", 1024, 1024, [32] * 3, 32845, [rng.randbytes(1024 * 1024 * 3)], [(259, 3, [34677]), (339, 3, [3] * 3)])
