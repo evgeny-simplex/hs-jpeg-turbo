@@ -212,7 +212,7 @@ for config in "$@"; do
   fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference, the committed refusals, the native outputs, the md5s of the test data and the reference images of BMP Suite and Pillow"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the committed refusals, the native outputs, the md5s of the test data and the reference images of BMP Suite, Pillow and ImageIO"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -228,6 +228,7 @@ for config in "$@"; do
     expect $python -I .github/scripts/sandbox-compare.py md5 "$out" "$name" "$FIXTURES/libwebp_tests.md5" .github/scripts/libjpeg-turbo.md5
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/bmp-reference" "BMP Suite"
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/tiff-reference" "Pillow 11.3.0"
+    expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/imageio-reference" "ImageIO of macOS"
     echo
     echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo
