@@ -86,14 +86,14 @@ def reference(path, out, name):
 def refusals(out, name, path):
     expected = dict(line.rstrip("\n").split("\t") for line in open(path))
     directory = directories(out, "sandbox", name)[FULL]
-    outputs = {file[: -len(".out")]: str(read(os.path.join(directory, file))["status"]) for file in os.listdir(directory) if "#" not in file}
+    statuses = {file[: -len(".out")]: str(read(os.path.join(directory, file))["status"]) for file in os.listdir(directory) if "#" not in file}
     different = [
-        f"{file}: status {outputs[file]}, expected {expected.get(file, '0')}" if file in outputs else f"{file}: missing"
-        for file in sorted(set(outputs) | set(expected))
-        if outputs.get(file) != expected.get(file, "0")
+        f"{file}: status {statuses[file]}, expected {expected.get(file, '0')}" if file in statuses else f"{file}: missing"
+        for file in sorted(set(statuses) | set(expected))
+        if statuses.get(file) != expected.get(file, "0")
     ]
-    refused = sum(1 for status in outputs.values() if status != "0")
-    print(f"- sandbox, full size: {len(outputs)} unchanged inputs, {refused} refused; {len(different)} with another status than in {os.path.basename(path)}")
+    refused = sum(1 for status in statuses.values() if status != "0")
+    print(f"- sandbox, full size: {len(statuses)} unchanged inputs, {refused} refused; {len(different)} with another status than in {os.path.basename(path)}")
     for note in different:
         print(f"  - {note}")
     return 1 if different else 0
