@@ -72,12 +72,12 @@ const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
     channels = alpha || four_channels ? 4 : 3;
     image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   }
-  if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
-    error = "image is too large";
-  if (!error && ((rc = juicypixels_spng_decode(ctx, format, image->pixels, width, height)) || (rc = spng_decode_chunks(ctx))))
-    error = spng_error(rc);
   if (!error)
     error = read_icc_profile(ctx, image);
+  if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
+    error = "image is too large";
+  if (!error && ((rc = juicypixels_spng_decode(ctx, format, image->pixels, width, height)) || ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
+    error = spng_error(rc);
   spng_ctx_free(ctx);
   if (!error)
     colour_convert(image, (size_t)width * height);
