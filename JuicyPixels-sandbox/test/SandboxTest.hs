@@ -257,22 +257,16 @@ unit_pngMalformed = do
         , (flipByte 32 generated, "invalid chunk checksum")
         , (flipByte (B.length (pngFile [ihdr 16 16 8 0, ("IDAT", idat1)]) - 1) split, "invalid chunk checksum")
         , (flipByte (B.length generated - 13) generated, "invalid chunk checksum")
-        , (B.take (B.length generated - 12) generated, "end of stream")
         , (pngFile [ihdr 16 16 8 0, iend], "invalid chunk position")
         ]
   mapM (sandboxedWith defaultLimits Right) [generated, split] >>= assertBool "valid generated PNGs" . all isRight
   forM_ errors \(input, err) -> sandboxedWith defaultLimits Right input >>= (@?= Left err) . void
-  forM_ [B.take n valid | n <- [0 .. B.length valid - 5]] \input ->
-    sandboxedWith defaultLimits Right input >>= assertBool ("truncated to " <> show (B.length input)) . isLeft
-  forM_ [B.take n valid | n <- [B.length valid - 4 .. B.length valid - 1]] \input ->
-    sandboxedWith defaultLimits Right input >>= assertBool ("IEND CRC truncated to " <> show (B.length input)) . isRight
+  assertCutOffPng "generated" Right generated
+  assertCutOffPng "basn2c08" Right valid
 
 unit_pngScaledMalformed :: IO ()
-unit_pngScaledMalformed = forM_ ["basn2c08", "basi2c08"] \name -> do
-  valid <- B.readFile $ pngDir </> name <> ".png"
-  let decode = sandboxedWith defaultLimits (const $ Right (11, 7))
-  forM_ [B.take n valid | n <- [0 .. B.length valid - 5]] \input -> decode input >>= assertBool (name <> " truncated to " <> show (B.length input)) . isLeft
-  forM_ [B.take n valid | n <- [B.length valid - 4 .. B.length valid]] \input -> decode input >>= assertBool (name <> " IEND CRC truncated to " <> show (B.length input)) . isRight
+unit_pngScaledMalformed = forM_ ["basn2c08", "basi2c08"] \name ->
+  B.readFile (pngDir </> name <> ".png") >>= assertCutOffPng name (const $ Right (11, 7))
 
 unit_pngChunks :: IO ()
 unit_pngChunks = do
@@ -1080,6 +1074,21 @@ iccp profile = ("iCCP", "Display P3\0\0" <> BL.toStrict (Z.compress $ BL.fromStr
 
 iend :: (ByteString, ByteString)
 iend = ("IEND", "")
+
+assertCutOffPng :: String -> ((Int, Int) -> Either String (Int, Int)) -> ByteString -> IO ()
+assertCutOffPng name size png = do
+  let decode = fmap (fmap (samples . fst)) . sandboxedWith defaultLimits size
+  full <- decode png >>= either assertFailure pure
+  forM_ [0 .. B.length png - 1] \n -> do
+    cut <- decode $ B.take n png
+    if n < pixelsEnd
+      then assertBool (name <> " cut to " <> show n <> " bytes decoded") $ isLeft cut
+      else assertEqual (name <> " cut to " <> show n <> " bytes, after the data of its last IDAT chunk") (Right full) cut
+  where
+    pixelsEnd = maximum [at + 8 + len | (at, len, kind) <- chunks 8, kind == "IDAT"]
+    chunks at
+      | at + 8 > B.length png = []
+      | otherwise = let len = B.foldl' (\n b -> n * 256 + fromIntegral b) 0 (B.take 4 $ B.drop at png) in (at, len, B.take 4 $ B.drop (at + 4) png) : chunks (at + 12 + len)
 
 word32 :: Word32 -> ByteString
 word32 = BL.toStrict . BB.toLazyByteString . BB.word32BE
