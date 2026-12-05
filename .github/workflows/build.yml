@@ -212,7 +212,8 @@ jobs:
         with:
           submodules: true
 
-      - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
+      - &wasm-tools
+        name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
         run: |
           tools=$RUNNER_TEMP/tools
           mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
@@ -269,6 +270,26 @@ jobs:
         run: |
           git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
           git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+  colour-libraries:
+    name: skcms and Little CMS compared in WebAssembly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - *wasm-tools
+
+      - name: Download Little CMS 2.20
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/lcms2.tar.gz" https://github.com/mm2/Little-CMS/releases/download/lcms2.20/lcms2-2.20.tar.gz
+          echo "18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9  $RUNNER_TEMP/lcms2.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/lcms2.tar.gz" -C "$RUNNER_TEMP"
+          echo "LCMS2=$RUNNER_TEMP/lcms2-2.20" >> "$GITHUB_ENV"
+
+      - name: Compile skcms and Little CMS to WebAssembly and C and compare their sizes
+        run: bash .github/scripts/colour-compare.sh
 
   build-full:
     name: ${{ matrix.os }}, GHC ${{ matrix.ghc }}
@@ -658,7 +679,7 @@ jobs:
 
   all-ok:
     name: every job passed or was skipped
-    needs: [build, sandbox-generate, build-full, armv7, sandbox-sanitizers, sandbox-fixtures, sandbox-macos-tiffs, sandbox-measure, sandbox-android-build, sandbox-android-run, sandbox-ios]
+    needs: [build, sandbox-generate, colour-libraries, build-full, armv7, sandbox-sanitizers, sandbox-fixtures, sandbox-macos-tiffs, sandbox-measure, sandbox-android-build, sandbox-android-run, sandbox-ios]
     if: always()
     runs-on: ubuntu-24.04
     steps:
