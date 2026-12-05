@@ -23,8 +23,9 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isDigit, isSpace)
 import Data.Either (isLeft, isRight)
+import Data.Int (Int32)
 import Data.List (dropWhileEnd, foldl', isSuffixOf, mapAccumL, nub, sort, sortOn, transpose, zip4)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as VM
 import Data.Word (Word32, Word64, Word8)
@@ -42,14 +43,12 @@ type Samples = (String, Int, Int, V.Vector Word8)
 unit_jpegMetadata :: IO ()
 unit_jpegMetadata = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  profile <- B.readFile $ jpegDir </> "test3.icc"
   let (part1, part2) = B.splitAt (B.length profile `div` 2) profile
+      profile = B.pack $ take 3001 $ cycle [0 .. 255]
       tiff = "MM\0*\0\0\0\8" <> B.replicate 6 0
       icc n part = (0xE2, "ICC_PROFILE\0" <> B.pack [n, 2] <> part)
-      app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
-      segment (marker, body) = let len = B.length body + 2 in B.pack [0xFF, marker, fromIntegral (len `shiftR` 8), fromIntegral len] <> body
       metadata segments = do
-        let input = B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg
+        let input = insertJpegSegments segments jpeg
         decoded <- fmap snd <$> sandboxedWith defaultLimits Right input
         frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) input
         exif <$> decoded @?= Right (jpegExif input)
@@ -253,7 +252,7 @@ unit_pngChunks = do
 
 unit_pngEncoded :: IO ()
 unit_pngEncoded = do
-  profile <- B.readFile $ jpegDir </> "test3.icc"
+  let profile = B.pack $ take 3001 $ cycle [0 .. 255]
   forM_ [((37, 23), Just profile), ((64, 48), Nothing)] \(size@(w, h), icc) -> do
     let image = gradient size
     encoded <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 6 True icc) image
@@ -459,10 +458,9 @@ unit_tiffScaled = forM_ [("24-bit", JP.encodeTiff $ photo (64, 48)), ("32-bit wi
 
 unit_tiffMetadata :: IO ()
 unit_tiffMetadata = do
-  profile <- B.readFile $ jpegDir </> "test3.icc"
-  let profileTag = (34675, 7, map fromIntegral $ B.unpack profile)
-      integers = tiffFile LittleEndian strips (rgbTags <> [profileTag]) [B.pack rgbSamples]
-      floats = tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [profileTag]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
+  let profile = B.pack $ take 3001 $ cycle [0 .. 255]
+      integers = tiffFile LittleEndian strips (rgbTags <> [profileTag profile]) [B.pack rgbSamples]
+      floats = tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [profileTag profile]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
   forM_ [integers, floats] \tiff -> do
     let expected = Metadata (Just profile) (Just tiff)
     sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
@@ -522,6 +520,63 @@ unit_tiffLimits = do
   sandboxedWith defaultLimits {timeoutMs = 1} Right tiff >>= (@?= Left "deadline exceeded") . void
   counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) tiff
   void (decoded counted) @?= Left "budget exceeded"
+
+unit_colourProfiles :: IO ()
+unit_colourProfiles = do
+  vec <- webpTestFile "lossless_vec_1_1.webp"
+  small <- webpTestFile "small_31x13.webp"
+  rgbJpeg <- encodeRGB 95 Nothing $ photo (37, 23)
+  let grey = generateImage (\x y -> fromIntegral (x * 5 + y * 3)) 37 23 :: Image Pixel8
+      png colorType v = \profile -> pngFile $ [ihdr 37 23 8 colorType] <> map iccp (maybeToList profile) <> [idat $ rows (V.length v `div` 23) v, iend]
+      rows stride v = B.concat [B.cons 0 $ bytes $ V.slice (y * stride) stride v | y <- [0 .. 22]]
+      tiff profile = tiffFile LittleEndian strips (basicTags (37, 23) [8, 8, 8] 2 <> map profileTag (maybeToList profile)) [bytes $ imageData $ photo (37, 23)]
+      jpeg base = maybe base \profile -> insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> profile)] base
+      webp base = maybe base (`webpWithIcc` base)
+      rgb =
+        [ ("PNG", png 2 $ imageData $ photo (37, 23))
+        , ("PNG with alpha", png 6 $ imageData $ gradient (37, 23))
+        , ("TIFF", tiff)
+        , ("JPEG", jpeg rgbJpeg)
+        , ("WebP", webp $ riff [vp8x 0 (16, 16), B.drop 12 vec])
+        ]
+      greys = [("grey PNG", png 0 $ imageData grey), ("grey JPEG", jpeg $ BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 95 mempty grey)]
+      adobeRgb = rgbProfile (gammaCurve 0x23300) [(0x9C18, 0x4FA5, 0x04FC), (0x348D, 0xA02C, 0x0F95), (0x2631, 0x102F, 0xBE9C)]
+      decodeBoth name input = do
+        (_, image, metadata) <- either (assertFailure . ((name <> ": ") <>)) pure =<< decodeImage (options defaultLimits Right) input
+        frames <- either (assertFailure . ((name <> ": ") <>)) pure =<< openFrames (options defaultLimits Right) (const Still) input
+        frame <- readFrame frames PremultipliedRGBA (dimensions image)
+        closeFrames frames
+        assertEqual (name <> ": metadata of the frames") metadata (framesMetadata frames)
+        assertEqual (name <> ": the frame") (Right (premultipliedImage image, 0)) frame
+        pure (samples image, iccProfile metadata)
+      converted (name, input) profile target = do
+        (base, _) <- decodeBoth name $ input Nothing
+        (actual, output) <- decodeBoth name $ input $ Just profile
+        out <- maybe (assertFailure $ name <> ": no output profile") pure output
+        target out
+        assertConverted name profile out base actual
+      kept (name, input) profile = do
+        (base, _) <- decodeBoth name $ input Nothing
+        decodeBoth name (input $ Just profile) >>= (@?= (base, Just profile))
+      colorantsOf colorants out = colorantValues out @?= Just colorants
+      greyOutput out = B.take 4 (B.drop 16 out) @?= "GRAY"
+  forM_ rgb \input -> do
+    converted input adobeRgb $ colorantsOf displayP3Colorants
+    converted input (rgbProfile (gammaCurve 0x26666) srgbColorants) $ colorantsOf srgbColorants
+    kept input $ rgbProfile srgbCurve srgbColorants
+    kept input $ rgbProfile srgbCurve displayP3Colorants
+  forM_ greys \input -> do
+    converted input (iccBytes "GRAY" [("kTRC", gammaCurve 0x23333)]) greyOutput
+    kept input $ iccBytes "GRAY" [("kTRC", srgbCurve)]
+  let animated = webpAnimation 0 (31, 13) [((0, 0), (31, 13), 0, duration, B.drop 12 small) | duration <- [100, 200]]
+  (_, plain) <- either assertFailure pure =<< sandboxFrames id animated
+  (_, shown) <- either assertFailure pure =<< sandboxFrames id (webpWithIcc adobeRgb animated)
+  opened <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Animation) (webpWithIcc adobeRgb animated)
+  closeFrames opened
+  out <- maybe (assertFailure "animated WebP: no output profile") pure $ iccProfile $ framesMetadata opened
+  colorantsOf displayP3Colorants out
+  map snd shown @?= map snd plain
+  forM_ (zip plain shown) \((base, _), (actual, _)) -> assertConverted "animated WebP" adobeRgb out ("RGBA8", 31, 13, base) ("RGBA8", 31, 13, actual)
 
 unit_limits :: IO ()
 unit_limits = do
@@ -1352,9 +1407,9 @@ craftedTiffs =
   , ("32-bit float RGB, clamped", (3, 2), tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2) [float32Samples LittleEndian $ [-0.5, 1.5, 0 / 0] <> map level (drop 3 rgbSamples)], opaque $ [0, 255, 0] <> drop 3 rgbSamples)
   , ("32-bit float RGB in separate planes, big-endian", (3, 2), tiffFile BigEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [(284, 3, [2])]) [float32Samples BigEndian [level s | (i, s) <- zip [0 :: Int ..] rgbSamples, i `mod` 3 == c] | c <- [0 .. 2]], opaque rgbSamples)
   , ("16-bit float grey, clamped", (6, 1), tiffFile LittleEndian strips (floatTags (6, 1) [16] 1) [foldMap (le 2) [0x3C00, 0x3800, 0x3400, 0x7C00, 0xFC00, 0x7E00]], opaque $ concatMap (replicate 3) [255, 128, 64, 255, 0, 0])
-  , ("32-bit float RGBA with a linear sRGB profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [2]), profileTag "RGB " linearSrgb]) [float32Samples LittleEndian $ map linear [10, 128, 250] <> [1] <> map linear [0, 64, 255] <> [level 128]], premultiplied [10, 128, 250, 255, 0, 64, 255, 128])
-  , ("32-bit float RGB with a linear Display P3 profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32] 2 <> [profileTag "RGB " linearDisplayP3]) [float32Samples LittleEndian [0.5, 0.25, 0.1, 0.05, 0.6, 0.3]], opaque [197, 134, 80, 0, 207, 145])
-  , ("32-bit float grey with a linear grey profile", (3, 1), tiffFile LittleEndian strips (floatTags (3, 1) [32] 1 <> [profileTag "GRAY" [("kTRC", linearCurve)]]) [float32Samples LittleEndian $ map linear [0, 100, 200]], opaque $ concatMap (replicate 3) [0, 100, 200])
+  , ("32-bit float RGBA with a linear sRGB profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [2]), profileTag linearSrgb]) [float32Samples LittleEndian $ map linear [10, 128, 250] <> [1] <> map linear [0, 64, 255] <> [level 128]], premultiplied [10, 128, 250, 255, 0, 64, 255, 128])
+  , ("32-bit float RGB with a linear Display P3 profile", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32] 2 <> [profileTag $ rgbProfile linearCurve displayP3Colorants]) [float32Samples LittleEndian [0.5, 0.25, 0.1, 0.05, 0.6, 0.3]], opaque [197, 134, 80, 0, 207, 145])
+  , ("32-bit float grey with a linear grey profile", (3, 1), tiffFile LittleEndian strips (floatTags (3, 1) [32] 1 <> [profileTag $ iccBytes "GRAY" [("kTRC", linearCurve)]]) [float32Samples LittleEndian $ map linear [0, 100, 200]], opaque $ concatMap (replicate 3) [0, 100, 200])
   , ("32-bit float RGBA with associated alpha", (2, 1), tiffFile LittleEndian strips (floatTags (2, 1) [32, 32, 32, 32] 2 <> [(338, 3, [1])]) [float32Samples LittleEndian [0.2, 0.1, 0.3, 0.5, 0.4, 0.4, 0.4, 0]], premultiplied [102, 51, 153, 128, 0, 0, 0, 0])
   , ("CCITT RLE", (16, 3), tiffFile LittleEndian strips (faxTags 0 2) [foldMap (aligned 8) faxRuns], opaque $ concatMap (replicate 3) faxGrey)
   , ("CCITT RLE in 16-bit words, big-endian", (16, 3), tiffFile BigEndian strips (faxTags 0 32771) [foldMap (aligned 16) faxRuns], opaque $ concatMap (replicate 3) faxGrey)
@@ -1373,11 +1428,8 @@ craftedTiffs =
     linear :: Int -> Float
     linear v = let s = fromIntegral v / 255 :: Double in realToFrac $ if s <= 0.04045 then s / 12.92 else ((s + 0.055) / 1.055) ** 2.4
     premultiplied = V.toList . premultipliedSamples . V.fromList
-    profileTag space tags = (34675, 7, map fromIntegral $ B.unpack $ iccBytes space tags)
-    linearSrgb = colorants [(0x6FA2, 0x38F5, 0x0390), (0x6299, 0xB785, 0x18DA), (0x24A0, 0x0F84, 0xB6CF)]
-    linearDisplayP3 = colorants [(0x83DF, 0x3DBF, -0x45), (0x4ABF, 0xB137, 0x0AB9), (0x2838, 0x110A, 0xC8B9)]
-    colorants xyz = concat [[(c <> "XYZ", "XYZ \0\0\0\0" <> foldMap (be 4) [x, y, z]), (c <> "TRC", linearCurve)] | (c, (x, y, z)) <- zip ["r", "g", "b"] xyz]
-    linearCurve = "para\0\0\0\0\0\0\0\0" <> be 4 0x10000
+    linearSrgb = rgbProfile linearCurve [(0x6FA2, 0x38F5, 0x0390), (0x6299, 0xB785, 0x18DA), (0x24A0, 0x0F84, 0xB6CF)]
+    linearCurve = gammaCurve 0x10000
     faxTags photometric compression = basicTags (16, 3) [1] photometric <> [(259, 3, [compression])]
     (white1, white4, white5, black10, black11) = ("000111", "1011", "1100", "0000100", "0000101")
     (horizontal, vertical, right1, left1, endOfLine) = ("001", "1", "011", "010", "000000000001")
@@ -1405,14 +1457,107 @@ tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunk
         bytes = foldMap (field $ fromMaybe 1 $ lookup kind [(3, 2), (4, 4)]) values
         prefix = field 2 tag <> field 2 kind <> field 4 (length values)
 
+profileTag :: ByteString -> (Int, Int, [Int])
+profileTag profile = (34675, 7, map fromIntegral $ B.unpack profile)
+
 float32Samples :: ByteOrder -> [Float] -> ByteString
 float32Samples order = foldMap $ (case order of BigEndian -> be 4; LittleEndian -> le 4) . fromIntegral . castFloatToWord32
 
 iccBytes :: ByteString -> [(ByteString, ByteString)] -> ByteString
-iccBytes space tags = be 4 (last offsets) <> B.replicate 12 0 <> space <> "XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 88 0 <> be 4 (length tags) <> entries <> foldMap snd tags
+iccBytes space tags =
+  be 4 (last offsets) <> B.replicate 12 0 <> space <> "XYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 28 0 <> foldMap (be 4) [0xF6D6, 0x10000, 0xD32D] <> B.replicate 48 0
+    <> be 4 (length tags) <> entries <> foldMap snd tags
   where
     offsets = scanl (+) (132 + 12 * length tags) (map (B.length . snd) tags)
     entries = mconcat [signature <> be 4 offset <> be 4 (B.length body) | ((signature, body), offset) <- zip tags offsets]
+
+rgbProfile :: ByteString -> [(Int, Int, Int)] -> ByteString
+rgbProfile curve xyz = iccBytes "RGB " $ concat [[(c <> "XYZ", "XYZ \0\0\0\0" <> foldMap (be 4) [x, y, z]), (c <> "TRC", curve)] | (c, (x, y, z)) <- zip ["r", "g", "b"] xyz]
+
+gammaCurve :: Int -> ByteString
+gammaCurve gamma = "para\0\0\0\0\0\0\0\0" <> be 4 gamma
+
+srgbCurve :: ByteString
+srgbCurve = "para\0\0\0\0\0\3\0\0" <> foldMap (be 4) [0x26669, 0xF2A7, 0xD59, 0x13D0, 0xA5B]
+
+srgbColorants, displayP3Colorants :: [(Int, Int, Int)]
+srgbColorants = [(0x6FA0, 0x38F2, 0x038F), (0x6296, 0xB789, 0x18DA), (0x24A0, 0x0F85, 0xB6C4)]
+displayP3Colorants = [(0x83DF, 0x3DBF, -0x45), (0x4ABF, 0xB137, 0x0AB9), (0x2838, 0x110A, 0xC8B9)]
+
+iccTag :: ByteString -> ByteString -> Maybe ByteString
+iccTag profile signature = listToMaybe [B.take (word 8 entry) $ B.drop (word 4 entry) profile | k <- [0 .. word 128 profile - 1], let entry = B.drop (132 + 12 * k) profile, B.take 4 entry == signature]
+  where
+    word offset = B.foldl' (\n b -> n * 256 + fromIntegral b) 0 . B.take 4 . B.drop offset
+
+fixedAt :: Int -> ByteString -> Double
+fixedAt offset = (/ 65536) . fromIntegral . B.foldl' (\n b -> n * 256 + fromIntegral b) (0 :: Int32) . B.take 4 . B.drop offset
+
+curveParameters :: ByteString -> Maybe [Double]
+curveParameters tag = case (B.take 4 tag, B.index tag 9) of
+  ("para", 0) -> Just [fixedAt 12 tag]
+  ("para", 3) -> Just [fixedAt (12 + 4 * k) tag | k <- [0 .. 4]]
+  _ -> Nothing
+
+toLinear :: [Double] -> Double -> Double
+toLinear = \case
+  [g, a, b, c, d] -> \x -> if x >= d then (a * x + b) ** g else c * x
+  ps -> (** head ps)
+
+fromLinear :: [Double] -> Double -> Double
+fromLinear = \case
+  [g, a, b, c, d] -> \y -> if y >= c * d then (y ** (1 / g) - b) / a else y / c
+  ps -> (** (1 / head ps))
+
+colorantMatrix :: ByteString -> Maybe [[Double]]
+colorantMatrix profile = transpose <$> mapM (fmap (\tag -> [fixedAt (8 + 4 * k) tag | k <- [0 .. 2]]) . iccTag profile) ["rXYZ", "gXYZ", "bXYZ"]
+
+colorantValues :: ByteString -> Maybe [(Int, Int, Int)]
+colorantValues profile = mapM (fmap (\tag -> let at k = round (65536 * fixedAt (8 + 4 * k) tag) in (at 0, at 1, at 2)) . iccTag profile) ["rXYZ", "gXYZ", "bXYZ"]
+
+convertedColours :: ByteString -> ByteString -> [Word8] -> Maybe [Word8]
+convertedColours source target colours
+  | B.take 4 (B.drop 16 source) == "GRAY" = do
+      from <- iccTag source "kTRC" >>= curveParameters
+      to <- iccTag target "kTRC" >>= curveParameters
+      pure [level $ fromLinear to $ toLinear from $ fromIntegral c / 255 | c <- colours]
+  | otherwise = do
+      from <- iccTag source "rTRC" >>= curveParameters
+      to <- iccTag target "rTRC" >>= curveParameters
+      toXyz <- colorantMatrix source
+      fromXyz <- inverse3 <$> colorantMatrix target
+      pure $ map (level . fromLinear to . max 0 . min 1) $ multiply fromXyz $ multiply toXyz [toLinear from $ fromIntegral c / 255 | c <- colours]
+  where
+    level v = floor (v * 255 + 0.5)
+    multiply m v = [sum $ zipWith (*) row v | row <- m]
+
+inverse3 :: [[Double]] -> [[Double]]
+inverse3 m = [[cofactor j i / determinant | j <- [0 .. 2]] | i <- [0 .. 2]]
+  where
+    at i j = m !! (i `mod` 3) !! (j `mod` 3)
+    cofactor i j = at (i + 1) (j + 1) * at (i + 2) (j + 2) - at (i + 1) (j + 2) * at (i + 2) (j + 1)
+    determinant = sum [at 0 j * cofactor 0 j | j <- [0 .. 2]]
+
+assertConverted :: String -> ByteString -> ByteString -> Samples -> Samples -> IO ()
+assertConverted name source target (layout, w, h, base) (layout', w', h', actual) = do
+  (layout', w', h') @?= (layout, w, h)
+  let colours = if layout == "Y8" then 1 else 3
+      channels = V.length base `div` (w * h)
+      pixels v = [V.toList $ V.slice (i * channels) channels v | i <- [0 .. w * h - 1]]
+      expected = fmap concat $ forM (pixels base) \pixel -> (<> drop colours pixel) <$> convertedColours source target (take colours pixel)
+  expectedSamples <- maybe (assertFailure $ name <> ": profiles without matrices and parametric curves") pure expected
+  let largest = maximum $ 0 : zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int)) expectedSamples (V.toList actual)
+  assertBool (name <> ": samples differ from the conversion by up to " <> show largest) $ largest <= 1
+
+insertJpegSegments :: [(Word8, ByteString)] -> ByteString -> ByteString
+insertJpegSegments segments jpeg = B.take app0End jpeg <> foldMap segment segments <> B.drop app0End jpeg
+  where
+    app0End = 4 + fromIntegral (B.index jpeg 4) * 256 + fromIntegral (B.index jpeg 5)
+    segment (marker, body) = let len = B.length body + 2 in B.pack [0xFF, marker, fromIntegral (len `shiftR` 8), fromIntegral len] <> body
+
+webpWithIcc :: ByteString -> ByteString -> ByteString
+webpWithIcc profile webp = riff [B.take 8 header <> B.singleton (B.index header 8 .|. 0x20) <> B.drop 9 header, chunk "ICCP" profile, B.drop 30 webp]
+  where
+    header = B.take 18 $ B.drop 12 webp
 
 basicTags :: (Int, Int) -> [Int] -> Int -> [(Int, Int, [Int])]
 basicTags (w, h) sampleBits photometric = [(256, 4, [w]), (257, 4, [h]), (258, 3, sampleBits), (262, 3, [photometric]), (277, 3, [length sampleBits])]
