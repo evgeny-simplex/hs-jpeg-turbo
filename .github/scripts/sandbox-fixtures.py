@@ -407,3 +407,8 @@ for path, image, formats, outputs in [(path, chart, ("png", "jpg", "webp", "tiff
                 converted.putalpha(decoded.getchannel("A"))
             with open(os.path.join(out, "colour-reference", f"{name}.{label}.pam"), "wb") as f:
                 f.write(pam(converted.size, converted.convert("RGBA").tobytes()))
+
+with open(os.path.join(skcms_profiles, "color.org", "sRGB_v4_ICC_preference.icc"), "rb") as f:
+    lut_profile = f.read()
+flashes = [Image.new("RGB", (1024, 1024), (255 * (k % 2),) * 3) for k in range(4)]
+flashes[0].save(os.path.join(animations, "flat-lut-profile-1024x1024.webp"), save_all=True, append_images=flashes[1:], duration=100, loop=0, lossless=True, icc_profile=lut_profile)

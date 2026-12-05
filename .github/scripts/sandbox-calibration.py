@@ -163,3 +163,11 @@ for name, photometric, samples, flat in [("logluv", 32845, 3, [0x3E, 0x00, 0x80,
                [b"".join(sgilog_literals([rng.randbytes(1024) for _ in flat]) for _ in range(1024))], tags)
     write_tiff(f"worst-tiff-sgilog-{name}-flat-1024x1024.tiff", 1024, 1024, [32] * samples, photometric, [sgilog_runs(flat, 1024) * 1024], tags)
 write_tiff("worst-tiff-sgilog24-noise-1024x1024.tiff", 1024, 1024, [32] * 3, 32845, [rng.randbytes(1024 * 1024 * 3)], [(259, 3, [34677]), (339, 3, [3] * 3)])
+
+with open(os.path.join("JuicyPixels-sandbox", "guest", "skcms", "profiles", "color.org", "sRGB_v4_ICC_preference.icc"), "rb") as f:
+    lut_profile = f.read()
+write_png("worst-png-rgb8-paeth-zero-lut-profile-2048x2048.png", 2048, 2048, 8, 2, 24, extra=[(b"iCCP", b"sRGB v4 preference\0\0" + zlib.compress(lut_profile))], zero=True)
+flat = Image.new("RGB", (2048, 2048))
+flat.save(os.path.join(calibration, "worst-jpeg-flat-lut-profile-2048x2048.jpg"), quality=100, subsampling=0, icc_profile=lut_profile)
+flat.save(os.path.join(calibration, "worst-webp-lossless-flat-lut-profile-2048x2048.webp"), lossless=True, icc_profile=lut_profile)
+flat.save(os.path.join(calibration, "worst-tiff-deflate-zero-lut-profile-2048x2048.tiff"), compression="tiff_adobe_deflate", icc_profile=lut_profile)
