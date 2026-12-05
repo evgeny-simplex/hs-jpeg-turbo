@@ -876,6 +876,21 @@ headerSize ImageHeader {width, height} = (width, height)
 
 samples :: DynamicImage -> Samples
 samples = \case
+unit_frameErrorEndsSequence :: IO ()
+unit_frameErrorEndsSequence = do
+  first <- webpTestFile "lossless_vec_1_1.webp"
+  second <- webpTestFile "lossless_vec_1_5.webp"
+  let frame duration payload = ((0, 0), (16, 16), 0, duration, payload)
+      frames = [frame 100 $ B.drop 12 first, frame 200 $ B.drop 12 second]
+      broken = frame 300 $ chunk "VP8L" $ B.take 6 $ B.drop 20 first
+      gif = generatedGifs !! 1
+  forM_ [(webpAnimation 0 (16, 16) frames, webpAnimation 0 (16, 16) (frames <> [broken])), (gif, B.take (B.length gif - 100) gif)] \(whole, damaged) -> do
+    (_, played) <- either assertFailure pure =<< sandboxFrames id whole
+    opened <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Animation) damaged
+    shown <- replicateM 5 $ readFrame opened PremultipliedRGBA (framesSize opened)
+    closeFrames opened
+    shown @?= map Right (take 5 $ cycle $ take 2 played)
+
   ImageY8 (Image w h v) -> ("Y8", w, h, v)
   ImageRGB8 (Image w h v) -> ("RGB8", w, h, v)
   ImageRGBA8 (Image w h v) -> ("RGBA8", w, h, v)
