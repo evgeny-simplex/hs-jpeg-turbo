@@ -95,9 +95,15 @@ def tiff_reference(path):
     return None
 
 
+def without_black_point_compensation(profile):
+    return ImageCms.ImageCmsProfile(io.BytesIO(profile[:8] + b"\x02\x40\x00\x00" + profile[12:]))
+
+
 def to_profile(image, profile, target):
-    source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
-    return ImageCms.profileToProfile(image, source, ImageCms.ImageCmsProfile(os.path.join(compact, target)), renderingIntent=ImageCms.Intent.PERCEPTUAL, outputMode=image.mode)
+    with open(os.path.join(compact, target), "rb") as f:
+        output = f.read()
+    return ImageCms.profileToProfile(image, without_black_point_compensation(profile), without_black_point_compensation(output), renderingIntent=ImageCms.Intent.PERCEPTUAL,
+                                     outputMode=image.mode, flags=ImageCms.Flags.NOOPTIMIZE)
 
 
 def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False, tile=None):
