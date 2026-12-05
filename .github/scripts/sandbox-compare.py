@@ -8,6 +8,7 @@ FULL = "16384"
 LARGEST = "4320"
 LIMITS = {-8: "the memory limit"}
 COLOUR_TOLERANCE = 2
+TABLE_SHARE = 0.99
 
 
 def title(size):
@@ -281,7 +282,7 @@ def colours(out, name, references, profiles):
     for file in sorted(os.listdir(references)):
         fixture, label, _ = file.rsplit(".", 2)
         expected.setdefault(fixture, {})[label] = pam(os.path.join(references, file))
-    largest, different = {}, []
+    largest, within, different = {}, [], []
     for fixture, conversions in expected.items():
         output = read(os.path.join(directory, f"{fixture}.out"))
         target = fixture.rsplit("-to-", 1)[1].split(".")[0]
@@ -295,12 +296,20 @@ def colours(out, name, references, profiles):
         else:
             labels = [target] if target != "any" else [converted] if converted != "kept" else list(conversions)
             samples = rgba(output)
-            largest[fixture] = min(max(abs(a - b) for a, b in zip(samples, conversions[label][1])) for label in labels)
+            label = min(labels, key=lambda label: max(abs(a - b) for a, b in zip(samples, conversions[label][1])))
+            differences = [abs(a - b) for a, b in zip(samples, conversions[label][1])]
+            largest[fixture] = max(differences)
             if largest[fixture] > COLOUR_TOLERANCE:
-                different.append(f"{fixture}: {'kept' if converted == 'kept' else f'converted into {converted}'}, samples differ by up to {largest[fixture]}")
-    print(f"- sandbox, full size: {len(largest) - sum(1 for d in largest.values() if d > COLOUR_TOLERANCE)} of {len(expected)} pictures with colour profiles within {COLOUR_TOLERANCE} of the conversions of Pillow's ImageCms; "
+                share = sum(1 for d in differences if d <= COLOUR_TOLERANCE) / len(differences)
+                pixel = differences.index(largest[fixture]) // 4
+                note = (f"{fixture}: {'kept' if converted == 'kept' else f'converted into {converted}'}, {share:.2%} of the samples within {COLOUR_TOLERANCE}, "
+                        f"up to {largest[fixture]} at ({pixel % output['size'][0]}, {pixel // output['size'][0]}): {tuple(samples[4 * pixel : 4 * pixel + 4])}, "
+                        f"ImageCms {tuple(conversions[label][1][4 * pixel : 4 * pixel + 4])}")
+                (within if target == "any" and share >= TABLE_SHARE else different).append(note)
+    print(f"- sandbox, full size: {len(expected) - len(different)} of {len(expected)} pictures with colour profiles equal to the conversions of Pillow's ImageCms within {COLOUR_TOLERANCE}, "
+          f"those with tables at {TABLE_SHARE:.0%} of their samples, as skcms interpolates tables multilinearly and Little CMS tetrahedrally; "
           + ", ".join(f"{n} within {d}" for d, n in sorted(collections.Counter(largest.values()).items())))
-    for note in different:
+    for note in within + different:
         print(f"  - {note}")
     return 1 if different else 0
 
