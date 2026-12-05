@@ -68,3 +68,14 @@ unsigned long rgb_jpeg(const unsigned char *pixels, int width, int height, int r
   encoder.cinfo.restart_in_rows = restart_rows;
   return finish_jpeg(&encoder, pixels);
 }
+
+unsigned long cmyk_jpeg(const unsigned char *pixels, int width, int height, int ycck, unsigned char **jpeg)
+{
+  Encoder encoder;
+
+  start_jpeg(&encoder, jpeg, width, height, 4, JCS_CMYK);
+  if (ycck)
+    jpeg_set_colorspace(&encoder.cinfo, JCS_YCCK);
+  jpeg_set_quality(&encoder.cinfo, 90, TRUE);
+  return finish_jpeg(&encoder, pixels);
+}

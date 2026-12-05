@@ -144,6 +144,24 @@ unit_jpegWarnings = do
   assertBool "JPEG with restart markers refused" $ isRight expectedRestarts
   decode strayBytes >>= (@?= expectedRestarts)
 
+unit_jpegAdobeCmyk :: IO ()
+unit_jpegAdobeCmyk = forM_ [("Adobe transform 0, CMYK", 0), ("Adobe transform 2, YCCK", 1)] \(name, ycck) -> do
+  let inks = [(0, 200, 255, 40), (180, 30, 90, 0)] :: [(Int, Int, Int, Int)]
+      stored ink = fromIntegral $ 255 - ink
+      adobe = generateImage (\x _ -> let (c, m, y, k) = inks !! (x `div` 16) in PixelCMYK8 (stored c) (stored m) (stored y) (stored k)) 32 16
+      expected = [[(255 - v) * (255 - k) `div` 255 | v <- [c, m, y]] | (c, m, y, k) <- inks]
+      centres pixels channels = [[fromIntegral $ pixels V.! ((8 * 32 + x) * channels + i) | i <- [0 .. 2]] | x <- [8, 24]]
+      close shown = and $ zipWith (\a e -> abs (a - e) <= 3) (concat shown) (concat expected)
+  jpeg <- V.unsafeWith (imageData adobe) \pixels -> cJpeg $ cmykJpeg pixels 32 16 ycck
+  (_, image, _) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) jpeg
+  frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) jpeg
+  frame <- either assertFailure (pure . fst) =<< readFrame frames PremultipliedRGBA (32, 16)
+  closeFrames frames
+  let imageColours = centres (imageData $ JP.convertRGB8 image) 3
+      frameColours = centres frame 4
+  assertBool (name <> ": image colours " <> show imageColours <> ", expected " <> show expected) $ close imageColours
+  assertBool (name <> ": frame colours " <> show frameColours <> ", expected " <> show expected) $ close frameColours
+
 unit_jpegMalformed :: IO ()
 unit_jpegMalformed = do
   jpeg <- encodeRGB 100 Nothing jpegImage
@@ -1099,6 +1117,8 @@ foreign import ccall "progressive_jpeg" progressiveJpeg :: Ptr (Ptr CUChar) -> I
 foreign import ccall "lossless_jpeg" losslessJpeg :: Ptr (Ptr CUChar) -> IO CULong
 
 foreign import ccall "rgb_jpeg" rgbJpeg :: Ptr Word8 -> CInt -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
+
+foreign import ccall "cmyk_jpeg" cmykJpeg :: Ptr Word8 -> CInt -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
 
 baselineJpeg :: Int -> Image PixelRGB8 -> IO ByteString
 baselineJpeg restartRows Image {imageWidth, imageHeight, imageData} =
