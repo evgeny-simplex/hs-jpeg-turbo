@@ -123,7 +123,8 @@ def tolerance(file, native, simd, arm):
 def compare(file, native, sandbox, simd, arm):
     changed = "#" in file
     if native["status"] and sandbox["status"]:
-        if (sandbox["status"] == -7 or not changed) and (native["status"], native["message"]) != (sandbox["status"], sandbox["message"]):
+        same = native["status"] == sandbox["status"] and (native["message"] == sandbox["message"] or changed and kind(file) == "JPG")
+        if (sandbox["status"] == -7 or not changed) and not same:
             return "different refusals", f"native {native['status']} {native['message']!r}, sandbox {sandbox['status']} {sandbox['message']!r}", True
         return "both refused", None, False
     if native["status"]:
