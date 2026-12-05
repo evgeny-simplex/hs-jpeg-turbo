@@ -7,6 +7,8 @@ static struct {
   Animation animation;
   uint32_t width;
   uint32_t height;
+  uint32_t length;
+  uint32_t shown;
   uint8_t *pixels;
 } frames;
 
@@ -149,7 +151,7 @@ void frames_still(Image *image, uint32_t width, uint32_t height)
   image->pixels = NULL;
 }
 
-const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata)
+const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, Image *metadata)
 {
   const char *error;
 
@@ -159,11 +161,18 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
                                  : "invalid decode options";
   frames.width = width;
   frames.height = height;
+  frames.length = length;
   if (!error && (width != frames.animation.width || height != frames.animation.height) && !(frames.pixels = malloc((size_t)width * height * 4))) {
     frames_close();
     error = "image is too large";
   }
   return error;
+}
+
+static void restart_frames(void)
+{
+  frames.animation.rewind(frames.animation.state);
+  frames.shown = 0;
 }
 
 const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration)
@@ -175,10 +184,16 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
   *duration = 0;
   if (!frames.animation.next)
     return NULL;
-  if (restart)
-    frames.animation.rewind(frames.animation.state);
-  if ((error = frames.animation.next(frames.animation.state, &canvas, duration)))
+  if (restart || frames.shown == frames.length)
+    restart_frames();
+  if ((error = frames.animation.next(frames.animation.state, &canvas, duration)) && frames.shown > 0) {
+    frames.length = frames.shown;
+    restart_frames();
+    error = frames.animation.next(frames.animation.state, &canvas, duration);
+  }
+  if (error)
     return error;
+  frames.shown++;
   if (!frames.pixels) {
     *pixels = canvas;
     return NULL;

@@ -452,7 +452,7 @@ static void open_frames(const uint8_t *data, size_t size, const Request *request
   if (!error) {
     output_size(r->format, r->image_width, r->image_height, request, &r->width, &r->height);
     if (a->frames > 1)
-      error = frames_animate(data, size, r->format, r->width, r->height, &image);
+      error = frames_animate(data, size, r->format, r->width, r->height, a->frames, &image);
     else if (!(error = native_decode(r->format, data, size, r->width, r->height, 1, &image)))
       frames_still(&image, r->width, r->height);
   }

@@ -19,7 +19,6 @@ typedef struct {
   uint32_t width;
   uint32_t height;
   uint64_t frames;
-  uint64_t index;
   wuffs_base__rect_ie_u32 shown;
   wuffs_base__animation_disposal disposal;
 } Gif;
@@ -118,7 +117,6 @@ static void rewind_frames(void *state)
 
   reset(gif, &image);
   memset(gif->canvas, 0, (size_t)gif->width * gif->height * 4);
-  gif->index = 0;
   gif->disposal = WUFFS_BASE__ANIMATION_DISPOSAL__NONE;
 }
 
@@ -128,8 +126,6 @@ static const char *next_frame(void *state, const uint8_t **canvas, uint32_t *dur
   wuffs_base__frame_config frame;
   wuffs_base__status status;
 
-  if (gif->index == gif->frames)
-    rewind_frames(gif);
   if (gif->disposal == WUFFS_BASE__ANIMATION_DISPOSAL__RESTORE_BACKGROUND)
     clear_shown(gif);
   else if (gif->disposal == WUFFS_BASE__ANIMATION_DISPOSAL__RESTORE_PREVIOUS)
@@ -147,7 +143,6 @@ static const char *next_frame(void *state, const uint8_t **canvas, uint32_t *dur
   status = wuffs_gif__decoder__decode_frame(&gif->decoder, &gif->buffer, &gif->source, WUFFS_BASE__PIXEL_BLEND__SRC_OVER, wuffs_base__empty_slice_u8(), NULL);
   if (wuffs_base__status__is_error(&status))
     return wuffs_base__status__message(&status);
-  gif->index++;
   *duration = (uint32_t)((uint64_t)wuffs_base__frame_config__duration(&frame) / WUFFS_BASE__FLICKS_PER_MILLISECOND);
   *canvas = gif->canvas;
   return NULL;

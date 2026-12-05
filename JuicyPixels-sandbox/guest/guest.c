@@ -165,7 +165,7 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
     if (!error)
       frames_still(&image, width, height);
   } else {
-    error = frames_animate(bytes, size, image_format(bytes, size), width, height, &image);
+    error = frames_animate(bytes, size, image_format(bytes, size), width, height, header.frames, &image);
   }
   start.message = ADDRESS(error);
   start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;

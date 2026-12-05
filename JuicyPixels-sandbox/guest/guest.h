@@ -63,7 +63,7 @@ const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t
 
 void frames_still(Image *image, uint32_t width, uint32_t height);
 
-const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, Image *metadata);
+const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, Image *metadata);
 
 const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration);
 

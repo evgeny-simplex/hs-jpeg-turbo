@@ -159,8 +159,6 @@ static const char *next_frame(void *state, const uint8_t **canvas, uint32_t *dur
   uint8_t *pixels;
   int timestamp;
 
-  if (!WebPAnimDecoderHasMoreFrames(animated->decoder))
-    rewind_animation(animated);
   if (!WebPAnimDecoderGetNext(animated->decoder, &pixels, &timestamp))
     return "invalid WebP frame";
   *duration = (uint32_t)timestamp - animated->timestamp;
