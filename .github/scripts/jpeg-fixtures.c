@@ -81,10 +81,10 @@ int main(int argc, char **argv)
     const unsigned char *p = source.rgb + i * 3;
 
     source.grey[i] = (unsigned char)((p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8);
-    source.cmyk[i * 4] = (unsigned char)(255 - p[0]);
-    source.cmyk[i * 4 + 1] = (unsigned char)(255 - p[1]);
-    source.cmyk[i * 4 + 2] = (unsigned char)(255 - p[2]);
-    source.cmyk[i * 4 + 3] = (unsigned char)((255 - source.grey[i]) / 2);
+    source.cmyk[i * 4] = p[0];
+    source.cmyk[i * 4 + 1] = p[1];
+    source.cmyk[i * 4 + 2] = p[2];
+    source.cmyk[i * 4 + 3] = (unsigned char)(255 - (255 - source.grey[i]) / 2);
   }
   compress(&source, "turbojpeg-ycck-444.jpg", TJPF_CMYK, TJSAMP_444, -1, 0, 0, 0);
   compress(&source, "turbojpeg-ycck-420-progressive.jpg", TJPF_CMYK, TJSAMP_420, -1, 1, 0, 0);
