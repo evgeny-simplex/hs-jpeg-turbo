@@ -444,6 +444,9 @@ static int guarded(sandbox *session, Call call, void *argument)
   int status = 0;
 
   set_current(session);
+  session->grow_failed = 0;
+  if (session->message_address != 0 && in_memory(session, session->message_address, 1))
+    session->env.memory.data[session->message_address] = 0;
   session->jump.initialized = true;
   if (WASM_RT_SETJMP_TRAP_SETBUF(session->jump.buffer) == 0)
     call(session, argument);
