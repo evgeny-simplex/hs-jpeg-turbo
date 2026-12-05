@@ -120,7 +120,8 @@ unit_jpegTruncated = do
       headerEnd = scanStart jpeg
       row (_, w, _, v) y = V.slice (y * w * 3) (w * 3) v
   full <- decode jpeg >>= either assertFailure pure
-  forM_ [2, markerOffset "\xFF\xDA" jpeg] \size -> decode (B.take size jpeg) >>= (@?= Left "no image in JPEG")
+  decode (B.take 2 jpeg) >>= (@?= Left "no image in JPEG")
+  decode (B.take (markerOffset "\xFF\xDA" jpeg) jpeg) >>= (@?= Left "Invalid JPEG file structure: missing SOS marker")
   decode (B.take (B.length jpeg - 1) jpeg) >>= (@?= Right full)
   received <- decode (B.take (headerEnd + (B.length jpeg - headerEnd) `div` 2) jpeg) >>= either assertFailure pure
   map (row received) [0 .. 7] @?= map (row full) [0 .. 7]
