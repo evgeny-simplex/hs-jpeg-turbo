@@ -9,6 +9,7 @@ static struct {
   uint32_t height;
   uint32_t length;
   uint32_t shown;
+  int converted;
   uint8_t *pixels;
 } frames;
 
@@ -162,7 +163,8 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
   frames.width = width;
   frames.height = height;
   frames.length = length;
-  if (!error && (width != frames.animation.width || height != frames.animation.height) && !(frames.pixels = malloc((size_t)width * height * 4))) {
+  frames.converted = !error && colour_prepare(metadata, LAYOUT_RGBA8_PREMULTIPLIED);
+  if (!error && (frames.converted || width != frames.animation.width || height != frames.animation.height) && !(frames.pixels = malloc((size_t)width * height * 4))) {
     frames_close();
     error = "image is too large";
   }
@@ -198,5 +200,11 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
     *pixels = canvas;
     return NULL;
   }
-  return scale_pixels(canvas, frames.animation.width, frames.animation.height, frames.pixels, frames.width, frames.height);
+  if (frames.width == frames.animation.width && frames.height == frames.animation.height)
+    memcpy(frames.pixels, canvas, (size_t)frames.width * frames.height * 4);
+  else if ((error = scale_pixels(canvas, frames.animation.width, frames.animation.height, frames.pixels, frames.width, frames.height)))
+    return error;
+  if (frames.converted)
+    colour_apply(frames.pixels, (size_t)frames.width * frames.height);
+  return NULL;
 }

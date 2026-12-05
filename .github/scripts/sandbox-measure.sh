@@ -16,6 +16,7 @@ spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
 tiff=$package/guest/libtiff
 zlib=$package/guest/zlib
+skcms=$package/guest/skcms
 arm=false
 case $(uname -m) in
   aarch64 | arm*) arm=true ;;
@@ -75,14 +76,15 @@ build() {
     arm*) arch=arm ;;
   esac
   if [ "$variant" = native ]; then
-    local jpeg_sources png_sources webp_sources neon_sources tiff_sources zlib_sources
+    local jpeg_sources png_sources webp_sources neon_sources tiff_sources zlib_sources skcms_sources
     jpeg_sources=$(jpeg_native $arch | sed "s|^|$root/|")
     neon_sources=$(jpeg_neon | sed "s|^|$root/|")
     png_sources=$(sed "s|^|$root/|" $package/guest/libspng.txt)
     webp_sources=$(sed "s|^|$root/|" $package/guest/libwebp.txt)
     tiff_sources=$(sed "s|^|$root/|" $package/guest/libtiff.txt)
     zlib_sources=$(sed "s|^|$root/|" $package/guest/zlib.txt)
-    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff" "$out/obj-zlib"
+    skcms_sources=$(sed "s|^|$root/|" $package/guest/skcms.txt)
+    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff" "$out/obj-zlib" "$out/obj-skcms"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
       -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
     if [ $arch = arm ]; then
@@ -97,6 +99,9 @@ build() {
     (cd "$out/obj-tiff" && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -I "$root/$zlib" -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" \
       -c $tiff_sources "$root/$package/guest/tiff.c") &
     (cd "$out/obj-zlib" && $command -DNO_GZIP -c $zlib_sources) &
+    (cd "$out/obj-skcms" && $command -ffp-contract=off -fno-exceptions -fno-rtti -fno-threadsafe-statics -DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -DSKCMS_FORCE_BASELINE \
+      -DSKCMS_DISABLE_HSW -DSKCMS_DISABLE_SKX -c $skcms_sources && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$skcms" \
+      -c "$root/$package/guest/colour.c") &
     wait
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*

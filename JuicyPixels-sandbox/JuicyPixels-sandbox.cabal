@@ -3,12 +3,12 @@ cabal-version: 3.0
 name:           JuicyPixels-sandbox
 version:        0.1.0.0
 synopsis:       JPEG, PNG, WebP, GIF, BMP and TIFF decoding in a WebAssembly sandbox
-description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs, libtiff and zlib compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode and each frame.
+description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs, libtiff and zlib, with colours of ICC profiles converted to sRGB or Display P3 by skcms, compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode and each frame.
 category:       Codec, Image
 author:         simplex.chat
 maintainer:     chat@simplex.chat
 copyright:      2026 SimpleX Chat Ltd
-license:        BSD-3-Clause AND Apache-2.0 AND MIT AND IJG AND Zlib AND BSD-2-Clause AND libtiff
+license:        BSD-3-Clause AND Apache-2.0 AND MIT AND IJG AND Zlib AND BSD-2-Clause AND libtiff AND CC0-1.0
 license-files:
     LICENSE
     cbits/wasm2c/LICENSE
@@ -26,6 +26,8 @@ license-files:
     cbits/licenses/libtiff/LICENSE.md
     cbits/licenses/libtiff/NOTICES
     cbits/licenses/zlib/LICENSE
+    cbits/licenses/skcms/LICENSE
+    cbits/licenses/compact-icc-profiles/license
 build-type:     Simple
 extra-source-files:
     CHANGELOG.md

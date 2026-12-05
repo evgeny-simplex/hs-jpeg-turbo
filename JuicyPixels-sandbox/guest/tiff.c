@@ -583,5 +583,7 @@ const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t
     error = has_float_samples(tif) ? float_pixels(tif, image, *width, *height) : rgba_pixels(tif, image, *width, *height);
   if (tif)
     TIFFClose(tif);
+  if (!error)
+    colour_convert(image, (size_t)*width * *height);
   return error;
 }

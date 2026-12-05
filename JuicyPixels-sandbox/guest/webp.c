@@ -135,6 +135,7 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
   if (!error) {
     read_chunk(demux, "ICCP", &image->icc, &image->icc_size);
     read_chunk(demux, "EXIF", &image->exif, &image->exif_size);
+    colour_convert(image, (size_t)width * height);
   }
   WebPDemuxDelete(demux);
   return error;

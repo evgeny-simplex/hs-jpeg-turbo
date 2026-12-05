@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include "guest.h"
 #include "turbojpeg.h"
 
@@ -47,6 +48,38 @@ const char *jpeg_header(const uint8_t *data, size_t size, uint32_t *width, uint3
   return error;
 }
 
+static const char *read_icc_profile(const uint8_t *data, size_t size, Image *image)
+{
+  const uint8_t *chunks[256] = {0};
+  size_t lengths[256], total = 0, offset = 2, length, at;
+  uint32_t count = 0, found = 0, n;
+  uint8_t *profile;
+
+  while (offset + 4 <= size && data[offset] == 0xFF && data[offset + 1] != 0xDA) {
+    length = (size_t)data[offset + 2] << 8 | data[offset + 3];
+    if (data[offset + 1] == 0xE2 && length >= 16 && size - offset - 4 >= 14 && !memcmp(data + offset + 4, "ICC_PROFILE", 12)) {
+      n = data[offset + 16];
+      count = found ? count : data[offset + 17];
+      if (n == 0 || n > count || data[offset + 17] != count || chunks[n])
+        return NULL;
+      chunks[n] = data + offset + 18;
+      lengths[n] = (length - 2 < size - offset - 4 ? length - 2 : size - offset - 4) - 14;
+      total += lengths[n];
+      found++;
+    }
+    offset += 2 + length;
+  }
+  if (found == 0 || found != count || total == 0)
+    return NULL;
+  if (!(profile = malloc(total)))
+    return "image is too large";
+  for (at = 0, n = 1; n <= count; at += lengths[n], n++)
+    memcpy(profile + at, chunks[n], lengths[n]);
+  image->icc = profile;
+  image->icc_size = total;
+  return NULL;
+}
+
 static int scaled_size(int w, int h, uint32_t width, uint32_t height)
 {
   int d;
@@ -84,5 +117,7 @@ const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32
         image->pixels[i] = (uint8_t)~image->pixels[i];
   }
   tjDestroy(tj);
+  if (!error && !(error = read_icc_profile(data, size, image)))
+    colour_convert(image, (size_t)width * height);
   return error;
 }

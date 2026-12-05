@@ -212,10 +212,10 @@ jobs:
         with:
           submodules: true
 
-      - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, and the SSE2 headers and licence of Emscripten 6.0.13
+      - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
         run: |
           tools=$RUNNER_TEMP/tools
-          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten"
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
           curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
           curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
           curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
@@ -225,6 +225,9 @@ jobs:
             curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
           done
           curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
           sha256sum --check <<EOF
           b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
           b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b  $tools/wasi-libc/musl-COPYRIGHT
@@ -234,6 +237,10 @@ jobs:
           9d3ebd5ec58e07bc97a788cd0ef21559adcbbc5f11bb779eb1864f45f8d167b9  $tools/emscripten/xmmintrin.h
           ca357b61aa173bd5e617bc0b149c0165b57d21210787eeff5367175dfe63c947  $tools/emscripten/emmintrin.h
           620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86  $tools/emscripten/LICENSE
+          c56e1685d888f5edb92fe07f2750f387f8fe8e91b32ff8fb0b56bfbbb9458353  $tools/compact-icc-profiles/sRGB-v4.icc
+          cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d  $tools/compact-icc-profiles/DisplayP3-v4.icc
+          00c0f94e09127520a17dc0e1d9264b5702081d96dbdb1549ee88e3631ce42a9d  $tools/compact-icc-profiles/sGrey-v4.icc
+          469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9  $tools/compact-icc-profiles/license
           EOF
           tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
           tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
@@ -244,6 +251,7 @@ jobs:
             echo "WABT=$tools/wabt"
             echo "WABT_SRC=$tools/wabt-src"
             echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
           } >> "$GITHUB_ENV"
 
       - name: Compile the decoders to WebAssembly, add budget checks and translate them to C
@@ -253,12 +261,14 @@ jobs:
         if: always()
         with:
           name: sandbox-generated
-          path: JuicyPixels-sandbox/cbits
+          path: |
+            JuicyPixels-sandbox/cbits
+            JuicyPixels-sandbox/guest/profiles.h
 
       - name: Compare the generated files with the committed files
         run: |
-          git add --intent-to-add JuicyPixels-sandbox/cbits
-          git diff --stat --exit-code -- JuicyPixels-sandbox/cbits
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
 
   build-full:
     name: ${{ matrix.os }}, GHC ${{ matrix.ghc }}
@@ -462,11 +472,11 @@ jobs:
           name: sandbox-fixtures
           path: ${{ runner.temp }}/sandbox-fixtures
 
-      - name: Install clang and the armv7 cross compiler
+      - name: Install clang and the armv7 cross compilers of C and C++
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang gcc-arm-linux-gnueabihf
+          sudo apt-get install -y clang gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
       - uses: simplex-chat/setup-haskell-action@v2
         if: runner.os == 'Windows'

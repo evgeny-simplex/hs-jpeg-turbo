@@ -19,3 +19,6 @@
 [submodule "JuicyPixels-sandbox/guest/zlib"]
 	path = JuicyPixels-sandbox/guest/zlib
 	url = https://github.com/madler/zlib
+[submodule "JuicyPixels-sandbox/guest/skcms"]
+	path = JuicyPixels-sandbox/guest/skcms
+	url = https://skia.googlesource.com/skcms

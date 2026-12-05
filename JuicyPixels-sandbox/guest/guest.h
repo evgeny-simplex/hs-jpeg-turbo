@@ -61,6 +61,12 @@ const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32
 
 const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height);
 
+int colour_prepare(Image *image, uint32_t layout);
+
+void colour_apply(uint8_t *pixels, size_t count);
+
+void colour_convert(Image *image, size_t count);
+
 void frames_still(Image *image, uint32_t width, uint32_t height);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, Image *metadata);

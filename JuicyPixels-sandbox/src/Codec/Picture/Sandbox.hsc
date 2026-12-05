@@ -40,14 +40,13 @@ module Codec.Picture.Sandbox
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError)
-import Control.Monad (forM, guard, when)
+import Control.Monad (forM, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
 import Data.Maybe (listToMaybe)
-import Data.List (sortOn)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
@@ -261,27 +260,15 @@ peekBytes record peekAddress peekSize = do
     else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
 imageMetadata :: ImageFormat -> ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
-imageMetadata format input icc tiff = case format of
-  JPEG -> Metadata {iccProfile = jpegIccProfile segments, exif = jpegExif input}
-  TIFF -> Metadata {iccProfile = icc, exif = Just input}
-  _ -> Metadata {iccProfile = icc, exif = tiff}
+imageMetadata format input icc tiff = Metadata {iccProfile = icc, exif}
   where
-    segments = jpegSegments $ B.drop 2 input
+    exif = case format of
+      JPEG -> jpegExif input
+      TIFF -> Just input
+      _ -> tiff
 
 jpegExif :: ByteString -> Maybe ByteString
 jpegExif input = listToMaybe [B.drop 6 segment | (0xE1, segment) <- jpegSegments $ B.drop 2 input, "Exif\0\0" `B.isPrefixOf` segment]
-
-jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
-jpegIccProfile segments = do
-  chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk (take 256 iccSegments)
-  let profile = B.concat [chunk | (_, _, chunk) <- chunks]
-  guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
-  pure profile
-  where
-    iccSegments = [segment | (0xE2, segment) <- segments, "ICC_PROFILE\0" `B.isPrefixOf` segment]
-    iccChunk segment
-      | B.length segment < 14 = Nothing
-      | otherwise = Just (fromIntegral $ B.index segment 12, fromIntegral $ B.index segment 13, B.drop 14 segment)
 
 jpegSegments :: ByteString -> [(Word8, ByteString)]
 jpegSegments s

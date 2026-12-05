@@ -79,5 +79,7 @@ const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   if (!error)
     error = read_icc_profile(ctx, image);
   spng_ctx_free(ctx);
+  if (!error)
+    colour_convert(image, (size_t)width * height);
   return error;
 }
