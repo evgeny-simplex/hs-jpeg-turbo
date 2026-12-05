@@ -113,7 +113,7 @@ const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32
     else if (tjDecompress2(tj, data, (unsigned long)size, image->pixels, (int)width, 0, (int)height, format, TJFLAG_LIMITSCANS) &&
              tj3GetErrorCode(tj) != TJERR_WARNING)
       error = guest_message(tjGetErrorStr2(tj));
-    else if (colorspace == TJCS_YCCK)
+    else if (format == TJPF_CMYK)
       for (i = 0; i < bytes; i++)
         image->pixels[i] = (uint8_t)~image->pixels[i];
   }
