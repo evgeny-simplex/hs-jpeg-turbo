@@ -15,7 +15,7 @@ static const char *open_decoder(const uint8_t *data, size_t size, spng_ctx **ctx
   if (!(*ctx = spng_ctx_new(0)))
     return "out of memory";
   if ((rc = spng_set_png_buffer(*ctx, data, size)) || (rc = spng_set_image_limits(*ctx, SANDBOX_MAX_SIDE, SANDBOX_MAX_SIDE)) ||
-      (rc = spng_set_chunk_limits(*ctx, 1048576, 64 * 1048576)) || (rc = spng_get_ihdr(*ctx, ihdr)))
+      (rc = spng_set_chunk_limits(*ctx, 64 * 1048576, 64 * 1048576)) || (rc = spng_get_ihdr(*ctx, ihdr)))
     return spng_error(rc);
   return NULL;
 }
