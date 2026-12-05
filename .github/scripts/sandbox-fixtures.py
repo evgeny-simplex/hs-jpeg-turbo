@@ -99,11 +99,26 @@ def without_black_point_compensation(profile):
     return ImageCms.ImageCmsProfile(io.BytesIO(profile[:8] + b"\x02\x40\x00\x00" + profile[12:]))
 
 
+def lut16_lab_as_v4(profile):
+    data = bytearray(profile)
+    tables = set()
+    for k in range(int.from_bytes(profile[128:132], "big")):
+        signature, offset, _ = struct.unpack(">4sII", profile[132 + 12 * k : 144 + 12 * k])
+        if profile[20:24] == b"Lab " and signature in (b"A2B0", b"A2B1") and profile[offset : offset + 4] == b"mft2" and offset not in tables:
+            tables.add(offset)
+            inputs, outputs, points = profile[offset + 8 : offset + 11]
+            input_entries, output_entries = struct.unpack(">HH", profile[offset + 48 : offset + 52])
+            start = offset + 52 + 2 * input_entries * inputs + 2 * points**inputs * outputs
+            for at in range(start, start + 2 * output_entries * outputs, 2):
+                data[at : at + 2] = round(int.from_bytes(profile[at : at + 2], "big") * 65280 / 65535).to_bytes(2, "big")
+    return bytes(data)
+
+
 def to_profile(image, profile, target):
     with open(os.path.join(compact, target), "rb") as f:
         output = f.read()
-    return ImageCms.profileToProfile(image, without_black_point_compensation(profile), without_black_point_compensation(output), renderingIntent=ImageCms.Intent.PERCEPTUAL,
-                                     outputMode=image.mode, flags=ImageCms.Flags.NOOPTIMIZE)
+    return ImageCms.profileToProfile(image, without_black_point_compensation(lut16_lab_as_v4(profile)), without_black_point_compensation(output),
+                                     renderingIntent=ImageCms.Intent.PERCEPTUAL, outputMode=image.mode, flags=ImageCms.Flags.NOOPTIMIZE)
 
 
 def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False, tile=None):
