@@ -35,7 +35,7 @@ conformance_animations=
 animations=
 if [ "${BUILD_ONLY:-}" != 1 ]; then
   conformance=$(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp "$FIXTURES"/generated/* "$FIXTURES"/bmp/* \
-    "$FIXTURES"/tiff/*)
+    "$FIXTURES"/tiff/* "$FIXTURES"/colour/*)
   corpus="$conformance $(ls "$FIXTURES"/workloads/*)"
   changed=$(ls $jpeg/mozjpeg/testimages/testorig.jpg $jpeg/mozjpeg/testimages/testimgari.jpg $spng/libspng/tests/images/basn6a08.png \
     $spng/libspng/tests/images/basi6a16.png "$FIXTURES"/webp/test.webp "$FIXTURES"/webp/lossless1.webp "$FIXTURES"/bmp/pal4rletrns.bmp \
@@ -217,7 +217,7 @@ for config in "$@"; do
   fi
   check sandbox "$name"
   {
-    echo "### $platform, $name: sandbox outputs compared with the reference, the committed refusals, the native outputs, the md5s of the test data and the reference images of BMP Suite, Pillow and ImageIO"
+    echo "### $platform, $name: sandbox outputs compared with the reference, the committed refusals, the native outputs, the md5s of the test data, the reference images of BMP Suite, Pillow and ImageIO, and the colour conversions of Pillow's ImageCms"
     echo
     if [ "${RUNNER_OS:-}" != Windows ]; then
       echo "- decodes and stops on a thread with a stack of $SANDBOX_STACK_KB KiB"
@@ -234,6 +234,7 @@ for config in "$@"; do
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/bmp-reference" "BMP Suite"
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/tiff-reference" "Pillow 11.3.0"
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/imageio-reference" "ImageIO of macOS"
+    expect $python -I .github/scripts/sandbox-compare.py colours "$out" "$name" "$FIXTURES/colour-reference" "$FIXTURES/colour-profiles"
     echo
     echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo

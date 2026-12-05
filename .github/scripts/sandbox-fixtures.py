@@ -1,3 +1,4 @@
+import io
 import itertools
 import os
 import random
@@ -8,9 +9,9 @@ import subprocess
 import sys
 import zlib
 
-from PIL import Image
+from PIL import Image, ImageCms
 
-photo, logo, icc, bmpsuite, tiffcp, out, work = sys.argv[1:]
+photo, logo, icc, bmpsuite, tiffcp, compact, out, work = sys.argv[1:]
 workloads = os.path.join(out, "workloads")
 largest = os.path.join(out, "largest")
 generated = os.path.join(out, "generated")
@@ -86,9 +87,17 @@ def tiff_reference(path):
             return None
         if image.mode == "CMYK":
             return image.size, b"".join(bytes([(255 - v) * (255 - k) // 255 for v in (c, m, y)] + [255]) for c, m, y, k in image.getdata())
+        if image.mode in ("L", "LA") and image.info.get("icc_profile", b"")[16:20] == b"GRAY":
+            grey = to_profile(image.getchannel("L"), image.info["icc_profile"], "sGrey-v4.icc")
+            return image.size, (Image.merge("LA", (grey, image.getchannel("A"))) if image.mode == "LA" else grey).convert("RGBA").tobytes()
         if image.mode in ("1", "L", "LA", "P", "RGB", "RGBA", "RGBX"):
             return image.size, image.convert("RGBA").tobytes()
     return None
+
+
+def to_profile(image, profile, target):
+    source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+    return ImageCms.profileToProfile(image, source, ImageCms.ImageCmsProfile(os.path.join(compact, target)), renderingIntent=ImageCms.Intent.PERCEPTUAL, outputMode=image.mode)
 
 
 def write_float_tiff(path, size, bits, photometric, pixels, tags=(), separate=False, tile=None):
@@ -329,3 +338,72 @@ moving = [Image.new("RGBA", mark.size) for _ in range(10)]
 for k, frame in enumerate(moving):
     frame.paste(mark.resize((mark.width // 2, mark.height // 2)), (k * 80, k * 20))
 moving[0].save(os.path.join(animations, "logo-1630x466-alpha.webp"), save_all=True, append_images=moving[1:], duration=[0, 10, 20, 100] * 2 + [5, 7], loop=0, quality=90)
+
+
+def profile_tags(profile):
+    tags = {}
+    for k in range(int.from_bytes(profile[128:132], "big")):
+        signature, offset, size = struct.unpack(">4sII", profile[132 + 12 * k : 144 + 12 * k])
+        tags[signature] = profile[offset : offset + size]
+    return tags
+
+
+def colorant_matrix(profile):
+    tags = profile_tags(profile)
+    return [[struct.unpack(">i", tags[c + b"XYZ"][8 + 4 * i : 12 + 4 * i])[0] / 65536 for c in (b"r", b"g", b"b")] for i in range(3)]
+
+
+def inverse3(m):
+    cofactor = lambda i, j: m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3] - m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3]
+    determinant = sum(m[0][j] * cofactor(0, j) for j in range(3))
+    return [[cofactor(j, i) / determinant for j in range(3)] for i in range(3)]
+
+
+def srgb_encoded(linear):
+    magnitude = abs(linear)
+    encoded = 12.92 * magnitude if magnitude <= 0.0031308 else 1.055 * magnitude ** (1 / 2.4) - 0.055
+    return encoded if linear >= 0 else -encoded
+
+
+def target_of(profile, srgb):
+    if profile[16:20] == b"GRAY":
+        return "grey"
+    tags = profile_tags(profile)
+    if b"A2B0" in tags or b"A2B1" in tags:
+        return "any"
+    to_xyz, from_xyz = colorant_matrix(profile), inverse3(colorant_matrix(srgb))
+    for corner in [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 0)]:
+        xyz = [sum(row[c] * corner[c] for c in range(3)) for row in to_xyz]
+        if any(not -0.5 / 255 <= srgb_encoded(sum(row[c] * xyz[c] for c in range(3))) <= 1 + 0.5 / 255 for row in from_xyz):
+            return "p3"
+    return "srgb"
+
+
+colours = os.path.join(out, "colour")
+with open(os.path.join(compact, "sRGB-v4.icc"), "rb") as f:
+    srgb_v4 = f.read()
+chart = Image.frombytes("HSV", (64, 48), bytes(v for y in range(48) for x in range(64) for v in (x * 4, 255 - (y % 24) * 8, 255 if y < 24 else 255 - (y - 24) * 8))).convert("RGB")
+translucent_chart = chart.copy()
+translucent_chart.putalpha(Image.linear_gradient("L").resize(chart.size))
+skcms_profiles = os.path.join("JuicyPixels-sandbox", "guest", "skcms", "profiles")
+rgb_profiles = [os.path.join(compact, f"{name}.icc") for name in ("AdobeCompat-v4", "ProPhoto-v4", "ProPhoto-v2-micro", "Rec2020-v4", "DCI-P3-v4", "WideGamutCompat-v4", "Rec709-v4",
+                                                                  "Rec601NTSC-v4", "AppleCompat-v4", "ColorMatchCompat-v4", "scRGB-v2", "sRGB-v4", "DisplayP3-v4")]
+rgb_profiles += [os.path.join(skcms_profiles, name) for name in ("misc/AdobeRGB.icc", "misc/Generic_RGB_Gamma_18.icc", "misc/HD_709.icc", "mobile/iPhone7p.icc", "mobile/Display_P3_LUT.icc",
+                                                                 "mobile/sRGB_LUT.icc", "color.org/sRGB_v4_ICC_preference.icc", "misc/Phase_One_P25.icc")] + [icc]
+grey_profiles = [os.path.join(compact, "sGrey-v4.icc")] + [os.path.join(skcms_profiles, name) for name in ("misc/Gray_Gamma_22.icc", "misc/Dot_Gain_20_Grayscale.icc")]
+rgb_outputs = [("srgb", "sRGB-v4.icc"), ("p3", "DisplayP3-v4.icc")]
+for path, image, formats, outputs in [(path, chart, ("png", "jpg", "webp", "tiff"), rgb_outputs) for path in rgb_profiles] + [(rgb_profiles[0], translucent_chart, ("png",), rgb_outputs)] + \
+        [(path, chart.convert("L"), ("png", "jpg", "tiff"), [("grey", "sGrey-v4.icc")]) for path in grey_profiles]:
+    with open(path, "rb") as f:
+        profile = f.read()
+    for extension in formats:
+        name = f"colour-{os.path.splitext(os.path.basename(path))[0]}-{image.mode.lower()}-to-{target_of(profile, srgb_v4)}.{extension}"
+        image.save(os.path.join(colours, name), icc_profile=profile, quality=95, lossless=True)
+        with Image.open(os.path.join(colours, name)) as written:
+            decoded = written.convert(image.mode)
+        for label, output in outputs:
+            converted = to_profile(decoded.convert("L" if image.mode == "L" else "RGB"), profile, output)
+            if image.mode == "RGBA":
+                converted.putalpha(decoded.getchannel("A"))
+            with open(os.path.join(out, "colour-reference", f"{name}.{label}.pam"), "wb") as f:
+                f.write(pam(converted.size, converted.convert("RGBA").tobytes()))

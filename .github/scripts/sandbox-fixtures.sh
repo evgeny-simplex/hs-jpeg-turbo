@@ -12,7 +12,7 @@ testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
 mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$out/tiff" \
-  "$out/tiff-reference" "$out/imageio-reference" "$tmp/calibration"
+  "$out/tiff-reference" "$out/imageio-reference" "$out/colour" "$out/colour-reference" "$out/colour-profiles" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
 cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
 for file in "$MACOS_TIFFS"/*.tiff; do
@@ -33,6 +33,10 @@ git -C "$tmp/bmpsuite" checkout --quiet 555e43af40c330249234279b6d2bc6162370a2f0
 gcc -O2 "$tmp/bmpsuite/bmpsuite.c" -lm -o "$tmp/bmpsuite/bmpsuite"
 (cd "$tmp/bmpsuite" && ./bmpsuite && md5sum --check --quiet checksums)
 cp "$tmp/bmpsuite"/[gqb]/*.bmp "$out/bmp/"
+git clone --quiet https://github.com/saucecontrol/Compact-ICC-Profiles "$tmp/compact-icc-profiles"
+git -C "$tmp/compact-icc-profiles" checkout --quiet bdd84663061bc4ae95ca70decff54f581e27f702
+compact=$tmp/compact-icc-profiles/profiles
+cp "$compact/sRGB-v4.icc" "$compact/DisplayP3-v4.icc" "$compact/sGrey-v4.icc" "$out/colour-profiles/"
 python3 -I .github/scripts/gif-workloads.py "$out/animations"
 curl -fsSL -o "$tmp/$release.tar.gz" "$url"
 echo "1c5ffab71efecefa0e3c23516c3a3a1dccb45cc310ae1095c6f14ae268e38067  $tmp/$release.tar.gz" | sha256sum --check
@@ -55,7 +59,7 @@ cp "$tmp/tall/tall-lossless.webp" "$tmp/tall/tall-lossy-alpha.webp" "$out/worklo
 python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/pip" install --quiet pillow==11.3.0
 "$tmp/venv/bin/python" -I .github/scripts/sandbox-fixtures.py "$tmp/test.jpg" "$tmp/logo-large-rgba.png" "$testimages/test3.icc" "$tmp/bmpsuite/html" \
-  "$tmp/libtiff/tools/tiffcp" "$out" "$tmp"
+  "$tmp/libtiff/tools/tiffcp" "$compact" "$out" "$tmp"
 "$bin/cwebp" -quiet -q 90 -m 0 "$tmp/largest-8192x8192.ppm" -o "$out/largest/lossy-8192x8192.webp"
 "$bin/cwebp" -quiet -lossless -z 0 "$tmp/largest-16383x16383.ppm" -o "$out/largest/largest-16383x16383-lossless.webp"
 rm "$tmp/largest-16383x16383.ppm" "$tmp/largest-8192x8192.ppm"

@@ -378,7 +378,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libjpeg-turbo8-dev zlib1g-dev
 
-      - name: Encode the workloads, the animations, the largest picked images and the generated images, copy the libwebp test data, md5s, the GIF test suite, the TIFF files of libtiff and macOS and the renderings of ImageIO, and write TIFF files of other codecs
+      - name: Encode the workloads, the animations, the largest picked images and the generated images, copy the libwebp test data, md5s, the GIF test suite, the TIFF files of libtiff and macOS and the renderings of ImageIO, write TIFF files of other codecs, and write pictures with colour profiles and their conversions by Pillow's ImageCms
         env:
           MACOS_TIFFS: ${{ runner.temp }}/macos-tiffs
         run: bash .github/scripts/sandbox-fixtures.sh "$RUNNER_TEMP/sandbox-fixtures"

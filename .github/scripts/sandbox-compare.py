@@ -1,3 +1,4 @@
+import collections
 import hashlib
 import os
 import re
@@ -6,6 +7,7 @@ import sys
 FULL = "16384"
 LARGEST = "4320"
 LIMITS = {-8: "the memory limit"}
+COLOUR_TOLERANCE = 2
 
 
 def title(size):
@@ -262,5 +264,46 @@ def images(out, name, references, source):
     return 1 if failed else 0
 
 
+def rgba(output):
+    width, height, channels = output["size"]
+    samples = output["samples"]
+    return b"".join(bytes(samples[i * channels : i * channels + min(channels, 3)] * (3 if channels == 1 else 1)) + bytes(samples[i * 4 + 3 : i * 4 + 4] if channels == 4 else [255])
+                    for i in range(width * height))
+
+
+def colours(out, name, references, profiles):
+    directory = directories(out, "sandbox", name)[FULL]
+    outputs = {}
+    for label, file in (("srgb", "sRGB-v4.icc"), ("p3", "DisplayP3-v4.icc"), ("grey", "sGrey-v4.icc")):
+        with open(os.path.join(profiles, file), "rb") as f:
+            outputs[f.read()] = label
+    expected = {}
+    for file in sorted(os.listdir(references)):
+        fixture, label, _ = file.rsplit(".", 2)
+        expected.setdefault(fixture, {})[label] = pam(os.path.join(references, file))
+    largest, different = {}, []
+    for fixture, conversions in expected.items():
+        output = read(os.path.join(directory, f"{fixture}.out"))
+        target = fixture.rsplit("-to-", 1)[1].split(".")[0]
+        converted = outputs.get(output["metadata"][0], "kept")
+        if output["status"]:
+            different.append(f"{fixture}: refused, {output['message']!r}")
+        elif output["size"][:2] != next(iter(conversions.values()))[0][:2]:
+            different.append(f"{fixture}: size {output['size'][:2]}")
+        elif target != "any" and converted not in (target, "kept"):
+            different.append(f"{fixture}: converted into {converted}, expected {target}")
+        else:
+            labels = [target] if target != "any" else [converted] if converted != "kept" else list(conversions)
+            samples = rgba(output)
+            largest[fixture] = min(max(abs(a - b) for a, b in zip(samples, conversions[label][1])) for label in labels)
+            if largest[fixture] > COLOUR_TOLERANCE:
+                different.append(f"{fixture}: {'kept' if converted == 'kept' else f'converted into {converted}'}, samples differ by up to {largest[fixture]}")
+    print(f"- sandbox, full size: {len(largest) - sum(1 for d in largest.values() if d > COLOUR_TOLERANCE)} of {len(expected)} pictures with colour profiles within {COLOUR_TOLERANCE} of the conversions of Pillow's ImageCms; "
+          + ", ".join(f"{n} within {d}" for d, n in sorted(collections.Counter(largest.values()).items())))
+    for note in different:
+        print(f"  - {note}")
+    return 1 if different else 0
+
+
 mode, *arguments = sys.argv[1:]
-sys.exit({"manifest": manifest, "reference": reference, "refusals": refusals, "native": native, "md5": md5, "images": images}[mode](*arguments))
+sys.exit({"manifest": manifest, "reference": reference, "refusals": refusals, "native": native, "md5": md5, "images": images, "colours": colours}[mode](*arguments))
