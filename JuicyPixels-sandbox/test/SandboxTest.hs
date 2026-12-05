@@ -548,6 +548,7 @@ unit_traps = do
   loadSandboxByte defaultLimits {memoryLimitMB = 16} 0 >>= (@?= Right 0)
   loadSandboxByte defaultLimits {memoryLimitMB = 16} maxBound >>= (@?= Left "sandbox trap 1")
   treeSandbox defaultLimits {memoryLimitMB = 16} maxBound 200 >>= (@?= Left "sandbox trap 10")
+  trapAfterFailures defaultLimits {memoryLimitMB = 16} (flipByte 32 $ pngFile [ihdr 16 16 8 0, idat (B.replicate (16 * 17) 0), iend]) >>= (@?= Left "sandbox trap 1")
 
 unit_moduleOutputChecks :: IO ()
 unit_moduleOutputChecks = do

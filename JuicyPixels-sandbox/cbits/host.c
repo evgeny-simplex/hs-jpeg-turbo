@@ -913,6 +913,22 @@ int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pa
   return status;
 }
 
+int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)
+{
+  Probe probing = {data, 0};
+  Test growth = {0, 0}, beyond = {UINT32_MAX, 0};
+  sandbox *session;
+  int status = start(limits, size, &session);
+
+  message[0] = 0;
+  if (status == 0 && (status = guarded(session, probe, &probing)) == 0 && (status = guarded(session, grow, &growth)) == 0)
+    status = guarded(session, load, &beyond);
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  return status;
+}
+
 int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message)
 {
   Placed placed = {.address = address, .length = length, .data = data};

@@ -90,6 +90,8 @@ int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, 
 
 int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pages, char *message);
 
+int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message);
+
 int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message);
 
 int sandbox_read_output(const sandbox_limits *limits, uint32_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t address,
