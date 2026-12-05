@@ -19,7 +19,7 @@ static tjhandle open_decompressor(void)
 
 static const char *read_header(tjhandle tj, const uint8_t *data, size_t size, int *width, int *height, int *colorspace)
 {
-  if (tj3Set(tj, TJPARAM_STOPONWARNING, 1) || tj3DecompressHeader(tj, data, size))
+  if (tj3DecompressHeader(tj, data, size) && tj3GetErrorCode(tj) != TJERR_WARNING)
     return guest_message(tj3GetErrorStr(tj));
   *width = tj3Get(tj, TJPARAM_JPEGWIDTH);
   *height = tj3Get(tj, TJPARAM_JPEGHEIGHT);
@@ -110,7 +110,8 @@ const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32
     bytes = (size_t)width * height * tjPixelSize[format];
     if (!(image->pixels = malloc(bytes)))
       error = "image is too large";
-    else if (tjDecompress2(tj, data, (unsigned long)size, image->pixels, (int)width, 0, (int)height, format, TJFLAG_STOPONWARNING | TJFLAG_LIMITSCANS))
+    else if (tjDecompress2(tj, data, (unsigned long)size, image->pixels, (int)width, 0, (int)height, format, TJFLAG_LIMITSCANS) &&
+             tj3GetErrorCode(tj) != TJERR_WARNING)
       error = guest_message(tjGetErrorStr2(tj));
     else if (colorspace == TJCS_YCCK)
       for (i = 0; i < bytes; i++)
