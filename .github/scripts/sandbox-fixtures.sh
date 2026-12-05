@@ -88,6 +88,7 @@ gcc -O2 -I jpeg-turbo/cbits/mozjpeg .github/scripts/jpeg-fixtures.c "$tmp/mozjpe
 "$cjpeg" -revert -rgb -dct int -icc "$testimages/test1.icc" -outfile "$out/generated/libjpeg-turbo-rgb-islow.jpg" "$testimages/testorig.ppm"
 "$cjpeg" -revert -sample 1x2 -dct int -outfile "$out/generated/libjpeg-turbo-440-islow.jpg" "$testimages/testorig.ppm"
 "$cjpeg" -revert -gray -dct int -outfile "$out/generated/libjpeg-turbo-gray-islow.jpg" "$testimages/testorig.ppm"
+"$cjpeg" -revert -sample 2x2,1x1,2x1 -outfile "$out/generated/libjpeg-turbo-unknown-sampling.jpg" "$testimages/testorig.ppm"
 grep '\.jpg$' .github/scripts/libjpeg-turbo.md5 | (cd "$out/generated" && md5sum --check)
 for coding in huffman arithmetic; do
   flag=

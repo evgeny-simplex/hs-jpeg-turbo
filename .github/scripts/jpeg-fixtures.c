@@ -21,35 +21,18 @@ static void save(const Source *source, const char *name, const unsigned char *da
   printf("%s: %zu bytes\n", name, size);
 }
 
-static size_t marker(const unsigned char *jpeg, size_t size, unsigned char code)
-{
-  size_t i;
-
-  for (i = 0; i + 1 < size; i++)
-    if (jpeg[i] == 0xFF && jpeg[i + 1] == code)
-      return i;
-  return size;
-}
-
-static void compress(const Source *source, const char *name, int format, int subsamp, int colorspace, int progressive, int lossless, int sampling)
+static void compress(const Source *source, const char *name, int format, int subsamp, int colorspace, int progressive, int lossless)
 {
   const unsigned char *pixels = format == TJPF_GRAY ? source->grey : format == TJPF_CMYK ? source->cmyk : source->rgb;
   tjhandle tj = tj3Init(TJINIT_COMPRESS);
   unsigned char *jpeg = NULL;
-  size_t size = 0, i;
+  size_t size = 0;
 
   if (!tj || tj3Set(tj, TJPARAM_QUALITY, 90) || tj3Set(tj, TJPARAM_SUBSAMP, subsamp) || (colorspace >= 0 && tj3Set(tj, TJPARAM_COLORSPACE, colorspace)) ||
       tj3Set(tj, TJPARAM_PROGRESSIVE, progressive) || tj3Set(tj, TJPARAM_LOSSLESS, lossless) ||
       tj3Compress8(tj, pixels, source->width, 0, source->height, format, &jpeg, &size)) {
     fprintf(stderr, "%s: %s\n", name, tj3GetErrorStr(tj));
     exit(1);
-  }
-  if (sampling) {
-    if ((i = marker(jpeg, size, 0xC0)) + 17 >= size) {
-      fprintf(stderr, "%s: no SOF0 marker\n", name);
-      exit(1);
-    }
-    jpeg[i + 17] = (unsigned char)sampling;
   }
   save(source, name, jpeg, size);
   tj3Free(jpeg);
@@ -86,20 +69,19 @@ int main(int argc, char **argv)
     source.cmyk[i * 4 + 2] = p[2];
     source.cmyk[i * 4 + 3] = (unsigned char)(255 - (255 - source.grey[i]) / 2);
   }
-  compress(&source, "turbojpeg-ycck-444.jpg", TJPF_CMYK, TJSAMP_444, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-ycck-420-progressive.jpg", TJPF_CMYK, TJSAMP_420, -1, 1, 0, 0);
-  compress(&source, "turbojpeg-cmyk-444.jpg", TJPF_CMYK, TJSAMP_444, TJCS_CMYK, 0, 0, 0);
-  compress(&source, "turbojpeg-rgb-444.jpg", TJPF_RGB, TJSAMP_444, TJCS_RGB, 0, 0, 0);
-  compress(&source, "turbojpeg-420-progressive.jpg", TJPF_RGB, TJSAMP_420, -1, 1, 0, 0);
-  compress(&source, "turbojpeg-444-progressive.jpg", TJPF_RGB, TJSAMP_444, -1, 1, 0, 0);
-  compress(&source, "turbojpeg-422.jpg", TJPF_RGB, TJSAMP_422, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-440.jpg", TJPF_RGB, TJSAMP_440, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-411.jpg", TJPF_RGB, TJSAMP_411, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-441.jpg", TJPF_RGB, TJSAMP_441, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-420-unknown-sampling.jpg", TJPF_RGB, TJSAMP_420, -1, 0, 0, 0x21);
-  compress(&source, "turbojpeg-grey.jpg", TJPF_GRAY, TJSAMP_GRAY, -1, 0, 0, 0);
-  compress(&source, "turbojpeg-grey-progressive.jpg", TJPF_GRAY, TJSAMP_GRAY, -1, 1, 0, 0);
-  compress(&source, "turbojpeg-lossless.jpg", TJPF_RGB, TJSAMP_444, -1, 0, 1, 0);
+  compress(&source, "turbojpeg-ycck-444.jpg", TJPF_CMYK, TJSAMP_444, -1, 0, 0);
+  compress(&source, "turbojpeg-ycck-420-progressive.jpg", TJPF_CMYK, TJSAMP_420, -1, 1, 0);
+  compress(&source, "turbojpeg-cmyk-444.jpg", TJPF_CMYK, TJSAMP_444, TJCS_CMYK, 0, 0);
+  compress(&source, "turbojpeg-rgb-444.jpg", TJPF_RGB, TJSAMP_444, TJCS_RGB, 0, 0);
+  compress(&source, "turbojpeg-420-progressive.jpg", TJPF_RGB, TJSAMP_420, -1, 1, 0);
+  compress(&source, "turbojpeg-444-progressive.jpg", TJPF_RGB, TJSAMP_444, -1, 1, 0);
+  compress(&source, "turbojpeg-422.jpg", TJPF_RGB, TJSAMP_422, -1, 0, 0);
+  compress(&source, "turbojpeg-440.jpg", TJPF_RGB, TJSAMP_440, -1, 0, 0);
+  compress(&source, "turbojpeg-411.jpg", TJPF_RGB, TJSAMP_411, -1, 0, 0);
+  compress(&source, "turbojpeg-441.jpg", TJPF_RGB, TJSAMP_441, -1, 0, 0);
+  compress(&source, "turbojpeg-grey.jpg", TJPF_GRAY, TJSAMP_GRAY, -1, 0, 0);
+  compress(&source, "turbojpeg-grey-progressive.jpg", TJPF_GRAY, TJSAMP_GRAY, -1, 1, 0);
+  compress(&source, "turbojpeg-lossless.jpg", TJPF_RGB, TJSAMP_444, -1, 0, 1);
   tj3Free(source.rgb);
   free(source.grey);
   free(source.cmyk);

@@ -59,7 +59,6 @@ test_float64_predictor2_be_lzw.tif	-7
 test_float64_predictor2_le_lzw-frame0.tif	-7
 test_float64_predictor2_le_lzw.tif	-7
 testorig12.jpg	-7
-turbojpeg-420-unknown-sampling.jpg	-7
 turbojpeg-lossless.jpg	-7
 webp_lossless_rgba_alpha_fully_opaque-frame0.tif	-7
 webp_lossless_rgba_alpha_fully_opaque.tif	-7
