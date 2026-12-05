@@ -59,11 +59,12 @@ unsigned long lossless_jpeg(unsigned char **jpeg)
   return finish_jpeg(&encoder, grey);
 }
 
-unsigned long rgb_jpeg(const unsigned char *pixels, int width, int height, unsigned char **jpeg)
+unsigned long rgb_jpeg(const unsigned char *pixels, int width, int height, int restart_rows, unsigned char **jpeg)
 {
   Encoder encoder;
 
   start_jpeg(&encoder, jpeg, width, height, 3, JCS_RGB);
   jpeg_set_quality(&encoder.cinfo, 90, TRUE);
+  encoder.cinfo.restart_in_rows = restart_rows;
   return finish_jpeg(&encoder, pixels);
 }

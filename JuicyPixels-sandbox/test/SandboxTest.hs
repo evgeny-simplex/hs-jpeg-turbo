@@ -114,11 +114,35 @@ unit_jpegUnsupported = do
 
 unit_jpegTruncated :: IO ()
 unit_jpegTruncated = do
-  jpeg <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral (x * 6)) (fromIntegral (y * 10)) (fromIntegral ((x + y) * 4))) 37 23
-  let sos = markerOffset "\xFF\xDA" jpeg
-      headerEnd = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromIntegral (B.index jpeg (sos + 3))
-  forM_ [2, headerEnd, B.length jpeg `div` 2, B.length jpeg - 1] \size ->
-    sandboxedWith defaultLimits Right (B.take size jpeg) >>= assertBool ("JPEG truncated to " <> show size <> " decoded") . isLeft
+  jpeg <- baselineJpeg 0 $ photo (64, 64)
+  progressive <- encodeRGB 90 Nothing $ photo (64, 64)
+  let decode = fmap (fmap (samples . fst)) . sandboxedWith defaultLimits Right
+      headerEnd = scanStart jpeg
+      row (_, w, _, v) y = V.slice (y * w * 3) (w * 3) v
+  full <- decode jpeg >>= either assertFailure pure
+  forM_ [2, markerOffset "\xFF\xDA" jpeg] \size -> decode (B.take size jpeg) >>= (@?= Left "no image in JPEG")
+  decode (B.take (B.length jpeg - 1) jpeg) >>= (@?= Right full)
+  received <- decode (B.take (headerEnd + (B.length jpeg - headerEnd) `div` 2) jpeg) >>= either assertFailure pure
+  map (row received) [0 .. 7] @?= map (row full) [0 .. 7]
+  row received 63 @?= V.replicate (64 * 3) 128
+  decode (B.take (B.length progressive `div` 2) progressive) >>= assertBool "progressive JPEG truncated to half refused" . isRight
+
+unit_jpegWarnings :: IO ()
+unit_jpegWarnings = do
+  baseline <- baselineJpeg 0 $ photo (64, 48)
+  restarts <- baselineJpeg 1 $ photo (64, 48)
+  let decode = fmap (fmap (samples . fst)) . sandboxedWith defaultLimits Right
+      sos = markerOffset "\xFF\xDA" baseline
+      spectralEnd = sos + 6 + 2 * fromIntegral (B.index baseline (sos + 4))
+      (headers, scan) = B.splitAt (scanStart restarts) restarts
+      strayBytes = headers <> B.concat [if b == 0xFF && next >= 0xD0 && next <= 0xD7 then "\x12\x34\xFF" else B.singleton b | (b, next) <- B.zip scan (B.drop 1 scan <> "\0")]
+  expected <- decode baseline
+  assertBool "baseline JPEG refused" $ isRight expected
+  decode (B.take spectralEnd baseline <> "\0" <> B.drop (spectralEnd + 1) baseline) >>= (@?= expected)
+  assertBool "no restart markers" $ B.length strayBytes > B.length restarts
+  expectedRestarts <- decode restarts
+  assertBool "JPEG with restart markers refused" $ isRight expectedRestarts
+  decode strayBytes >>= (@?= expectedRestarts)
 
 unit_jpegMalformed :: IO ()
 unit_jpegMalformed = do
@@ -766,10 +790,10 @@ unit_gifStillFrames = do
 
 unit_fullSizeStillFrames :: IO ()
 unit_fullSizeStillFrames = do
-  let size@(w, h) = (4320, 4320)
+  let size = (4320, 4320)
       rgb = photo size
       gif = gifOf size LoopingNever [gifFrame (0, 0) size Nothing DisposalAny gifNoise]
-  jpeg <- V.unsafeWith (imageData rgb) \pixels -> cJpeg $ rgbJpeg pixels (fromIntegral w) (fromIntegral h)
+  jpeg <- baselineJpeg 0 rgb
   outcomes <- forM [("JPEG", jpeg), ("PNG", BL.toStrict $ JP.encodePng rgb), ("GIF", gif)] \(name, input) -> do
     (_, image, _) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) input
     opened <- openFrames (options defaultLimits {memoryLimitMB = 128} Right) (const Still) input
@@ -1059,6 +1083,11 @@ jpegImage = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (
 markerOffset :: ByteString -> ByteString -> Int
 markerOffset marker = B.length . fst . B.breakSubstring marker
 
+scanStart :: ByteString -> Int
+scanStart jpeg = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromIntegral (B.index jpeg (sos + 3))
+  where
+    sos = markerOffset "\xFF\xDA" jpeg
+
 cJpeg :: (Ptr (Ptr CUChar) -> IO CULong) -> IO ByteString
 cJpeg make = alloca \jpegPtr -> do
   size <- make jpegPtr
@@ -1069,7 +1098,11 @@ foreign import ccall "progressive_jpeg" progressiveJpeg :: Ptr (Ptr CUChar) -> I
 
 foreign import ccall "lossless_jpeg" losslessJpeg :: Ptr (Ptr CUChar) -> IO CULong
 
-foreign import ccall "rgb_jpeg" rgbJpeg :: Ptr Word8 -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
+foreign import ccall "rgb_jpeg" rgbJpeg :: Ptr Word8 -> CInt -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
+
+baselineJpeg :: Int -> Image PixelRGB8 -> IO ByteString
+baselineJpeg restartRows Image {imageWidth, imageHeight, imageData} =
+  V.unsafeWith imageData \pixels -> cJpeg $ rgbJpeg pixels (fromIntegral imageWidth) (fromIntegral imageHeight) (fromIntegral restartRows)
 
 jpegOfSize :: (Int, Int) -> ByteString -> ByteString
 jpegOfSize (w, h) jpeg = go 2
