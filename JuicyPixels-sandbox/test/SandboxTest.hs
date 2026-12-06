@@ -72,6 +72,18 @@ unit_jpegIccSegments = do
       input = fst $ B.unfoldrN (B.length jpeg + inserted) (\i -> Just (byteAt i, i + 1)) 0
   sandboxedWith defaultLimits Right input >>= (@?= Right Nothing) . fmap (iccProfile . snd)
 
+unit_jpegProfileBeyondMemoryLimit :: IO ()
+unit_jpegProfileBeyondMemoryLimit = do
+  jpeg <- baselineJpeg 0 $ photo (64, 48)
+  let chunkSize = 65519
+      profile = fst $ B.unfoldrN (255 * chunkSize) (\b -> Just (b, b + 1)) (0 :: Word8)
+      segment n = B.pack [0xFF, 0xE2, 0xFF, 0xFF] <> "ICC_PROFILE\0" <> B.pack [n, 255] <> B.take chunkSize (B.drop (fromIntegral (n - 1) * chunkSize) profile)
+      withProfile = B.concat $ B.take 2 jpeg : map segment [1 .. 255] <> [B.drop 2 jpeg]
+      decode memory = fmap (fmap \(image, Metadata {iccProfile}) -> (samples image, iccProfile)) . sandboxedWith defaultLimits {memoryLimitMB = memory} Right
+  (pixels, _) <- decode 24 jpeg >>= either assertFailure pure
+  decode 256 withProfile >>= (@?= Right (pixels, Just profile))
+  decode 24 withProfile >>= (@?= Right (pixels, Nothing))
+
 unit_jpegSameAsJuicyPixels :: IO ()
 unit_jpegSameAsJuicyPixels = do
   let grey = generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8
