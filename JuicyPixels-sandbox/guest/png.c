@@ -36,24 +36,15 @@ const char *png_header(const uint8_t *data, size_t size, uint32_t *width, uint32
   return error;
 }
 
-static const char *read_icc_profile(spng_ctx *ctx, Image *image)
+static void read_icc_profile(const struct spng_iccp *iccp, Image *image)
 {
-  struct spng_iccp iccp;
   uint8_t *profile;
-  int rc = spng_get_iccp(ctx, &iccp);
 
-  if (rc == SPNG_ECHUNKAVAIL)
-    return NULL;
-  if (rc)
-    return spng_error(rc);
-  if (iccp.profile_len > MAX_PROFILE_SIZE)
-    return NULL;
-  if (!(profile = malloc(iccp.profile_len ? iccp.profile_len : 1)))
-    return "image is too large";
-  memcpy(profile, iccp.profile, iccp.profile_len);
+  if (!iccp->profile || iccp->profile_len > MAX_PROFILE_SIZE || !(profile = malloc(iccp->profile_len)))
+    return;
+  memcpy(profile, iccp->profile, iccp->profile_len);
   image->icc = profile;
-  image->icc_size = iccp.profile_len;
-  return NULL;
+  image->icc_size = iccp->profile_len;
 }
 
 const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
@@ -61,6 +52,7 @@ const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   spng_ctx *ctx;
   struct spng_ihdr ihdr;
   struct spng_trns trns;
+  struct spng_iccp iccp = {0};
   int rc, alpha, format;
   size_t channels;
   const char *error = open_decoder(data, size, &ctx, &ihdr);
@@ -76,12 +68,14 @@ const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
     channels = alpha || four_channels ? 4 : 3;
     image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   }
-  if (!error)
-    error = read_icc_profile(ctx, image);
+  if (!error && (rc = spng_get_iccp(ctx, &iccp)) && rc != SPNG_ECHUNKAVAIL)
+    error = spng_error(rc);
   if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
     error = "image is too large";
   if (!error && ((rc = juicypixels_spng_decode(ctx, format, image->pixels, width, height)) || ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
     error = spng_error(rc);
+  if (!error)
+    read_icc_profile(&iccp, image);
   spng_ctx_free(ctx);
   if (!error)
     colour_convert(image, (size_t)width * height);
