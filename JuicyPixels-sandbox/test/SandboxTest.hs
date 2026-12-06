@@ -530,6 +530,16 @@ unit_tiffMetadata = do
     framesMetadata frames @?= expected
     closeFrames frames
 
+unit_tiffProfileBeyondMemoryLimit :: IO ()
+unit_tiffProfileBeyondMemoryLimit = do
+  let profile = B.replicate (4 * 1048576 - 4096) 0
+      tiff tags = tiffFile LittleEndian strips (basicTags (512, 512) [8, 8, 8] 2 <> tags) [B.replicate (512 * 512 * 3) 0]
+      withProfile = tiff [profileTag profile]
+      decode memory = fmap (fmap \(image, Metadata {iccProfile}) -> (samples image, iccProfile)) . sandboxedWith defaultLimits {memoryLimitMB = memory} Right
+  (pixels, _) <- decode 256 (tiff []) >>= either assertFailure pure
+  outcomes <- forM [2 .. 32] \memory -> fmap (bimap (== pixels) (fmap (== profile))) <$> decode memory withProfile
+  map NE.head (NE.group outcomes) @?= [Left "image is too large", Right (True, Nothing), Right (True, Just True)]
+
 unit_tiffJpeg :: IO ()
 unit_tiffJpeg = do
   colour <- encodeRGB 90 Nothing $ photo (32, 16)
@@ -1543,7 +1553,7 @@ tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunk
       | B.length bytes <= 4 = (at, (prefix <> bytes <> B.replicate (4 - B.length bytes) 0, B.empty))
       | otherwise = (at + B.length bytes, (prefix <> field 4 at, bytes))
       where
-        bytes = foldMap (field $ fromMaybe 1 $ lookup kind [(3, 2), (4, 4)]) values
+        bytes = BL.toStrict $ BB.toLazyByteString $ foldMap (BB.byteString . field (fromMaybe 1 $ lookup kind [(3, 2), (4, 4)])) values
         prefix = field 2 tag <> field 2 kind <> field 4 (length values)
 
 profileTag :: ByteString -> (Int, Int, [Int])
