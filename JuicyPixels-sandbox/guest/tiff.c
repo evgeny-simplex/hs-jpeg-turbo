@@ -334,20 +334,17 @@ const char *tiff_header(const uint8_t *data, size_t size, uint32_t *width, uint3
   return error;
 }
 
-static const char *read_icc_profile(TIFF *tif, Image *image)
+static void read_icc_profile(TIFF *tif, Image *image)
 {
   uint32_t size;
   void *profile;
   uint8_t *copy;
 
-  if (!TIFFGetField(tif, TIFFTAG_ICCPROFILE, &size, &profile))
-    return NULL;
-  if (!(copy = malloc(size ? size : 1)))
-    return "image is too large";
+  if (!TIFFGetField(tif, TIFFTAG_ICCPROFILE, &size, &profile) || !profile || !(copy = malloc(size)))
+    return;
   memcpy(copy, profile, size);
   image->icc = copy;
   image->icc_size = size;
-  return NULL;
 }
 
 static const char *rgba_pixels(TIFF *tif, Image *image, uint32_t width, uint32_t height)
@@ -365,7 +362,9 @@ static const char *rgba_pixels(TIFF *tif, Image *image, uint32_t width, uint32_t
   else if (!TIFFRGBAImageGet(&rgba, (uint32_t *)image->pixels, width, height))
     error = failure();
   TIFFRGBAImageEnd(&rgba);
-  return error ? error : read_icc_profile(tif, image);
+  if (!error)
+    read_icc_profile(tif, image);
+  return error;
 }
 
 static uint32_t be32(const uint8_t *p)
@@ -561,7 +560,7 @@ static const char *float_pixels(TIFF *tif, Image *image, uint32_t width, uint32_
 
   if (error)
     return error;
-  conversion.to_srgb = TIFFGetField(tif, TIFFTAG_ICCPROFILE, &profile_size, &profile) &&
+  conversion.to_srgb = TIFFGetField(tif, TIFFTAG_ICCPROFILE, &profile_size, &profile) && profile &&
                        linear_light(profile, profile_size, conversion.layout.colours, conversion.matrix);
   level_thresholds(conversion.alpha_thresholds, 0);
   level_thresholds(conversion.colour_thresholds, conversion.to_srgb);
@@ -570,7 +569,9 @@ static const char *float_pixels(TIFF *tif, Image *image, uint32_t width, uint32_
     return "image is too large";
   if ((error = convert_float_chunks(tif, &conversion, image->pixels, width, height)))
     return error;
-  return conversion.to_srgb ? NULL : read_icc_profile(tif, image);
+  if (!conversion.to_srgb)
+    read_icc_profile(tif, image);
+  return NULL;
 }
 
 const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height)
