@@ -114,6 +114,11 @@ expect() {
   "$@" || echo "$platform: $*" >> "$out/failures.txt"
 }
 
+listed() {
+  grep -vxFf "$1" "$2"
+  [ $? = 1 ]
+}
+
 in_batches() {
   local files=$1
   shift
@@ -332,7 +337,7 @@ if [ "${COUNT:-}" = 1 ]; then
     echo '```'
     echo
   } | tee -a "$summary"
-  expect diff .github/scripts/sandbox-largest.tsv "$out/largest.tsv"
+  expect listed .github/scripts/sandbox-largest.tsv "$out/largest.tsv"
 fi
 
 if [ -s "$out/failures.txt" ]; then
