@@ -25,6 +25,7 @@ import Data.Char (isDigit, isSpace)
 import Data.Either (isLeft, isRight)
 import Data.Int (Int32)
 import Data.List (dropWhileEnd, foldl', isSuffixOf, mapAccumL, nub, sort, sortOn, transpose, zip4)
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as VM
@@ -300,6 +301,16 @@ unit_pngChunks = do
   decodeUnlimited (pngFile [ihdr 2 2 8 0, ("zTXt", "Comment\0\0" <> text (16 * 1048576)), pixels, iend]) >>= assertBool "PNG with a zTXt chunk of 16 MiB refused" . isRight
   decodeUnlimited (withTexts (524288 + 1)) >>= assertBool "PNG with 1000 invalid zTXt chunks of more than 512 KiB refused" . isRight
   decodeUnlimited (pngFile [ihdr 2 2 8 0, iccp (B.replicate (64 * 1048576 + 1) 0), pixels, iend]) >>= (@?= Left "reached chunk/cache limits") . void
+
+unit_pngProfileBeyondMemoryLimit :: IO ()
+unit_pngProfileBeyondMemoryLimit = do
+  let profile = B.replicate (4 * 1048576 - 4096) 0
+      png chunks = pngFile $ [ihdr 2 2 8 0] <> chunks <> [idat (B.pack [0, 10, 20, 0, 30, 40]), iend]
+      withProfile = png [iccp profile]
+      decode memory input = fmap (\(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)) . decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {memoryLimitMB = memory, timeoutMs = 0} Right) input
+  (pixels, _) <- decode 256 (png []) >>= either assertFailure pure
+  outcomes <- forM [2 .. 32] \memory -> fmap (bimap (== pixels) (fmap (== profile))) <$> decode memory withProfile
+  map NE.head (NE.group outcomes) @?= [Left "image is too large", Right (True, Nothing), Right (True, Just True)]
 
 unit_pngEncoded :: IO ()
 unit_pngEncoded = do
