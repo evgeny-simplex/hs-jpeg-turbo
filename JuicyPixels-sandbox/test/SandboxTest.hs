@@ -915,8 +915,8 @@ unit_frameLimits = do
   where
     timedFrame frames size = timed $ void <$> readFrame frames PremultipliedRGBA size
 
-unit_frameErrorEndsSequence :: IO ()
-unit_frameErrorEndsSequence = do
+unit_lastFrameInPlaceOfDamagedFrames :: IO ()
+unit_lastFrameInPlaceOfDamagedFrames = do
   first <- webpTestFile "lossless_vec_1_1.webp"
   second <- webpTestFile "lossless_vec_1_5.webp"
   let frame duration payload = ((0, 0), (16, 16), 0, duration, payload)
@@ -926,9 +926,10 @@ unit_frameErrorEndsSequence = do
   forM_ [(webpAnimation 0 (16, 16) frames, webpAnimation 0 (16, 16) (frames <> [broken])), (gif, B.take (B.length gif - 100) gif)] \(whole, damaged) -> do
     (_, played) <- either assertFailure pure =<< sandboxFrames id whole
     opened <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Animation) damaged
-    shown <- replicateM 5 $ readFrame opened PremultipliedRGBA (framesSize opened)
+    shown <- replicateM 6 $ readFrame opened PremultipliedRGBA (framesSize opened)
     closeFrames opened
-    shown @?= map Right (take 5 $ cycle $ take 2 played)
+    let loop = take 2 played <> [(fst $ played !! 1, 0)]
+    (frameCount $ framesHeader opened, shown) @?= (3, map Right $ loop <> loop)
 
 unit_frameSessions :: IO ()
 unit_frameSessions = do
