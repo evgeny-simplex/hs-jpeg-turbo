@@ -59,7 +59,7 @@ module Codec.Picture.Sandbox
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (SomeException, bracket, bracketOnError, try)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM, forM_, guard, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
 import Data.Bits ((.|.))
@@ -376,7 +376,52 @@ prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMax
           Right . Prepared (if code == #{const FORMAT_PNG} then PreparedPNG else PreparedJPEG) <$> B.packCStringLen (castPtr bytes, fromIntegral size)
 
 readMedia :: Limits -> Word64 -> (Word64 -> Int -> IO ByteString) -> IO (Either String Media)
-readMedia _ _ _ = pure $ Left "unsupported media format"
+readMedia limits@Limits {timeoutMs} fileSize readAt =
+  withLimits limits defaultBudget \l -> with nullPtr \sessionPtr -> allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media ->
+    bracket (sandboxMediaOpen fileSize l sessionPtr request media) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+      session <- peek sessionPtr
+      let fed st = do
+            checkStatus session st
+            ExceptT (readMediaStep request media) >>= either (\(offset, requested) -> liftIO (feed offset requested) >>= fed) pure
+          feed offset requested = do
+            bytes <- B.take requested <$> readAt offset requested
+            deadline <- deadlineAfter timeoutMs
+            BU.unsafeUseAsCStringLen bytes \(p, n) -> sandboxMediaFeed session (castPtr p) (fromIntegral n) deadline request media
+      runExceptT $ fed status
+
+readMediaStep :: Ptr () -> Ptr () -> IO (Either String (Either (Word64, Int) Media))
+readMediaStep request media = do
+  requested <- fromIntegral @Word32 <$> #{peek sandbox_request, length} request
+  if requested > 0
+    then Right . Left . (,requested) <$> #{peek sandbox_request, offset} request
+    else fmap Right <$> readMediaRecord media
+
+readMediaRecord :: Ptr () -> IO (Either String Media)
+readMediaRecord media = do
+  containerCode <- #{peek sandbox_media, container} media :: IO Word32
+  hasDuration <- flag <$> #{peek sandbox_media, has_duration} media
+  duration <- #{peek sandbox_media, duration_ms} media
+  hasVideo <- flag <$> #{peek sandbox_media, has_video} media
+  videoWidth <- fromIntegral @Word32 <$> #{peek sandbox_media, width} media
+  videoHeight <- fromIntegral @Word32 <$> #{peek sandbox_media, height} media
+  rotation <- fromIntegral @Word32 <$> #{peek sandbox_media, rotation} media
+  videoCodec <- B.packCString $ #{ptr sandbox_media, video_codec} media
+  hasAudio <- flag <$> #{peek sandbox_media, has_audio} media
+  audioCodec <- B.packCString $ #{ptr sandbox_media, audio_codec} media
+  let media' container =
+        Media
+          { container
+          , durationMs = duration <$ guard hasDuration
+          , video = VideoTrack {videoCodec, videoWidth, videoHeight, rotation} <$ guard hasVideo
+          , audio = AudioTrack {audioCodec} <$ guard hasAudio
+          }
+  pure $ case containerCode of
+    #{const CONTAINER_MP4} -> Right $ media' MP4
+    #{const CONTAINER_MATROSKA} -> Right $ media' Matroska
+    _ -> Left "invalid sandbox output"
+  where
+    flag :: Word32 -> Bool
+    flag = (/= 0)
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -529,7 +574,10 @@ readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen
   testCall limits maxBound \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
 
 readSandboxMedia :: Limits -> Word64 -> Word32 -> ByteString -> IO (Either String (Either (Word64, Int) Media))
-readSandboxMedia _ _ _ _ = pure $ Left "invalid sandbox output"
+readSandboxMedia limits fileSize address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
+  allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media -> do
+    r <- testCall limits maxBound \l message -> sandboxReadMedia l fileSize address (castPtr buf) (fromIntegral len) request media message
+    either (pure . Left) (const $ readMediaStep request media) r
 
 data Sandbox
 
@@ -554,6 +602,10 @@ foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 
 foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Ptr Word32 -> IO CInt
 
 foreign import ccall unsafe "sandbox_rewind" sandboxRewind :: Ptr Sandbox -> IO ()
+
+foreign import ccall safe "sandbox_media_open" sandboxMediaOpen :: Word64 -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> Ptr () -> IO CInt
+
+foreign import ccall safe "sandbox_media_feed" sandboxMediaFeed :: Ptr Sandbox -> Ptr Word8 -> Word32 -> Word64 -> Ptr () -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_close" sandboxClose :: Ptr Sandbox -> IO ()
 
@@ -580,3 +632,5 @@ foreign import ccall safe "sandbox_read_output" sandboxReadOutput :: Ptr () -> W
 foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_read_media" sandboxReadMedia :: Ptr () -> Word64 -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> Ptr () -> CString -> IO CInt

@@ -2,8 +2,8 @@ cabal-version: 3.0
 
 name:           JuicyPixels-sandbox
 version:        0.1.0.0
-synopsis:       JPEG, PNG, WebP, GIF, BMP and TIFF decoding and picture preparation in a WebAssembly sandbox
-description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs, libtiff and zlib, with the colours of ICC profiles converted by skcms to sRGB, Display P3 or the grey of sRGB, and the preparation of pictures to send, scaled by stb_image_resize, sharpened and encoded by mozjpeg or libspng within a size, compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode, each frame and each preparation.
+synopsis:       JPEG, PNG, WebP, GIF, BMP and TIFF decoding, picture preparation and MP4 and Matroska reading in a WebAssembly sandbox
+description:    JPEG, PNG, WebP, GIF, BMP and TIFF decoding of JuicyPixels images and of animation frames by libjpeg-turbo, libspng, libwebp, Wuffs, libtiff and zlib, with the colours of ICC profiles converted by skcms to sRGB, Display P3 or the grey of sRGB, the preparation of pictures to send, scaled by stb_image_resize, sharpened and encoded by mozjpeg or libspng within a size, and reading of the duration, tracks, codecs, sizes and rotation of MP4 and Matroska files, compiled to WebAssembly and translated to C by wasm2c, with bounds checks, a memory limit, an iteration budget and a deadline for each decode, each frame, each preparation and each part of a file.
 category:       Codec, Image
 author:         simplex.chat
 maintainer:     chat@simplex.chat

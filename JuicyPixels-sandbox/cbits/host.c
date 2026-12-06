@@ -27,6 +27,9 @@
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define BULK_CHUNK (1u << 16)
 #define BULK_BYTES_PER_ITERATION_BITS 8
+#define MEDIA_STEP_SIZE (52 + 2 * SANDBOX_CODEC_SIZE)
+#define MAX_MEDIA_REQUEST ((32u << 20) + (64u << 10))
+#define MAX_MEDIA_DURATION_MS (1ull << 40)
 
 struct w2c_env {
   wasm_rt_memory_t memory;
@@ -65,6 +68,9 @@ struct sandbox {
   uint32_t frame_height;
   uint32_t restart;
   int frames_failure;
+  uint64_t media_size;
+  uint64_t media_next;
+  uint32_t media_pending;
   char message[SANDBOX_MESSAGE_SIZE];
 };
 
@@ -870,6 +876,131 @@ void sandbox_rewind(sandbox *session)
   session->restart = 1;
 }
 
+static int read_codec(const sandbox *session, uint32_t address, uint32_t present, char *codec)
+{
+  const uint8_t *text = session->env.memory.data + address;
+  uint32_t n;
+
+  for (n = 0; n < SANDBOX_CODEC_SIZE && text[n]; n++)
+    if (text[n] < 0x20 || text[n] > 0x7E)
+      return 0;
+  if (n == SANDBOX_CODEC_SIZE || (n > 0) != (present != 0))
+    return 0;
+  memcpy(codec, text, n + 1);
+  return 1;
+}
+
+static int read_media(sandbox *session, uint32_t address, sandbox_request *request, sandbox_media *media)
+{
+  uint32_t message, length;
+  uint64_t offset;
+  int valid;
+
+  if (!in_memory(session, address, MEDIA_STEP_SIZE))
+    return failure(session, SANDBOX_INVALID_OUTPUT);
+  message = read_u32(session, address);
+  if (message != 0)
+    return decoder_failure(session, message);
+  length = read_u32(session, address + 4);
+  offset = read_u32(session, address + 8) | (uint64_t)read_u32(session, address + 12) << 32;
+  if (length > 0) {
+    if (offset < session->media_next || length > MAX_MEDIA_REQUEST || offset > session->media_size || length > session->media_size - offset)
+      return failure(session, SANDBOX_INVALID_OUTPUT);
+    request->offset = offset;
+    request->length = session->media_pending = length;
+    session->media_next = offset + length;
+    return 0;
+  }
+  media->container = read_u32(session, address + 16);
+  media->has_duration = read_u32(session, address + 20);
+  media->duration_ms = read_u32(session, address + 24) | (uint64_t)read_u32(session, address + 28) << 32;
+  media->has_video = read_u32(session, address + 32);
+  media->width = read_u32(session, address + 36);
+  media->height = read_u32(session, address + 40);
+  media->rotation = read_u32(session, address + 44);
+  media->has_audio = read_u32(session, address + 48);
+  valid = media->container >= CONTAINER_MP4 && media->container <= CONTAINER_MATROSKA && media->has_duration <= 1 &&
+          (media->has_duration ? media->duration_ms > 0 && media->duration_ms <= MAX_MEDIA_DURATION_MS : media->duration_ms == 0) &&
+          media->has_video <= 1 && media->has_audio <= 1 && (media->has_video || media->has_audio) &&
+          (media->has_video ? media->width >= 1 && media->width <= MAX_SIDE && media->height >= 1 && media->height <= MAX_SIDE && media->rotation % 90 == 0 &&
+                                media->rotation < 360
+                            : media->width == 0 && media->height == 0 && media->rotation == 0) &&
+          read_codec(session, address + 52, media->has_video, media->video_codec) &&
+          read_codec(session, address + 52 + SANDBOX_CODEC_SIZE, media->has_audio, media->audio_codec);
+  if (!valid) {
+    memset(media, 0, sizeof(*media));
+    return failure(session, SANDBOX_INVALID_OUTPUT);
+  }
+  return 0;
+}
+
+typedef struct {
+  const uint8_t *data;
+  uint32_t length, record;
+  int status;
+} Feed;
+
+static void open_media(sandbox *session, void *argument)
+{
+  Feed *call = argument;
+
+  call->record = w2c_image_media(&session->instance, session->media_size);
+}
+
+static void feed_media(sandbox *session, void *argument)
+{
+  Feed *call = argument;
+  const uint32_t buffer = w2c_image_buffer(&session->instance);
+
+  if (buffer == 0) {
+    call->status = session->grow_failed ? session->grow_failed : SANDBOX_OUT_OF_MEMORY;
+    return;
+  }
+  if (!in_memory(session, buffer, call->length)) {
+    call->status = SANDBOX_INVALID_OUTPUT;
+    return;
+  }
+  if (call->length)
+    memcpy(session->env.memory.data + buffer, call->data, call->length);
+  call->record = w2c_image_feed(&session->instance, call->length);
+}
+
+int sandbox_media_open(uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_request *request, sandbox_media *media)
+{
+  Feed call = {NULL, 0, 0, 0};
+  int status;
+
+  memset(request, 0, sizeof(*request));
+  memset(media, 0, sizeof(*media));
+  if ((status = start(limits, 0, session)) != 0)
+    return status;
+  (*session)->media_size = size;
+  if ((status = guarded(*session, open_media, &call)) != 0)
+    return status;
+  return read_media(*session, call.record, request, media);
+}
+
+int sandbox_media_feed(sandbox *session, const uint8_t *data, uint32_t length, uint64_t deadline_ns, sandbox_request *request, sandbox_media *media)
+{
+  Feed call = {data, length, 0, 0};
+  const uint32_t pending = session->media_pending;
+  int status;
+
+  memset(request, 0, sizeof(*request));
+  memset(media, 0, sizeof(*media));
+  session->media_pending = 0;
+  if (pending == 0 || length > pending || (length && !data))
+    return failure(session, SANDBOX_INVALID_ARGUMENT);
+  reclaim_grant(&session->env);
+  session->env.deadline_ns = deadline_ns;
+  session->env.remaining = add_product(session->budget_base, session->budget_per_byte, length);
+  if ((status = guarded(session, feed_media, &call)) != 0)
+    return status;
+  if (call.status != 0)
+    return failure(session, call.status);
+  return read_media(session, call.record, request, media);
+}
+
 void sandbox_close(sandbox *session)
 {
   if (!session)
@@ -1083,4 +1214,32 @@ int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t he
   int status = run_test(limits, 0, read_placed_frame, &placed, message);
 
   return status ? status : placed.status;
+}
+
+typedef struct {
+  Placed placed;
+  uint64_t size;
+  sandbox_request *request;
+  sandbox_media *media;
+} PlacedMedia;
+
+static void read_placed_media(sandbox *session, void *argument)
+{
+  PlacedMedia *call = argument;
+
+  place(session, &call->placed);
+  session->media_size = call->size;
+  call->placed.status = read_media(session, call->placed.address, call->request, call->media);
+}
+
+int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, uint32_t length, sandbox_request *request,
+                       sandbox_media *media, char *message)
+{
+  PlacedMedia call = {.placed = {.address = address, .length = length, .data = data}, .size = size, .request = request, .media = media};
+  int status;
+
+  memset(request, 0, sizeof(*request));
+  memset(media, 0, sizeof(*media));
+  status = run_test(limits, 0, read_placed_media, &call, message);
+  return status ? status : call.placed.status;
 }

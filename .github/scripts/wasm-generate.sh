@@ -66,7 +66,7 @@ python3 -I .github/scripts/profiles-header.py "$COMPACT_ICC_PROFILES" > $package
   compile "-I $skcms" $package/guest/colour.c
   compile "-I $package/guest/stb" $package/guest/stbir.c
   compile "$spng_flags $jpeg_flags -I $package/guest/stb" $package/guest/prepare.c
-  compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/guest.c
+  compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/media.c $package/guest/guest.c
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"

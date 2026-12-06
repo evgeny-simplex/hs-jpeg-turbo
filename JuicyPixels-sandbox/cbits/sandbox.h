@@ -18,7 +18,11 @@
 
 #define SANDBOX_MESSAGE_SIZE 256
 
+#define SANDBOX_CODEC_SIZE 32
+
 enum { FORMAT_JPEG = 1, FORMAT_PNG = 2, FORMAT_WEBP = 3, FORMAT_GIF = 4, FORMAT_BMP = 5, FORMAT_TIFF = 6 };
+
+enum { CONTAINER_MP4 = 1, CONTAINER_MATROSKA = 2 };
 
 enum { LAYOUT_Y8 = 1, LAYOUT_RGB8 = 2, LAYOUT_RGBA8 = 3, LAYOUT_CMYK8 = 4 };
 
@@ -77,6 +81,24 @@ typedef struct {
   char message[SANDBOX_MESSAGE_SIZE];
 } sandbox_prepared;
 
+typedef struct {
+  uint64_t offset;
+  uint32_t length;
+} sandbox_request;
+
+typedef struct {
+  uint32_t container;
+  uint32_t has_duration;
+  uint64_t duration_ms;
+  uint32_t has_video;
+  uint32_t width;
+  uint32_t height;
+  uint32_t rotation;
+  uint32_t has_audio;
+  char video_codec[SANDBOX_CODEC_SIZE];
+  char audio_codec[SANDBOX_CODEC_SIZE];
+} sandbox_media;
+
 typedef struct sandbox sandbox;
 
 typedef int (*sandbox_reader)(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
@@ -99,6 +121,10 @@ int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint3
                     uint64_t budget_per_pixel, sandbox_prepared *prepared);
 
 void sandbox_rewind(sandbox *session);
+
+int sandbox_media_open(uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_request *request, sandbox_media *media);
+
+int sandbox_media_feed(sandbox *session, const uint8_t *data, uint32_t length, uint64_t deadline_ns, sandbox_request *request, sandbox_media *media);
 
 void sandbox_close(sandbox *session);
 
@@ -127,5 +153,8 @@ int sandbox_read_start(const sandbox_limits *limits, uint32_t size, uint32_t add
 
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
                        char *message);
+
+int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, uint32_t length, sandbox_request *request,
+                       sandbox_media *media, char *message);
 
 #endif
