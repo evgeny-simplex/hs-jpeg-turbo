@@ -8,6 +8,7 @@ static struct {
   uint32_t width;
   uint32_t height;
   uint32_t length;
+  uint32_t decodable;
   uint32_t shown;
   int converted;
   uint8_t *pixels;
@@ -162,9 +163,9 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
                                  : "invalid decode options";
   frames.width = width;
   frames.height = height;
-  frames.length = length;
+  frames.length = frames.decodable = length;
   frames.converted = !error && colour_prepare(metadata, LAYOUT_RGBA8_PREMULTIPLIED);
-  if (!error && (frames.converted || width != frames.animation.width || height != frames.animation.height) && !(frames.pixels = malloc((size_t)width * height * 4))) {
+  if (!error && !(frames.pixels = malloc((size_t)width * height * 4))) {
     frames_close();
     error = "image is too large";
   }
@@ -188,18 +189,14 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
     return NULL;
   if (restart || frames.shown == frames.length)
     restart_frames();
-  if ((error = frames.animation.next(frames.animation.state, &canvas, duration)) && frames.shown > 0) {
-    frames.length = frames.shown;
-    restart_frames();
-    error = frames.animation.next(frames.animation.state, &canvas, duration);
+  if (frames.shown < frames.decodable && (error = frames.animation.next(frames.animation.state, &canvas, duration))) {
+    if (frames.shown == 0)
+      return error;
+    frames.decodable = frames.shown;
   }
-  if (error)
-    return error;
   frames.shown++;
-  if (!frames.pixels) {
-    *pixels = canvas;
+  if (frames.shown > frames.decodable)
     return NULL;
-  }
   if (frames.width == frames.animation.width && frames.height == frames.animation.height)
     memcpy(frames.pixels, canvas, (size_t)frames.width * frames.height * 4);
   else if ((error = scale_pixels(canvas, frames.animation.width, frames.animation.height, frames.pixels, frames.width, frames.height)))
