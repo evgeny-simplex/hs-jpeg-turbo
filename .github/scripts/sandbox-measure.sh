@@ -177,7 +177,7 @@ largest_statuses() {
         *.png) format=PNG ;;
         *.webp) format=WebP ;;
       esac
-      SANDBOX_MEMORY_MB=$memory SANDBOX_BUDGET_BASE=1048576 SANDBOX_BUDGET_PER_BYTE=16 \
+      SANDBOX_MEMORY_MB=$memory SANDBOX_DEADLINE_MS=10000 SANDBOX_BUDGET_BASE=1048576 SANDBOX_BUDGET_PER_BYTE=16 \
         SANDBOX_BUDGET_PER_PIXEL=$(sed -n "s/^  $format -> //p" $package/src/Codec/Picture/Sandbox.hsc) "$sandbox" count 4320 "$file" |
         awk -F '\t' -v memory=$memory '{ print memory "\t" $1 "\t" $7 }'
     done
@@ -325,7 +325,7 @@ if [ "${COUNT:-}" = 1 ]; then
   expect $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
   largest_statuses "$name" > "$out/largest.tsv"
   {
-    echo "### $platform, $name: statuses of the largest picked images at the display size (4320) with 512 and 1024 MiB and the budget"
+    echo "### $platform, $name: statuses of the largest picked images at the display size (4320) with 512 and 1024 MiB, the budget and the deadline of 10 s"
     echo
     echo '```'
     cat "$out/largest.tsv"
