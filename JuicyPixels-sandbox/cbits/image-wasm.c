@@ -319476,66 +319476,170 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_B6:;
   var_i0 = var_l7;
   var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 8u);
-  var_p4 = var_i0;
+  var_l10 = var_i0;
   var_i0 = var_p2;
   var_i1 = var_l7;
   var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1) + 12u);
-  var_l10 = var_i1;
-  var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B8;}
-  var_i0 = var_p3;
-  var_i1 = var_p4;
-  var_i0 = var_i0 == var_i1;
-  if (var_i0) {goto var_B7;}
-  var_B8:;
-  var_i0 = var_p2;
-  var_i1 = var_l10;
-  var_i2 = 1u;
-  var_i1 += var_i2;
-  var_i2 = 2u;
-  var_i1 = I32_DIV_S(var_i1, var_i2);
-  var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B9;}
-  var_i0 = var_p3;
-  var_i1 = var_p4;
-  var_i2 = 1u;
-  var_i1 += var_i2;
-  var_i2 = 2u;
-  var_i1 = I32_DIV_S(var_i1, var_i2);
-  var_i0 = var_i0 == var_i1;
-  if (var_i0) {goto var_B7;}
-  var_B9:;
-  var_i0 = var_p2;
-  var_i1 = var_l10;
-  var_i2 = 3u;
-  var_i1 += var_i2;
-  var_i2 = 4u;
-  var_i1 = I32_DIV_S(var_i1, var_i2);
-  var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B10;}
-  var_i0 = var_p3;
-  var_i1 = var_p4;
-  var_i2 = 3u;
-  var_i1 += var_i2;
-  var_i2 = 4u;
-  var_i1 = I32_DIV_S(var_i1, var_i2);
-  var_i0 = var_i0 == var_i1;
-  if (var_i0) {goto var_B7;}
-  var_B10:;
-  var_i0 = 1058113u;
-  var_l9 = var_i0;
-  var_i0 = var_p2;
-  var_i1 = var_l10;
+  var_p4 = var_i1;
   var_i2 = 7u;
   var_i1 += var_i2;
   var_i2 = 8u;
   var_i1 = I32_DIV_S(var_i1, var_i2);
   var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B5;}
+  if (var_i0) {goto var_B8;}
   var_i0 = var_p3;
-  var_i1 = var_p4;
+  var_i1 = var_l10;
   var_i2 = 7u;
   var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B8:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 1u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B9;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 1u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B9:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 3u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B10;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 3u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B10:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 2u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B11;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 2u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B11:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 5u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B12;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 5u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B12:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 6u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B13;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 6u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B13:;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 7u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B14;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 7u;
+  var_i1 *= var_i2;
+  var_i2 = 7u;
+  var_i1 += var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 == var_i1;
+  if (var_i0) {goto var_B7;}
+  var_B14:;
+  var_i0 = 1058113u;
+  var_l9 = var_i0;
+  var_i0 = var_p2;
+  var_i1 = var_p4;
+  var_i2 = 3u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 |= var_i2;
+  var_i2 = 8u;
+  var_i1 = I32_DIV_S(var_i1, var_i2);
+  var_i0 = var_i0 != var_i1;
+  if (var_i0) {goto var_B5;}
+  var_i0 = var_p3;
+  var_i1 = var_l10;
+  var_i2 = 3u;
+  var_i1 <<= (var_i2 & 31);
+  var_i2 = 7u;
+  var_i1 |= var_i2;
   var_i2 = 8u;
   var_i1 = I32_DIV_S(var_i1, var_i2);
   var_i0 = var_i0 != var_i1;
@@ -319548,22 +319652,22 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i0 += var_i1;
   var_i1 = 2u;
   var_i0 = var_i0 >= var_i1;
-  if (var_i0) {goto var_B12;}
+  if (var_i0) {goto var_B16;}
   var_i0 = 4u;
   var_p4 = var_i0;
   var_i0 = 11u;
   var_l9 = var_i0;
-  goto var_B11;
-  var_B12:;
+  goto var_B15;
+  var_B16:;
   var_i0 = var_p5;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B13;}
+  if (var_i0) {goto var_B17;}
   var_i0 = 5u;
   var_p4 = var_i0;
   var_i0 = 7u;
   var_l9 = var_i0;
-  goto var_B11;
-  var_B13:;
+  goto var_B15;
+  var_B17:;
   var_i0 = 1u;
   var_i1 = 2u;
   var_i2 = var_l9;
@@ -319577,7 +319681,7 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i2 = var_l9;
   var_i0 = var_i2 ? var_i0 : var_i1;
   var_l9 = var_i0;
-  var_B11:;
+  var_B15:;
   var_i0 = var_p6;
   var_i1 = var_p4;
   i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 4u, var_i1);
@@ -319597,14 +319701,14 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_p4 = var_i1;
   i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
   var_i0 = var_p4;
-  if (var_i0) {goto var_B14;}
+  if (var_i0) {goto var_B18;}
   var_i0 = var_l8;
   var_i0 = w2c_image_tjDestroy(instance, var_i0);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   var_i0 = 1071748u;
   var_l9 = var_i0;
   goto var_B1;
-  var_B14:;
+  var_B18:;
   var_i0 = var_l8;
   var_i1 = var_p0;
   var_i2 = var_p1;
@@ -319617,19 +319721,19 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i0 = w2c_image_tjDecompress2(instance, var_i0, var_i1, var_i2, var_i3, var_i4, var_i5, var_i6, var_i7, var_i8);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B15;}
+  if (var_i0) {goto var_B19;}
   var_i0 = var_l8;
   var_i0 = w2c_image_tj3GetErrorCode(instance, var_i0);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   if (var_i0) {goto var_B4;}
-  var_B15:;
+  var_B19:;
   var_i0 = var_l9;
   var_i1 = 11u;
   var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B16;}
+  if (var_i0) {goto var_B20;}
   var_i0 = var_p5;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B16;}
+  if (var_i0) {goto var_B20;}
   var_i0 = var_p5;
   var_i1 = 3u;
   var_i0 &= var_i1;
@@ -319639,14 +319743,14 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i0 = var_p5;
   var_i1 = 4u;
   var_i0 = var_i0 < var_i1;
-  if (var_i0) {goto var_B17;}
+  if (var_i0) {goto var_B21;}
   var_i0 = var_p5;
   var_i1 = 4294967292u;
   var_i0 &= var_i1;
   var_p3 = var_i0;
   var_i0 = 0u;
   var_l9 = var_i0;
-  var_L18: 
+  var_L22: 
     var_i0 = instance->w2c_0x5F_fuel;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -319711,12 +319815,12 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i1 += var_i2;
     var_l9 = var_i1;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_L18;}
+    if (var_i0) {goto var_L22;}
   var_i0 = var_p2;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B16;}
-  var_B17:;
-  var_L20: 
+  if (var_i0) {goto var_B20;}
+  var_B21:;
+  var_L24: 
     var_i0 = instance->w2c_0x5F_fuel;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -319747,8 +319851,8 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i1 = 4294967295u;
     var_i0 += var_i1;
     var_p2 = var_i0;
-    if (var_i0) {goto var_L20;}
-  var_B16:;
+    if (var_i0) {goto var_L24;}
+  var_B20:;
   var_i0 = var_l8;
   var_i0 = w2c_image_tjDestroy(instance, var_i0);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
@@ -319783,14 +319887,14 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i0 = var_p1;
   var_i1 = 6u;
   var_i0 = var_i0 < var_i1;
-  if (var_i0) {goto var_B22;}
+  if (var_i0) {goto var_B26;}
   var_i0 = 0u;
   var_p3 = var_i0;
   var_i0 = 0u;
   var_l11 = var_i0;
   var_i0 = 2u;
-  var_l9 = var_i0;
-  var_L24: 
+  var_l8 = var_i0;
+  var_L28: 
     var_i0 = instance->w2c_0x5F_fuel;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -319804,28 +319908,28 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
       instance->w2c_0x5F_fuel = var_i0;
     }
     var_i0 = var_p0;
-    var_i1 = var_l9;
+    var_i1 = var_l8;
     var_i0 += var_i1;
-    var_l8 = var_i0;
+    var_l9 = var_i0;
     var_i0 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_i1 = 255u;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_B23;}
-    var_i0 = var_l8;
+    if (var_i0) {goto var_B27;}
+    var_i0 = var_l9;
     var_i1 = 1u;
     var_i0 += var_i1;
     var_i0 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_p4 = var_i0;
     var_i1 = 218u;
     var_i0 = var_i0 == var_i1;
-    if (var_i0) {goto var_B23;}
-    var_i0 = var_l8;
+    if (var_i0) {goto var_B27;}
+    var_i0 = var_l9;
     var_i1 = 2u;
     var_i0 += var_i1;
     var_i0 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_i1 = 8u;
     var_i0 <<= (var_i1 & 31);
-    var_i1 = var_l8;
+    var_i1 = var_l9;
     var_i2 = 3u;
     var_i1 += var_i2;
     var_i1 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
@@ -319834,25 +319938,25 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i0 = var_p4;
     var_i1 = 226u;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_B26;}
+    if (var_i0) {goto var_B30;}
     var_i0 = var_p2;
     var_i1 = 16u;
     var_i0 = var_i0 < var_i1;
-    if (var_i0) {goto var_B26;}
+    if (var_i0) {goto var_B30;}
     var_i0 = var_p1;
-    var_i1 = var_l9;
+    var_i1 = var_l8;
     var_i0 -= var_i1;
     var_i1 = 4294967292u;
     var_i0 += var_i1;
     var_p4 = var_i0;
     var_i1 = 14u;
     var_i0 = var_i0 < var_i1;
-    if (var_i0) {goto var_B26;}
-    var_i0 = var_l8;
+    if (var_i0) {goto var_B30;}
+    var_i0 = var_l9;
     var_j0 = i64_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 4u);
     var_j1 = 5066358610964202313ull;
     var_j0 ^= var_j1;
-    var_i1 = var_l8;
+    var_i1 = var_l9;
     var_i2 = 12u;
     var_i1 += var_i2;
     var_j1 = i64_load32_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
@@ -319861,34 +319965,34 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_j0 |= var_j1;
     var_j1 = 0ull;
     var_i0 = var_j0 != var_j1;
-    if (var_i0) {goto var_B26;}
-    var_i0 = var_l8;
+    if (var_i0) {goto var_B30;}
+    var_i0 = var_l9;
     var_i1 = 16u;
     var_i0 += var_i1;
     var_i0 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_l12 = var_i0;
     var_i0 = var_p3;
-    if (var_i0) {goto var_B27;}
-    var_i0 = var_l8;
+    if (var_i0) {goto var_B31;}
+    var_i0 = var_l9;
     var_i1 = 17u;
     var_i0 += var_i1;
     var_i0 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_l11 = var_i0;
-    var_B27:;
+    var_B31:;
     var_i0 = var_l12;
     var_i0 = !(var_i0);
-    if (var_i0) {goto var_B22;}
+    if (var_i0) {goto var_B26;}
     var_i0 = var_l11;
     var_i1 = var_l12;
     var_i0 = var_i0 < var_i1;
-    if (var_i0) {goto var_B22;}
+    if (var_i0) {goto var_B26;}
     var_i0 = var_l11;
-    var_i1 = var_l8;
+    var_i1 = var_l9;
     var_i2 = 17u;
     var_i1 += var_i2;
     var_i1 = i32_load8_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_B22;}
+    if (var_i0) {goto var_B26;}
     var_i0 = var_l7;
     var_i1 = 1040u;
     var_i0 += var_i1;
@@ -319899,9 +320003,9 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i0 += var_i1;
     var_l13 = var_i0;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-    if (var_i0) {goto var_B22;}
+    if (var_i0) {goto var_B26;}
     var_i0 = var_l13;
-    var_i1 = var_l8;
+    var_i1 = var_l9;
     var_i2 = 18u;
     var_i1 += var_i2;
     i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
@@ -319913,17 +320017,17 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i1 = var_p2;
     var_i2 = 4294967294u;
     var_i1 += var_i2;
-    var_l8 = var_i1;
+    var_l9 = var_i1;
     var_i2 = var_p4;
-    var_i3 = var_l8;
+    var_i3 = var_l9;
     var_i4 = var_p4;
     var_i3 = var_i3 < var_i4;
     var_i1 = var_i3 ? var_i1 : var_i2;
     var_i2 = 4294967282u;
     var_i1 += var_i2;
-    var_l8 = var_i1;
+    var_l9 = var_i1;
     i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-    var_i0 = var_l8;
+    var_i0 = var_l9;
     var_i1 = var_p5;
     var_i0 += var_i1;
     var_p5 = var_i0;
@@ -319931,45 +320035,45 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i1 = 1u;
     var_i0 += var_i1;
     var_p3 = var_i0;
-    var_B26:;
-    var_i0 = var_l9;
+    var_B30:;
+    var_i0 = var_l8;
     var_i1 = var_p2;
     var_i0 += var_i1;
-    var_l8 = var_i0;
+    var_l9 = var_i0;
     var_i1 = 2u;
     var_i0 += var_i1;
-    var_l9 = var_i0;
-    var_i0 = var_l8;
+    var_l8 = var_i0;
+    var_i0 = var_l9;
     var_i1 = 6u;
     var_i0 += var_i1;
     var_i1 = var_p1;
     var_i0 = var_i0 <= var_i1;
-    if (var_i0) {goto var_L24;}
-  var_B23:;
+    if (var_i0) {goto var_L28;}
+  var_B27:;
   var_i0 = var_p3;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B22;}
+  if (var_i0) {goto var_B26;}
   var_i0 = var_p3;
   var_i1 = var_l11;
   var_i0 = var_i0 != var_i1;
-  if (var_i0) {goto var_B22;}
+  if (var_i0) {goto var_B26;}
   var_i0 = var_p5;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B22;}
+  if (var_i0) {goto var_B26;}
   var_i0 = var_p5;
   var_i0 = w2c_image_malloc(instance, var_i0);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   var_p4 = var_i0;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B22;}
+  if (var_i0) {goto var_B26;}
   var_i0 = 1u;
-  var_l8 = var_i0;
+  var_l9 = var_i0;
   var_i0 = 0u;
   var_p1 = var_i0;
   var_i0 = var_l11;
   var_i1 = 1u;
   var_i0 = var_i0 == var_i1;
-  if (var_i0) {goto var_B29;}
+  if (var_i0) {goto var_B33;}
   var_i0 = var_l11;
   var_i1 = 1u;
   var_i0 &= var_i1;
@@ -319983,18 +320087,18 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
   var_i0 += var_i1;
   var_i1 = 8u;
   var_i0 |= var_i1;
-  var_l9 = var_i0;
+  var_l8 = var_i0;
   var_i0 = var_l7;
   var_i1 = 16u;
   var_i0 += var_i1;
   var_i1 = 8u;
   var_i0 |= var_i1;
-  var_l8 = var_i0;
+  var_l9 = var_i0;
   var_i0 = 0u;
   var_p1 = var_i0;
   var_i0 = 0u;
   var_p2 = var_i0;
-  var_L30: 
+  var_L34: 
     var_i0 = instance->w2c_0x5F_fuel;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -320007,50 +320111,50 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
       wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
       instance->w2c_0x5F_fuel = var_i0;
     }
-    var_i0 = var_l8;
+    var_i0 = var_l9;
     var_i1 = 4294967292u;
     var_i0 += var_i1;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_p0 = var_i0;
     var_i0 = !(var_i0);
-    if (var_i0) {goto var_B32;}
+    if (var_i0) {goto var_B36;}
     var_i0 = var_p4;
     var_i1 = var_p1;
     var_i0 += var_i1;
-    var_i1 = var_l9;
+    var_i1 = var_l8;
     var_i2 = 4294967292u;
     var_i1 += var_i2;
     var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_i2 = var_p0;
     w2c_env_copy(instance->w2c_env_instance, var_i0, var_i1, var_i2);
     wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
-    var_B32:;
+    var_B36:;
     var_i0 = var_p0;
     var_i1 = var_p1;
     var_i0 += var_i1;
     var_p1 = var_i0;
-    var_i0 = var_l8;
+    var_i0 = var_l9;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_p0 = var_i0;
     var_i0 = !(var_i0);
-    if (var_i0) {goto var_B33;}
+    if (var_i0) {goto var_B37;}
     var_i0 = var_p4;
     var_i1 = var_p1;
     var_i0 += var_i1;
-    var_i1 = var_l9;
+    var_i1 = var_l8;
     var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_i2 = var_p0;
     w2c_env_copy(instance->w2c_env_instance, var_i0, var_i1, var_i2);
     wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
-    var_B33:;
-    var_i0 = var_l9;
-    var_i1 = 8u;
-    var_i0 += var_i1;
-    var_l9 = var_i0;
+    var_B37:;
     var_i0 = var_l8;
     var_i1 = 8u;
     var_i0 += var_i1;
     var_l8 = var_i0;
+    var_i0 = var_l9;
+    var_i1 = 8u;
+    var_i0 += var_i1;
+    var_l9 = var_i0;
     var_i0 = var_p0;
     var_i1 = var_p1;
     var_i0 += var_i1;
@@ -320061,47 +320165,47 @@ u32 w2c_image_jpeg_decode(w2c_image* instance, u32 var_p0, u32 var_p1, u32 var_p
     var_i1 += var_i2;
     var_p2 = var_i1;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_L30;}
+    if (var_i0) {goto var_L34;}
   var_i0 = var_l12;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B28;}
+  if (var_i0) {goto var_B32;}
   var_i0 = var_p2;
   var_i1 = 1u;
   var_i0 += var_i1;
-  var_l8 = var_i0;
-  var_B29:;
+  var_l9 = var_i0;
+  var_B33:;
   var_i0 = var_l7;
   var_i1 = 16u;
   var_i0 += var_i1;
-  var_i1 = var_l8;
+  var_i1 = var_l9;
   var_i2 = 2u;
   var_i1 <<= (var_i2 & 31);
-  var_l8 = var_i1;
+  var_l9 = var_i1;
   var_i0 += var_i1;
   var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-  var_l9 = var_i0;
+  var_l8 = var_i0;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B28;}
+  if (var_i0) {goto var_B32;}
   var_i0 = var_p4;
   var_i1 = var_p1;
   var_i0 += var_i1;
   var_i1 = var_l7;
   var_i2 = 1040u;
   var_i1 += var_i2;
-  var_i2 = var_l8;
+  var_i2 = var_l9;
   var_i1 += var_i2;
   var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
-  var_i2 = var_l9;
+  var_i2 = var_l8;
   w2c_env_copy(instance->w2c_env_instance, var_i0, var_i1, var_i2);
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
-  var_B28:;
+  var_B32:;
   var_i0 = var_p6;
   var_i1 = var_p5;
   i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 12u, var_i1);
   var_i0 = var_p6;
   var_i1 = var_p4;
   i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 8u, var_i1);
-  var_B22:;
+  var_B26:;
   var_i0 = var_p6;
   var_i1 = var_l10;
   w2c_image_colour_convert(instance, var_i0, var_i1);
