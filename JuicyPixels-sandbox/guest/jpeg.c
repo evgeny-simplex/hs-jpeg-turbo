@@ -48,7 +48,7 @@ const char *jpeg_header(const uint8_t *data, size_t size, uint32_t *width, uint3
   return error;
 }
 
-static const char *read_icc_profile(const uint8_t *data, size_t size, Image *image)
+static void read_icc_profile(const uint8_t *data, size_t size, Image *image)
 {
   const uint8_t *chunks[256] = {0};
   size_t lengths[256], total = 0, offset = 2, length, at;
@@ -61,7 +61,7 @@ static const char *read_icc_profile(const uint8_t *data, size_t size, Image *ima
       n = data[offset + 16];
       count = found ? count : data[offset + 17];
       if (n == 0 || n > count || data[offset + 17] != count || chunks[n])
-        return NULL;
+        return;
       chunks[n] = data + offset + 18;
       lengths[n] = (length - 2 < size - offset - 4 ? length - 2 : size - offset - 4) - 14;
       total += lengths[n];
@@ -69,15 +69,12 @@ static const char *read_icc_profile(const uint8_t *data, size_t size, Image *ima
     }
     offset += 2 + length;
   }
-  if (found == 0 || found != count || total == 0)
-    return NULL;
-  if (!(profile = malloc(total)))
-    return "image is too large";
+  if (found == 0 || found != count || total == 0 || !(profile = malloc(total)))
+    return;
   for (at = 0, n = 1; n <= count; at += lengths[n], n++)
     memcpy(profile + at, chunks[n], lengths[n]);
   image->icc = profile;
   image->icc_size = total;
-  return NULL;
 }
 
 static int scaled_size(int w, int h, uint32_t width, uint32_t height)
@@ -118,7 +115,9 @@ const char *jpeg_decode(const uint8_t *data, size_t size, uint32_t width, uint32
         image->pixels[i] = (uint8_t)~image->pixels[i];
   }
   tjDestroy(tj);
-  if (!error && !(error = read_icc_profile(data, size, image)))
+  if (!error) {
+    read_icc_profile(data, size, image);
     colour_convert(image, (size_t)width * height);
+  }
   return error;
 }
