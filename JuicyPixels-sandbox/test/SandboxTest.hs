@@ -272,17 +272,19 @@ unit_pngScaledMalformed = forM_ ["basn2c08", "basi2c08"] \name ->
 unit_pngChunks :: IO ()
 unit_pngChunks = do
   let profile = fst $ B.unfoldrN 1048576 (\b -> Just (b, b + 1)) (0 :: Word8)
-      largeProfile = B.replicate (16 * 1048576) 0
+      largestProfile = B.replicate 8000000 0
       pixels = idat (B.pack [0, 10, 20, 0, 30, 40])
+      decodedPixels = ("RGB8", 2, 2, V.fromList [10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40])
       withTexts size = pngFile $ [ihdr 2 2 8 0] <> replicate 1000 (invalidText size) <> [pixels, iend]
       invalidText size = ("zTXt", "Comment\0\0" <> flipLastByte (text size))
       text size = BL.toStrict $ Z.compress $ BL.replicate size 0
       flipLastByte input = flipByte (B.length input - 1) input
       decodeUnlimited input = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {timeoutMs = 0} Right) input
-      decodedProfile = fmap \(_, _, Metadata {iccProfile}) -> iccProfile
-  sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, pixels, iend]) >>= (@?= Right ("RGB8", 2, 2, V.fromList [10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40])) . fmap (samples . fst)
+      pixelsAndProfile = fmap \(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)
+  sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, pixels, iend]) >>= (@?= Right decodedPixels) . fmap (samples . fst)
   sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, iccp profile, pixels, iend]) >>= (@?= Right (Just profile)) . fmap (iccProfile . snd)
-  decodeUnlimited (pngFile [ihdr 2 2 8 0, iccp largeProfile, pixels, iend]) >>= (@?= Right (Just largeProfile)) . decodedProfile
+  decodeUnlimited (pngFile [ihdr 2 2 8 0, iccp largestProfile, pixels, iend]) >>= (@?= Right (decodedPixels, Just largestProfile)) . pixelsAndProfile
+  decodeUnlimited (pngFile [ihdr 2 2 8 0, iccp (B.snoc largestProfile 0), pixels, iend]) >>= (@?= Right (decodedPixels, Nothing)) . pixelsAndProfile
   decodeUnlimited (pngFile [ihdr 2 2 8 0, ("zTXt", "Comment\0\0" <> text (16 * 1048576)), pixels, iend]) >>= assertBool "PNG with a zTXt chunk of 16 MiB refused" . isRight
   decodeUnlimited (withTexts (524288 + 1)) >>= assertBool "PNG with 1000 invalid zTXt chunks of more than 512 KiB refused" . isRight
   decodeUnlimited (pngFile [ihdr 2 2 8 0, iccp (B.replicate (64 * 1048576 + 1) 0), pixels, iend]) >>= (@?= Left "reached chunk/cache limits") . void
