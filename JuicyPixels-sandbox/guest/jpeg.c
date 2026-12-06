@@ -79,10 +79,10 @@ static void read_icc_profile(const uint8_t *data, size_t size, Image *image)
 
 static int scaled_size(int w, int h, uint32_t width, uint32_t height)
 {
-  int d;
+  int m;
 
-  for (d = 1; d <= 8; d *= 2)
-    if (width == (uint32_t)((w + d - 1) / d) && height == (uint32_t)((h + d - 1) / d))
+  for (m = 1; m <= 8; m++)
+    if (width == (uint32_t)((w * m + 7) / 8) && height == (uint32_t)((h * m + 7) / 8))
       return 1;
   return 0;
 }
