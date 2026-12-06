@@ -3,6 +3,8 @@
 #include "guest.h"
 #include "juicypixels_spng.h"
 
+#define MAX_PROFILE_SIZE 8000000
+
 static const char *spng_error(int rc)
 {
   return guest_message(spng_strerror(rc));
@@ -44,6 +46,8 @@ static const char *read_icc_profile(spng_ctx *ctx, Image *image)
     return NULL;
   if (rc)
     return spng_error(rc);
+  if (iccp.profile_len > MAX_PROFILE_SIZE)
+    return NULL;
   if (!(profile = malloc(iccp.profile_len ? iccp.profile_len : 1)))
     return "image is too large";
   memcpy(profile, iccp.profile, iccp.profile_len);
