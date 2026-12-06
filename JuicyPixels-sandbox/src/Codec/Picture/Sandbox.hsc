@@ -26,6 +26,11 @@ module Codec.Picture.Sandbox
   , Counted(..)
   , decodeImageCounted
   , openFramesWithBudget
+  , Container(..)
+  , Media(..)
+  , VideoTrack(..)
+  , AudioTrack(..)
+  , readMedia
   , loadSandboxByte
   , spinSandbox
   , treeSandbox
@@ -35,6 +40,7 @@ module Codec.Picture.Sandbox
   , readSandboxOutput
   , readSandboxStart
   , readSandboxFrame
+  , readSandboxMedia
   ) where
 
 import Codec.Picture (DynamicImage(..), Image(..))
@@ -133,6 +139,28 @@ data Counted = Counted
   , iterations :: Word64
   }
 
+data Container = MP4 | Matroska
+  deriving (Eq, Show)
+
+data Media = Media
+  { container :: Container
+  , durationMs :: Maybe Word64
+  , video :: Maybe VideoTrack
+  , audio :: Maybe AudioTrack
+  }
+  deriving (Eq, Show)
+
+data VideoTrack = VideoTrack
+  { videoCodec :: ByteString
+  , videoWidth :: Int
+  , videoHeight :: Int
+  , rotation :: Int
+  }
+  deriving (Eq, Show)
+
+newtype AudioTrack = AudioTrack {audioCodec :: ByteString}
+  deriving (Eq, Show)
+
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
 decodeImage options input = decoded <$> decodeImageCounted defaultBudget options input
 
@@ -214,6 +242,9 @@ rewindFrames Frames {framesSession} = withMVar framesSession $ mapM_ (`withForei
 
 closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
+
+readMedia :: Limits -> Word64 -> (Word64 -> Int -> IO ByteString) -> IO (Either String Media)
+readMedia _ _ _ = pure $ Left "unsupported media format"
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -368,6 +399,9 @@ readSandboxStart limits size address bytes = BU.unsafeUseAsCStringLen bytes \(bu
 readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits maxBound \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
+
+readSandboxMedia :: Limits -> Word64 -> Word32 -> ByteString -> IO (Either String (Either (Word64, Int) Media))
+readSandboxMedia _ _ _ _ = pure $ Left "invalid sandbox output"
 
 data Sandbox
 
