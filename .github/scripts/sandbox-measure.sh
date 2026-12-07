@@ -84,9 +84,9 @@ build() {
     tiff_sources=$(sed "s|^|$root/|" $package/guest/libtiff.txt)
     zlib_sources=$(sed "s|^|$root/|" $package/guest/zlib.txt)
     skcms_sources=$(sed "s|^|$root/|" $package/guest/skcms.txt)
-    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff" "$out/obj-zlib" "$out/obj-skcms"
+    mkdir -p "$out/obj-jpeg" "$out/obj-png" "$out/obj-webp" "$out/obj-wuffs" "$out/obj-tiff" "$out/obj-zlib" "$out/obj-skcms" "$out/obj-prepare"
     (cd "$out/obj-jpeg" && $command -DBMP_SUPPORTED -DPPM_SUPPORTED $([ $arch = x86_64 ] || echo -DNEON_INTRINSICS) -iquote "$root/$package/guest" \
-      -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c") &
+      -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $jpeg_sources "$root/$package/guest/jpeg.c" "$root/$jpeg/encode.c") &
     if [ $arch = arm ]; then
       mkdir -p "$out/obj-neon"
       (cd "$out/obj-neon" && $command -mfpu=neon -DNEON_INTRINSICS -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" -c $neon_sources) &
@@ -99,6 +99,9 @@ build() {
     (cd "$out/obj-tiff" && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$tiff/libtiff" -I "$root/$zlib" -I "$root/$jpeg" -I "$root/$jpeg/mozjpeg" \
       -c $tiff_sources "$root/$package/guest/tiff.c") &
     (cd "$out/obj-zlib" && $command -DNO_GZIP -c $zlib_sources) &
+    (cd "$out/obj-prepare" && $command -ffp-contract=off -DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS \
+      -iquote "$root/$package/guest" -I "$root/$package/guest/stb" -I "$root/$spng" -I "$root/$spng/libspng/spng" -I "$root/$spng/miniz" -I "$root/$jpeg" \
+      -I "$root/$jpeg/mozjpeg" -c "$root/$package/guest/prepare.c" "$root/$package/guest/stbir.c") &
     (cd "$out/obj-skcms" && $command -ffp-contract=off -fno-exceptions -fno-rtti -fno-threadsafe-statics -DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -DSKCMS_FORCE_BASELINE \
       -DSKCMS_DISABLE_HSW -DSKCMS_DISABLE_SKX -c $skcms_sources && $command -ffp-contract=off -iquote "$root/$package/guest" -I "$root/$skcms" \
       -c "$root/$package/guest/colour.c") &
@@ -260,6 +263,16 @@ for config in "$@"; do
   done
   $python -I .github/scripts/sandbox-report.py "$platform, $name \`$command\`" "$out/time-native-$name.tsv" "$out/time-sandbox-$name.tsv" | tee -a "$summary"
   $python -I .github/scripts/sandbox-frames-report.py "$platform, $name \`$command\`" "$out/frames-native-$name.tsv" "$out/frames-sandbox-$name.tsv" | tee -a "$summary"
+  for variant in native sandbox; do
+    {
+      SANDBOX_MEMORY_MB=512 "$out/$variant-$name.exe" prepare-time 1 4320 0 0 261120 "$FIXTURES"/prepare/*
+      SANDBOX_MEMORY_MB=512 "$out/$variant-$name.exe" prepare-time 1 4320 0 4 14000 "$FIXTURES"/prepare/*
+      SANDBOX_MEMORY_MB=512 "$out/$variant-$name.exe" prepare-time 1 4320 0 0 5000000 "$FIXTURES"/prepare/*4320x4320*
+      SANDBOX_MEMORY_MB=512 "$out/$variant-$name.exe" prepare-time 1 2000 2 0 261120 "$FIXTURES"/prepare/*
+    } > "$out/prepare-$variant-$name.tsv"
+  done
+  expect $python -I .github/scripts/sandbox-prepare-report.py "$platform, $name \`$command\`" "$out/prepare-native-$name.tsv" "$out/prepare-sandbox-$name.tsv" \
+    $package/src/Codec/Picture/Sandbox.hsc $package/cbits/host.c | tee -a "$summary"
 
   {
     echo "### $platform, $name: the largest picked images at the display size (4320), one decode each"

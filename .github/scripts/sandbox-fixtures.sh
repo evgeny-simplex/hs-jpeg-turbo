@@ -11,7 +11,7 @@ tmp=$RUNNER_TEMP/fixtures
 testimages=jpeg-turbo/cbits/mozjpeg/testimages
 
 rm -rf "$out" "$tmp"
-mkdir -p "$out/workloads" "$out/largest" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$out/tiff" \
+mkdir -p "$out/workloads" "$out/largest" "$out/prepare" "$out/calibration" "$out/webp" "$out/generated" "$out/animations" "$out/gif-suite" "$out/bmp" "$out/bmp-reference" "$out/tiff" \
   "$out/tiff-reference" "$out/imageio-reference" "$out/colour" "$out/colour-reference" "$out/colour-profiles" "$tmp/calibration"
 cp "$WEBP_TEST_DATA"/*.webp "$out/webp/"
 cp JuicyPixels-sandbox/guest/libtiff/test/images/*.tif* "$out/tiff/"
@@ -144,9 +144,9 @@ gcc -O2 -I "$webp" -I "$webp/src" "$webp"/src/*/*.c "$webp"/sharpyuv/*.c .github
 "$tmp/webp-craft.exe" "$calibration/crafted-webp-chunks-1MiB-16x16.webp" lossless 16 16 0 1048576
 
 {
-  echo "### Sandbox workloads, the largest picked images, the budget calibration, the generated images and the animations"
+  echo "### Sandbox workloads, the largest picked images, the pictures to prepare, the budget calibration, the generated images and the animations"
   echo '```'
-  for file in "$out"/workloads/* "$out"/largest/* "$out"/calibration/* "$out"/generated/* "$out"/animations/*; do
+  for file in "$out"/workloads/* "$out"/largest/* "$out"/prepare/* "$out"/calibration/* "$out"/generated/* "$out"/animations/*; do
     echo "$(sha256sum "$file" | cut -c1-16) $(wc -c < "$file") $(basename "$file")"
   done
   echo '```'

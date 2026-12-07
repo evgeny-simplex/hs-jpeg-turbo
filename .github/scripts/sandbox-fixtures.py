@@ -9,11 +9,12 @@ import subprocess
 import sys
 import zlib
 
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, ImageDraw
 
 photo, logo, icc, bmpsuite, tiffcp, compact, out, work = sys.argv[1:]
 workloads = os.path.join(out, "workloads")
 largest = os.path.join(out, "largest")
+prepare = os.path.join(out, "prepare")
 generated = os.path.join(out, "generated")
 
 
@@ -310,6 +311,22 @@ write_png(os.path.join(largest, "largest-16384x16384-rgba16-paeth.png"), 16384, 
 write_png(os.path.join(largest, "largest-16384x16384-rgba16.png"), 16384, 0)
 write_png(os.path.join(largest, "paeth-8192x8192-rgba16.png"), 8192, 4)
 write_png(os.path.join(largest, "paeth-4096x4096-rgba16.png"), 4096, 4)
+
+wallpaper = source.resize((4320, 4320), Image.LANCZOS)
+wallpaper.save(os.path.join(prepare, "photo-4320x4320.jpg"), quality=90)
+wallpaper.save(os.path.join(prepare, "photo-4320x4320.png"))
+Image.frombytes("RGB", (4320, 4320), random.Random(20261208).randbytes(4320 * 4320 * 3)).save(os.path.join(prepare, "noise-4320x4320.jpg"), quality=90)
+source.resize((4032, 3024), Image.LANCZOS).save(os.path.join(prepare, "photo-4032x3024-progressive.jpg"), quality=90, progressive=True)
+screen = Image.new("RGBA", (5120, 2880), (246, 246, 248, 255))
+draw = ImageDraw.Draw(screen)
+for y in range(60, 2840, 30):
+    for x in range(80, 5000, 70):
+        draw.rectangle((x, y, x + 20 + (x * 7 + y) % 40, y + 14), fill=(30, 30, 40, 255))
+screen.save(os.path.join(prepare, "screenshot-5120x2880.png"))
+window = Image.new("RGBA", (5120, 2880), (0, 0, 0, 0))
+ImageDraw.Draw(window).rectangle((140, 140, 4980, 2740), fill=(0, 0, 0, 96))
+window.paste(screen.crop((0, 0, 4800, 2560)), (160, 160))
+window.save(os.path.join(prepare, "window-alpha-5120x2880.png"))
 
 write_gradient_png("png-gradient-16384x16.png", 16384, 16)
 write_gradient_png("png-gradient-16x16384.png", 16, 16384)

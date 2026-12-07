@@ -534,6 +534,94 @@ static void time_frames(int repeat, const Request *request, int count, char **pa
   free(totals);
 }
 
+typedef struct {
+  uint32_t max_side, options, request, max_size;
+} Preparation;
+
+#ifdef SANDBOX
+static void prepare_file(const uint8_t *data, size_t size, const Preparation *p, Result *r)
+{
+  const sandbox_prepare_request request = {p->request, p->max_size};
+  sandbox *session = NULL;
+  sandbox_header header;
+  sandbox_prepared prepared;
+
+  memset(r, 0, sizeof(*r));
+  r->status = sandbox_open(data, size, call_limits(sandbox_now_ns()), &session, &header);
+  if (r->status == 0) {
+    r->format = header.format;
+    r->image_width = header.width;
+    r->image_height = header.height;
+    r->status = sandbox_prepare(session, p->max_side, p->options, 1, &request, call_deadline(), per_pixel, &prepared);
+    if (r->status == 0 && !prepared.bytes) {
+      r->status = SANDBOX_DECODER;
+      strncpy(r->message, prepared.message, SANDBOX_MESSAGE_SIZE - 1);
+    } else if (r->status == 0) {
+      r->width = prepared.size;
+    }
+  }
+  if (session) {
+    if (r->status != 0 && !r->message[0])
+      strncpy(r->message, sandbox_message(session), SANDBOX_MESSAGE_SIZE - 1);
+    r->iterations = sandbox_iterations(session);
+    r->memory = sandbox_memory_bytes(session);
+  }
+  sandbox_close(session);
+}
+#else
+static void prepare_file(const uint8_t *data, size_t size, const Preparation *p, Result *r)
+{
+  Image image = {0};
+  PreparedImage prepared = {0};
+  const char *error, *output_error = NULL;
+  uint32_t frames, decode_width, decode_height, display_width, display_height;
+
+  memset(r, 0, sizeof(*r));
+  r->format = image_format(data, size);
+  if (!(error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames)) &&
+      !(error = prepare_size(r->format, r->image_width, r->image_height, p->max_side, (p->options & PREPARE_FITTED) != 0, (uint32_t)(limits.memory_limit >> 20),
+                             &decode_width, &decode_height, &display_width, &display_height)) &&
+      !(error = native_decode(r->format, data, size, decode_width, decode_height, 0, &image)))
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, r->format, data, size, (p->options & PREPARE_SQUARE) != 0, 1,
+                          &p->request, &p->max_size, &prepared, &output_error);
+  if (!error)
+    error = output_error;
+  if (error) {
+    r->status = SANDBOX_DECODER;
+    strncpy(r->message, error, SANDBOX_MESSAGE_SIZE - 1);
+  } else {
+    r->width = (uint32_t)prepared.size;
+  }
+  free(prepared.bytes);
+  free(image.pixels);
+}
+#endif
+
+static void time_preparations(int repeat, const Preparation *p, int count, char **paths)
+{
+  double *times = malloc(sizeof(double) * repeat);
+  size_t size;
+  unsigned char *data;
+  uint64_t start;
+  Result r;
+  int i, k;
+
+  for (k = 0; k < count; k++) {
+    data = read_file(paths[k], &size);
+    for (i = 0; i < repeat; i++) {
+      start = sandbox_now_ns();
+      prepare_file(data, size, p, &r);
+      times[i] = (double)(sandbox_now_ns() - start);
+    }
+    qsort(times, repeat, sizeof(double), compare_doubles);
+    printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
+           r.image_width, r.image_height, size, times[0], times[repeat / 2], (unsigned long long)r.memory, (unsigned long long)r.iterations, r.width, r.status,
+           r.message);
+    free(data);
+  }
+  free(times);
+}
+
 #ifdef SANDBOX
 static void count_frames(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
 {
@@ -807,6 +895,12 @@ static int run(int argc, char **argv)
     time_frames(atoi(argv[2]), &request, argc - 4, argv + 4);
     return 0;
   }
+  if (argc >= 7 && !strcmp(argv[1], "prepare-time")) {
+    const Preparation preparation = {(uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]), (uint32_t)atoi(argv[5]), (uint32_t)atoi(argv[6])};
+
+    time_preparations(atoi(argv[2]), &preparation, argc - 7, argv + 7);
+    return 0;
+  }
 #ifdef SANDBOX
   if (argc >= 3 && (!strcmp(argv[1], "frames-count") || !strcmp(argv[1], "frames-count-changed"))) {
     request = request_of(argv[2]);
@@ -833,7 +927,8 @@ static int run(int argc, char **argv)
 #endif
 #endif
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
-                  "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | frames-count|frames-count-changed SIZE FILE... | spin REPEAT | "
+                  "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | prepare-time REPEAT MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
+                  "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | "
                   "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
