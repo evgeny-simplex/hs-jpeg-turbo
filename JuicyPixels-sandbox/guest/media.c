@@ -386,6 +386,7 @@ static uint32_t handler_kind(uint32_t handler)
   case FOURCC('s', 'b', 't', 'l'):
   case FOURCC('s', 'u', 'b', 't'):
   case FOURCC('c', 'l', 'c', 'p'):
+  case FOURCC('s', 'u', 'b', 'p'):
     return TRACK_TEXT;
   default:
     return 0;
