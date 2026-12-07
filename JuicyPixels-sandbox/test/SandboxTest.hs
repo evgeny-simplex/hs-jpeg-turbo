@@ -993,7 +993,6 @@ unit_frameSessions = do
 unit_prepareSameAsReference :: IO ()
 unit_prepareSameAsReference = do
   photoJpeg <- encodeRGB 90 Nothing $ photo (1600, 1200)
-  largeJpeg <- encodeRGB 90 Nothing $ photo (4600, 3000)
   baseline <- baselineJpeg 0 $ photo (800, 600)
   adobeJpeg <- insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> adobeRgb)] <$> encodeRGB 90 Nothing (photo (640, 480))
   let cmykInks = generateImage (\x y -> PixelCMYK8 (fromIntegral $ x `div` 3) (fromIntegral $ y `div` 2) (fromIntegral $ x + y) 40) 300 200
@@ -1001,31 +1000,60 @@ unit_prepareSameAsReference = do
   webp <- webpTestFile "test.webp"
   (_, _, Metadata {iccProfile = converted}) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) adobeJpeg
   displayP3 <- maybe (assertFailure "no Display P3 profile") pure converted
+  sampled <- forM samplings \(sampling, layout) -> forM [False, True] \progressive ->
+    (sampling <> if progressive then " progressive JPEG in successive approximation" else " baseline JPEG",) <$> sampledJpeg layout progressive (photo (801, 599))
+  oriented <- sampledJpeg (3, 2, 2) True $ photo (641, 479)
+  halvedOnce <- baselineJpeg 0 $ photo (4321, 3001)
+  eighth <- baselineJpeg 0 $ photo (17300, 200)
+  halvedFourTimes <- baselineJpeg 0 $ photo (40000, 100)
+  p3Jpeg <- insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> displayP3)] <$> baselineJpeg 0 (photo (640, 480))
+  screenshot <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (screen (5120, 2880))
+  wideAlpha <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (gradient (4400, 1200))
   let grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 300 200)
-      orientation6 = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 6 <> be 2 0 <> be 4 0
-      inputs =
-        [ ("baseline JPEG", baseline)
-        , ("progressive JPEG", photoJpeg)
-        , ("JPEG above 4320 pixels", largeJpeg)
-        , ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientation6)] photoJpeg)
-        , ("JPEG with an Adobe RGB profile", adobeJpeg)
-        , ("grey JPEG", grey)
-        , ("Adobe CMYK JPEG", cmyk)
-        , ("opaque PNG", BL.toStrict $ JP.encodePng $ photo (900, 700))
-        , ("PNG with alpha", BL.toStrict $ JP.encodePng $ gradient (500, 300))
-        , ("WebP", webp)
-        , ("GIF", head generatedGifs)
-        , ("BMP", snd $ head juicyBitmaps)
-        , ("TIFF", snd $ head juicyTiffs)
-        ]
-      bytes format = (PrepareOutput format PrepareBytes 261120, OutputBytes $ case format of PreparePNG -> Just PNG; PrepareJPEG -> Just JPEG; PrepareAuto -> Nothing)
+      opaquePng = BL.toStrict $ JP.encodePng $ photo (900, 700)
+      alphaPng = BL.toStrict $ JP.encodePng $ gradient (500, 300)
+      bytes format maxSize = (PrepareOutput format PrepareBytes maxSize, OutputBytes $ case format of PreparePNG -> Just PNG; PrepareJPEG -> Just JPEG; PrepareAuto -> Nothing)
       dataUri maxSize = (PrepareOutput PrepareAuto PrepareDataUri maxSize, OutputDataUri)
-      requests = [(4320, False, [bytes PrepareAuto, dataUri 14000]), (4320, False, [bytes PreparePNG]), (2000, False, [bytes PrepareAuto, dataUri 14000]), (4320, True, [dataUri 12500])]
+      halved = HalvedWithin 4320
+      picked = [(halved, False, [bytes PrepareAuto 261120, dataUri 14000])]
+      shared = [(FittedWithin 2000, False, [bytes PrepareAuto 261120, dataUri 14000])]
+      profilePicture = [(halved, True, [dataUri 12500])]
+      forced = [(halved, False, [bytes PrepareJPEG 261120]), (halved, False, [bytes PreparePNG 261120])]
+      wallpaper = [(halved, False, [bytes PrepareAuto 5000000])]
+      p3Length = B.length displayP3
+      p3UriLength = 4 * ((p3Length + 2) `div` 3)
+      p3Boundary = [(halved, False, [bytes PrepareAuto (10 * p3Length), dataUri (10 * p3UriLength)]), (halved, False, [bytes PrepareAuto (10 * p3Length - 1), dataUri (10 * p3UriLength - 1)])]
+      cases =
+        [(name, jpeg, picked <> shared) | (name, jpeg) <- concat sampled]
+          <> [(name, jpeg, profilePicture) | (name, jpeg) <- take 2 $ concat sampled]
+          <> [("JPEG of orientation " <> show o, insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif o)] oriented, picked) | o <- [1 .. 8]]
+          <> [ ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif 6)] oriented, profilePicture <> shared)
+             , ("JPEG of 4321x3001, at the DCT scale 1/2 of 2161x1501 resized to 2160x1500", halvedOnce, picked <> shared <> wallpaper)
+             , ("JPEG of 17300x200, at the DCT scale 1/8 of 2163x25 resized to 2162x25", eighth, picked <> shared)
+             , ("JPEG of 40000x100, halved 4 times, at the DCT scale 1/8", halvedFourTimes, picked <> shared)
+             , ("JPEG with the Display P3 profile, at the limits of its profile", p3Jpeg, p3Boundary)
+             , ("progressive JPEG", photoJpeg, picked <> shared <> profilePicture)
+             , ("baseline JPEG", baseline, picked <> forced)
+             , ("JPEG with an Adobe RGB profile", adobeJpeg, picked)
+             , ("grey JPEG", grey, picked <> forced)
+             , ("Adobe CMYK JPEG", cmyk, picked)
+             , ("opaque PNG", opaquePng, picked <> shared <> forced)
+             , ("PNG with alpha", alphaPng, picked <> shared <> forced <> profilePicture)
+             , ("grey PNG", BL.toStrict $ JP.encodePng $ generateImage (\x y -> fromIntegral (x * 3 + y * 5) :: Pixel8) 301 203, picked)
+             , ("PNG of a palette with transparency", palettePng (257, 129), picked <> forced)
+             , ("16-bit PNG", BL.toStrict $ JP.encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral $ x * 211) (fromIntegral $ y * 307) (fromIntegral $ (x + y) * 101)) 300 200, picked)
+             , ("opaque PNG screenshot of 5120x2880", screenshot, picked <> shared)
+             , ("PNG of 4400x1200 with alpha", wideAlpha, picked <> shared <> profilePicture)
+             , ("WebP", webp, picked <> shared)
+             , ("GIF", head generatedGifs, picked <> shared)
+             , ("BMP", snd $ head juicyBitmaps, picked)
+             , ("TIFF", snd $ head juicyTiffs, picked)
+             ]
       limits = defaultLimits {timeoutMs = 120000}
-  forM_ inputs \(name, input) -> forM_ requests \(maxSide, square, outputs) -> do
-    let label = name <> ", side " <> show maxSide <> (if square then ", square" else "") <> ", " <> show (map fst outputs)
-    (prepared, preparedSeconds) <- timed $ prepareImage (PrepareOptions limits maxImagePixels maxSide square (map fst outputs)) input
-    (reference, referenceSeconds) <- timed $ referencePrepare displayP3 limits maxImagePixels maxSide square [(kind, fromIntegral $ prepareMaxSize output) | (output, kind) <- outputs] input
+  forM_ cases \(name, input, requests) -> forM_ requests \(box, square, outputs) -> do
+    let label = name <> ", " <> show box <> (if square then ", square" else "") <> ", " <> show (map fst outputs)
+    (prepared, preparedSeconds) <- timed $ prepareImage (PrepareOptions limits maxImagePixels box square (map fst outputs)) input
+    (reference, referenceSeconds) <- timed $ referencePrepare displayP3 limits maxImagePixels box square [(kind, fromIntegral $ prepareMaxSize output) | (output, kind) <- outputs] input
     putStrLn $ label <> ": " <> show preparedSeconds <> " s in the sandbox, " <> show referenceSeconds <> " s with the native reference"
     assertEqual label (bimap (const ()) (map $ bimap (const ()) BL.toStrict) reference) (bimap (const ()) (zipWith asOutput (map snd outputs)) prepared)
   where
@@ -1033,6 +1061,8 @@ unit_prepareSameAsReference = do
       OutputDataUri -> "data:image/" <> (if preparedFormat == PNG then "png" else "jpg") <> ";base64," <> B64.encode preparedBytes
       OutputBytes _ -> preparedBytes
     adobeRgb = rgbProfile (gammaCurve 0x23300) [(0x9C18, 0x4FA5, 0x04FC), (0x348D, 0xA02C, 0x0F95), (0x2631, 0x102F, 0xBE9C)]
+    samplings = [("4:2:0", (3, 2, 2)), ("4:2:2", (3, 2, 1)), ("4:4:4", (3, 1, 1)), ("grey", (1, 1, 1))]
+    orientationExif o = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 o <> be 2 0 <> be 4 0
 
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
@@ -1212,9 +1242,31 @@ foreign import ccall "rgb_jpeg" rgbJpeg :: Ptr Word8 -> CInt -> CInt -> CInt -> 
 
 foreign import ccall "cmyk_jpeg" cmykJpeg :: Ptr Word8 -> CInt -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
 
+foreign import ccall "sampled_jpeg" sampledJpegC :: Ptr Word8 -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> Ptr (Ptr CUChar) -> IO CULong
+
 baselineJpeg :: Int -> Image PixelRGB8 -> IO ByteString
 baselineJpeg restartRows Image {imageWidth, imageHeight, imageData} =
   V.unsafeWith imageData \pixels -> cJpeg $ rgbJpeg pixels (fromIntegral imageWidth) (fromIntegral imageHeight) (fromIntegral restartRows)
+
+sampledJpeg :: (Int, Int, Int) -> Bool -> Image PixelRGB8 -> IO ByteString
+sampledJpeg (components, h, v) progressive Image {imageWidth, imageHeight, imageData} =
+  V.unsafeWith input \pixels ->
+    cJpeg $ sampledJpegC pixels (fromIntegral imageWidth) (fromIntegral imageHeight) (fromIntegral components) (fromIntegral h) (fromIntegral v) (if progressive then 1 else 0)
+  where
+    input = if components == 1 then V.generate (imageWidth * imageHeight) \i -> imageData V.! (3 * i + 1) else imageData
+
+palettePng :: (Int, Int) -> ByteString
+palettePng (w, h) = pngFile [ihdr (fromIntegral w) (fromIntegral h) 8 3, ("PLTE", colours), ("tRNS", B.pack [fromIntegral (i * 3) | i <- [0 .. 85 :: Int]]), idat scanlines, iend]
+  where
+    colours = B.pack $ concat [[fromIntegral i, fromIntegral (255 - i), fromIntegral (i * 7)] | i <- [0 .. 255 :: Int]]
+    scanlines = B.pack $ concat [0 : [fromIntegral (x + y * 3) | x <- [0 .. w - 1]] | y <- [0 .. h - 1]]
+
+screen :: (Int, Int) -> Image PixelRGBA8
+screen (w, h) = generateImage pixel w h
+  where
+    pixel x y
+      | y `mod` 24 < 2 && x `mod` 7 < 4 = PixelRGBA8 30 30 30 255
+      | otherwise = PixelRGBA8 (fromIntegral $ 40 * (x `div` 640)) (fromIntegral $ 50 * (y `div` 480)) 230 255
 
 jpegOfSize :: (Int, Int) -> ByteString -> ByteString
 jpegOfSize (w, h) jpeg = go 2

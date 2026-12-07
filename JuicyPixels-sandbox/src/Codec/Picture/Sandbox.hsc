@@ -23,6 +23,7 @@ module Codec.Picture.Sandbox
   , PrepareFormat(..)
   , PrepareEncoding(..)
   , PrepareOutput(..)
+  , PrepareBox(..)
   , PrepareOptions(..)
   , Prepared(..)
   , prepareImage
@@ -236,10 +237,13 @@ data PrepareOutput = PrepareOutput
   }
   deriving (Eq, Show)
 
+data PrepareBox = HalvedWithin Int | FittedWithin Int
+  deriving (Eq, Show)
+
 data PrepareOptions = PrepareOptions
   { prepareLimits :: Limits
   , prepareMaxPixels :: Int
-  , prepareMaxSide :: Int
+  , prepareBox :: PrepareBox
   , prepareSquare :: Bool
   , prepareOutputs :: [PrepareOutput]
   }
@@ -254,7 +258,7 @@ prepareImage :: PrepareOptions -> ByteString -> IO (Either String [Either String
 prepareImage options input = fst <$> prepareImageCounted defaultBudget options input
 
 prepareImageCounted :: Budget -> PrepareOptions -> ByteString -> IO (Either String [Either String Prepared], Word64)
-prepareImageCounted budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareMaxSide, prepareSquare, prepareOutputs} input =
+prepareImageCounted budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} input =
   BU.unsafeUseAsCStringLen input \(buf, len) -> withLimits prepareLimits budget \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
@@ -262,16 +266,21 @@ prepareImageCounted budget@Budget {perPixel} PrepareOptions {prepareLimits, prep
           bracket (sandboxOpen (castPtr buf) (fromIntegral len) l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
             session <- peek sessionPtr
             result <- runExceptT do
-              when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || prepareMaxSide < 1 || any invalidOutput prepareOutputs) $ throwE "invalid prepare options"
+              when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || maxSide < 1 || toInteger maxSide > toInteger (maxBound :: Word32) || any invalidOutput prepareOutputs) $ throwE "invalid prepare options"
               (ImageHeader {format}, _) <- checkedHeader prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
               liftIO $ forM_ (zip [0 ..] prepareOutputs) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
-              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral prepareMaxSide) (if prepareSquare then 1 else 0) (fromIntegral count) requests (perPixel format) prepared
+              deadline <- liftIO $ deadlineAfter (timeoutMs prepareLimits)
+              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline (perPixel format) prepared
               checkStatus session prepareStatus
               liftIO $ forM [0 .. count - 1] \i -> readPrepared (prepared `plusPtr` (i * #{size sandbox_prepared}))
             counted <- if session == nullPtr then pure 0 else sandboxIterations session
             pure (result, counted)
   where
     count = length prepareOutputs
+    (maxSide, fitted) = case prepareBox of
+      HalvedWithin side -> (side, 0)
+      FittedWithin side -> (side, #{const PREPARE_FITTED})
+    boxOptions = fitted .|. if prepareSquare then #{const PREPARE_SQUARE} else 0
     invalidOutput PrepareOutput {prepareMaxSize} = prepareMaxSize < 1 || toInteger prepareMaxSize > toInteger (maxBound :: Word32)
     pokeRequest p PrepareOutput {prepareFormat, prepareEncoding, prepareMaxSize} = do
       #{poke sandbox_prepare_request, request} p (formatCode prepareFormat .|. encodingCode prepareEncoding)
@@ -457,7 +466,7 @@ foreign import ccall safe "sandbox_open" sandboxOpen :: Ptr Word8 -> CSize -> Pt
 
 foreign import ccall safe "sandbox_decode" sandboxDecode :: Ptr Sandbox -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Ptr () -> Word64 -> Ptr () -> IO CInt
+foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Ptr () -> Word64 -> Word64 -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Word64 -> Ptr () -> IO CInt
 

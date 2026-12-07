@@ -69,6 +69,20 @@ unsigned long rgb_jpeg(const unsigned char *pixels, int width, int height, int r
   return finish_jpeg(&encoder, pixels);
 }
 
+unsigned long sampled_jpeg(const unsigned char *pixels, int width, int height, int components, int h_sampling, int v_sampling, int progressive,
+                           unsigned char **jpeg)
+{
+  Encoder encoder;
+
+  start_jpeg(&encoder, jpeg, width, height, components, components == 1 ? JCS_GRAYSCALE : JCS_RGB);
+  jpeg_set_quality(&encoder.cinfo, 90, TRUE);
+  encoder.cinfo.comp_info[0].h_samp_factor = h_sampling;
+  encoder.cinfo.comp_info[0].v_samp_factor = v_sampling;
+  if (progressive)
+    jpeg_simple_progression(&encoder.cinfo);
+  return finish_jpeg(&encoder, pixels);
+}
+
 unsigned long cmyk_jpeg(const unsigned char *pixels, int width, int height, int ycck, unsigned char **jpeg)
 {
   Encoder encoder;

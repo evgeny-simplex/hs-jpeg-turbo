@@ -60,6 +60,7 @@ library
       TypeApplications
       TypeFamilies
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-missing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints
+  cc-options: -ffp-contract=off
   include-dirs:
       cbits
       cbits/mozjpeg

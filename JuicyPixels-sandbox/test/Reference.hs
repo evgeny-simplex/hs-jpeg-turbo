@@ -18,7 +18,7 @@ import Data.ByteString qualified as B
 import Data.ByteString.Base64.Lazy qualified as LB64
 import Data.ByteString.Lazy qualified as LB
 import Data.Int (Int32, Int64)
-import Data.List (maximumBy, minimumBy)
+import Data.List (find, maximumBy, minimumBy)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import Data.Vector.Storable qualified as V
@@ -39,16 +39,16 @@ data ImageOutput = ImageBytes | ImageDataUri
 data ColourProfile = CPNone | CPDisplayP3
   deriving (Eq)
 
-referencePrepare :: ByteString -> Limits -> Int -> Int -> Bool -> [(OutputKind, Int64)] -> ByteString -> IO (Either String [Either String LB.ByteString])
-referencePrepare displayP3 limits maxPixels maxSide square outputs input = runExceptT do
+referencePrepare :: ByteString -> Limits -> Int -> PrepareBox -> Bool -> [(OutputKind, Int64)] -> ByteString -> IO (Either String [Either String LB.ByteString])
+referencePrepare displayP3 limits maxPixels box square outputs input = runExceptT do
   (header, img, Metadata {iccProfile, exif}) <- ExceptT $ decodeImage options input
-  (_, size) <- except $ decodeSizes maxSide header
+  (_, size) <- except $ decodeSizes box header
   let oriented = orientImage (exifOrientation exif) $ resizeToSize size img
       picture = if square then cropToSquare oriented else oriented
       profile = maybe CPNone (colourProfile displayP3) iccProfile
   lift $ mapM (\(kind, maxSize) -> fitOutput kind maxSize picture profile) outputs
   where
-    options = DecodeOptions {limits, maxPixels, outputSize = fmap fst . decodeSizes maxSide}
+    options = DecodeOptions {limits, maxPixels, outputSize = fmap fst . decodeSizes box}
     fitOutput kind maxSize picture profile = case kind of
       OutputBytes format -> fitImage displayP3 ImageBytes (fromMaybe (imageFormat picture) format) maxSize picture profile
       OutputDataUri -> fitImage displayP3 ImageDataUri (imageFormat picture) maxSize picture profile
@@ -71,13 +71,21 @@ imageFormat = \case
           | V.unsafeIndex imageData i /= maxBound = False
           | otherwise = opaqueFrom (i + components)
 
-decodeSizes :: Int -> ImageHeader -> Either String ((Int, Int), (Int, Int))
-decodeSizes maxSide ImageHeader {format, width, height} =
-  maybe imageDoesNotFit (\(halvings, size) -> Right (decoded halvings size, size)) $ displaySizeWithin maxSide width height
+decodeSizes :: PrepareBox -> ImageHeader -> Either String ((Int, Int), (Int, Int))
+decodeSizes box ImageHeader {format, width, height} = case box of
+  HalvedWithin maxSide -> case format of
+    PNG -> Right ((width, height), (width, height))
+    _ -> maybe imageDoesNotFit (\(halvings, size) -> Right (decoded (2 ^ min 3 halvings) size, size)) $ displaySizeWithin maxSide width height
+  FittedWithin maxSide -> let size = fittedSize maxSide in Right (decoded (fittedScale size) size, size)
   where
-    decoded halvings size = case format of
-      JPEG -> let scale = 2 ^ min 3 halvings in (dctScaled scale width, dctScaled scale height)
+    decoded scale size = case format of
+      JPEG -> (dctScaled scale width, dctScaled scale height)
       _ -> size
+    fittedSize maxSide
+      | width <= maxSide && height <= maxSide = (width, height)
+      | width >= height = (maxSide, max 1 $ floor (fromIntegral (height * maxSide) / fromIntegral width + 0.5 :: Double))
+      | otherwise = (max 1 $ floor (fromIntegral (width * maxSide) / fromIntegral height + 0.5 :: Double), maxSide)
+    fittedScale (w, h) = fromMaybe 1 $ find (\scale -> dctScaled scale width >= w && dctScaled scale height >= h) [8, 4, 2]
 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
