@@ -16,12 +16,10 @@ module Codec.Picture.Sandbox
   , framesMetadata
   , framesPlayback
   , framesSize
-  , framesMemoryBytes
   , openFrames
   , nextFrame
   , rewindFrames
   , closeFrames
-  , writeRows
   , Budget(..)
   , defaultBudget
   , unlimitedBudget
@@ -39,7 +37,7 @@ module Codec.Picture.Sandbox
   , readSandboxFrame
   ) where
 
-import Codec.Picture (DynamicImage(..), Image(..), PixelRGBA8)
+import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError)
 import Control.Monad (forM, when)
@@ -206,24 +204,16 @@ nextFrame Frames {framesSession, framesTimeoutMs, framesRate} pixelFormat pixels
     deadline <- deadlineAfter framesTimeoutMs
     status <- sandboxNext s deadline framesRate (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
     if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
-
-writeRows :: PixelFormat -> Image PixelRGBA8 -> Ptr Word8 -> Int -> IO ()
-writeRows pixelFormat Image {imageWidth, imageHeight, imageData} pixels rowBytes =
-  V.unsafeWith imageData \rgba -> sandboxWriteRows rgba (fromIntegral imageWidth) (fromIntegral imageHeight) (pixelCode pixelFormat) pixels (fromIntegral rowBytes)
-
-pixelCode :: PixelFormat -> Word32
-pixelCode = \case
-  PremultipliedRGBA -> #{const PIXELS_RGBA}
-  PremultipliedBGRA -> #{const PIXELS_BGRA}
+  where
+    pixelCode = \case
+      PremultipliedRGBA -> #{const PIXELS_RGBA}
+      PremultipliedBGRA -> #{const PIXELS_BGRA}
 
 rewindFrames :: Frames -> IO ()
 rewindFrames Frames {framesSession} = withMVar framesSession $ mapM_ (`withForeignPtr` sandboxRewind)
 
 closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
-
-framesMemoryBytes :: Frames -> IO Int
-framesMemoryBytes Frames {framesSession} = withMVar framesSession $ maybe (pure 0) \session -> withForeignPtr session $ fmap fromIntegral . sandboxMemoryBytes
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -400,10 +390,6 @@ foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sand
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
-
-foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr Sandbox -> IO Word64
-
-foreign import ccall safe "sandbox_write_rows" sandboxWriteRows :: Ptr Word8 -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> CSize -> IO ()
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 

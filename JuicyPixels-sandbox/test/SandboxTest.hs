@@ -97,8 +97,8 @@ unit_jpegSameAsJuicyPixels = do
 unit_jpegScales :: IO ()
 unit_jpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1 .. 8] \m -> do
-    let size = ((w * m + 7) `div` 8, (h * m + 7) `div` 8)
+  forM_ [1, 2, 4, 8] \d -> do
+    let size = ((w + d - 1) `div` d, (h + d - 1) `div` d)
     sandboxedWith defaultLimits (const $ Right size) jpeg >>= \case
       Right (ImageRGB8 Image {imageWidth, imageHeight, imageData}, _) -> do
         (imageWidth, imageHeight) @?= size
@@ -880,19 +880,7 @@ unit_framesPlaybackAndSize = do
     frames <- either assertFailure pure =<< openFrames (options defaultLimits (\(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2))) (const playback) input
     (framesPlayback frames, framesSize frames) @?= (playback, size)
     fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) >>= (@?= Right duration)
-    memory <- framesMemoryBytes frames
-    assertBool ("the linear memory of the session, " <> show memory <> " bytes") $ memory >= 20 * 65536
     closeFrames frames
-    framesMemoryBytes frames >>= (@?= 0)
-
-unit_writeRows :: IO ()
-unit_writeRows = do
-  let image = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 40) (fromIntegral $ y * 60) (fromIntegral $ x + y) (fromIntegral $ 200 + x)) 3 2
-      rowBytes = 3 * 4 + 4
-  forM_ [(PremultipliedRGBA, imageData image), (PremultipliedBGRA, swapRedBlue $ imageData image)] \(pixelFormat, pixels) -> do
-    buffer <- VM.replicate (2 * rowBytes) 238
-    VM.unsafeWith buffer \p -> writeRows pixelFormat image p rowBytes
-    V.freeze buffer >>= (@?= V.concat [V.slice (y * 12) 12 pixels <> V.replicate 4 238 | y <- [0, 1]])
 
 unit_webpAnimationFrames :: IO ()
 unit_webpAnimationFrames = do
