@@ -790,8 +790,9 @@ unit_mediaMp4HeaderAfterData = do
   assertBool ("requested " <> show requested' <> " bytes") $ requested' < 256 * 1024
 
 unit_mediaMp4Rotation :: IO ()
-unit_mediaMp4Rotation = forM_ matrices \(matrix, rotation') ->
-  readMediaBytes (ftyp <> moov 1000 1000 [videoTrak matrix (1920, 1080) "avc1"]) >>= (@?= Right (Media MP4 (Just 1000) [videoOf "avc1" 1920 1080 rotation']))
+unit_mediaMp4Rotation = do
+  shown <- forM matrices \(matrix, _) -> readMediaBytes (ftyp <> moov 1000 1000 [videoTrak matrix (1920, 1080) "avc1"])
+  shown @?= [Right (Media MP4 (Just 1000) [videoOf "avc1" 1920 1080 rotation']) | (_, rotation') <- matrices]
   where
     matrices =
       [ (rotation0, Rotation0)
@@ -838,12 +839,6 @@ unit_mediaTracks = do
     >>= (@?= Right (Media MP4 (Just 1000) [videoOf "avc1" 64 48 Rotation0, videoOf "mp4v" 64 48 Rotation0]))
   readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC, box "ac-3" $ B.replicate 28 0]])
     >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2", audioOf "ac-3"]))
-  readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "vide" (tkhd rotation0 (64, 48)) 1000 $ stsdBox 3 [visualEntry "avc1" (64, 48), visualEntry "avc1" (32, 24), visualEntry "avc1" (64, 48)]])
-    >>= (@?= Right (Media MP4 (Just 1000) [videoOf "avc1" 64 48 Rotation0]))
-  readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC, mp4a 1 0x40 aacLC]])
-    >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2"]))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 0 0x40 aacLC, audioTrak $ mp4a 0 0x40 aacLC])
-    >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2", audioOf "mp4a.40.2"]))
   readMediaBytes (ftyp <> moov 1000 1000 [metaTrak]) >>= (@?= Right (Media MP4 (Just 1000) []))
   forM_ ["text", "sbtl", "subt", "clcp", "subp"] \handler ->
     readMediaBytes (ftyp <> moov 1000 1000 [trak handler (tkhd rotation0 (0, 0)) 1000 (box "stpp" $ B.replicate 16 0)]) >>= (@?= Right (Media MP4 (Just 1000) [textOf "stpp"]))
@@ -861,6 +856,46 @@ unit_mediaTracks = do
         <> matroskaTrack 17 "S_TEXT/UTF8" []
         <> matroskaTrack 18 "B_VOBBTN" []
         <> ebmlElement 0xAE (ebmlUint 0x83 2)
+
+unit_mediaMp4RepeatedEntries :: IO ()
+unit_mediaMp4RepeatedEntries = do
+  shown <-
+    mapM
+      (readMediaBytes . (ftyp <>) . moov 1000 1000)
+      [ [trakStsd "vide" (tkhd rotation0 (64, 48)) 1000 $ stsdBox 3 [visualEntry "avc1" (64, 48), visualEntry "avc1" (32, 24), visualEntry "avc1" (64, 48)]]
+      , [trakStsd "vide" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [visualEntry "hvc1" (640, 360), visualEntry "hvc1" (320, 180)]]
+      , [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC, mp4a 1 0x40 aacLC]]
+      , [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 3 [mp4a 0 0x40 aacLC, mp4a 0 0x40 heAacV2, mp4a 0 0x40 aacLC]]
+      , [audioTrak $ mp4a 0 0x40 aacLC, audioTrak $ mp4a 0 0x40 aacLC]
+      ]
+  shown
+    @?= map
+      (Right . Media MP4 (Just 1000))
+      [ [videoOf "avc1" 64 48 Rotation0]
+      , [videoOf "hvc1" 640 360 Rotation0]
+      , [audioOf "mp4a.40.2"]
+      , [audioOf "mp4a.40.2", audioOf "mp4a.40.29"]
+      , [audioOf "mp4a.40.2", audioOf "mp4a.40.2"]
+      ]
+
+unit_mediaMatroskaAac :: IO ()
+unit_mediaMatroskaAac = do
+  shown <- forM configs \(config, _) -> readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B config))
+  shown @?= [Right (Media Matroska Nothing [audioOf codec]) | (_, codec) <- configs]
+  where
+    configs =
+      [ (aac aacLC, "A_AAC.2")
+      , (aac "\x2B\x92\x08\x00", "A_AAC.5")
+      , (aac heAacV2, "A_AAC.29")
+      , (aac "\xF9\x40", "A_AAC.42")
+      , (aac "\x0A\x10", "A_AAC.1")
+      , (aac "\xF8", "A_AAC")
+      , (aac "", "A_AAC")
+      , (matroskaTrack 2 "A_AAC" [], "A_AAC")
+      , (ebmlElement 0xAE $ ebmlUint 0x83 2 <> ebmlElement 0x86 "A_OPUS" <> ebmlElement 0x63A2 aacLC, "A_OPUS")
+      , (ebmlElement 0xAE $ ebmlUint 0x83 2 <> ebmlElement 0x86 "A_AAC/MPEG4/LC" <> ebmlElement 0x63A2 aacLC, "A_AAC/MPEG4/LC")
+      ]
+    aac config = ebmlElement 0xAE $ ebmlUint 0x83 2 <> ebmlElement 0x86 "A_AAC" <> ebmlElement 0x63A2 config
 
 unit_mediaMatroska :: IO ()
 unit_mediaMatroska = do
@@ -918,6 +953,9 @@ unit_mediaUnfinished = do
   let manyEntries = matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B $ B.concat $ replicate 2000000 "\xAE\x80")
   readMediaWith defaultLimits {memoryLimitMB = 64, timeoutMs = 1} manyEntries >>= (@?= Left (MediaUnfinished "deadline exceeded"))
   readMediaWith defaultLimits {memoryLimitMB = 64} manyEntries >>= (@?= Right (Media Matroska Nothing []))
+
+unit_mediaInvalidLimits :: IO ()
+unit_mediaInvalidLimits = readMediaWith defaultLimits {memoryLimitMB = 0} (ftyp <> moov 1000 1000 [videoTrak rotation0 (64, 48) "avc1"]) >>= (@?= Left (MediaUnfinished "invalid argument"))
 
 unit_mediaModuleOutputChecks :: IO ()
 unit_mediaModuleOutputChecks = do
