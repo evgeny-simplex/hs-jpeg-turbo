@@ -769,17 +769,18 @@ unit_moduleOutputChecks = do
 
 unit_mediaMp4 :: IO ()
 unit_mediaMp4 = do
-  let movie = moov 1000 2500 [videoTrak rotation0 (320, 240) "avc1", audioTrak $ mp4a 0 0x40]
-  readMediaBytes (ftyp <> movie <> mdat 1000) >>= (@?= Right (Media MP4 (Just 2500) (Just $ VideoTrack "avc1" 320 240 0) (Just $ AudioTrack "mp4a.40")))
-  readMediaBytes (ftyp <> mdat 1000 <> movie) >>= (@?= Right (Media MP4 (Just 2500) (Just $ VideoTrack "avc1" 320 240 0) (Just $ AudioTrack "mp4a.40")))
-  readMediaBytes (ftyp <> box "free" "" <> movie) >>= (@?= Right (Media MP4 (Just 2500) (Just $ VideoTrack "avc1" 320 240 0) (Just $ AudioTrack "mp4a.40")))
-  readMediaBytes (ftyp <> moov 600 1500 [audioTrak $ mp4a 0 0x40]) >>= (@?= Right (Media MP4 (Just 2500) Nothing (Just $ AudioTrack "mp4a.40")))
-  readMediaBytes (ftyp <> moov 90000 0 [videoTrakWith 0 rotation0 (1920, 1080) "hvc1"]) >>= (@?= Right (Media MP4 Nothing (Just $ VideoTrack "hvc1" 1920 1080 0) Nothing))
+  let movie = moov 1000 2500 [videoTrak rotation0 (320, 240) "avc1", audioTrak $ mp4a 0 0x40 aacLC]
+      expected = Right (Media MP4 (Just 2500) [videoOf "avc1" 320 240 Rotation0, audioOf "mp4a.40.2"])
+  readMediaBytes (ftyp <> movie <> mdat 1000) >>= (@?= expected)
+  readMediaBytes (ftyp <> mdat 1000 <> movie) >>= (@?= expected)
+  readMediaBytes (ftyp <> box "free" "" <> movie) >>= (@?= expected)
+  readMediaBytes (ftyp <> moov 600 1500 [audioTrak $ mp4a 0 0x40 aacLC]) >>= (@?= Right (Media MP4 (Just 2500) [audioOf "mp4a.40.2"]))
+  readMediaBytes (ftyp <> moov 90000 0 [videoTrakWith 0 rotation0 (1920, 1080) "hvc1"]) >>= (@?= Right (Media MP4 Nothing [videoOf "hvc1" 1920 1080 Rotation0]))
 
 unit_mediaMp4HeaderAfterData :: IO ()
 unit_mediaMp4HeaderAfterData = do
   let movie = moov 1000 61000 [videoTrak rotation0 (1280, 720) "avc1"]
-      expected = Right (Media MP4 (Just 61000) (Just $ VideoTrack "avc1" 1280 720 0) Nothing)
+      expected = Right (Media MP4 (Just 61000) [videoOf "avc1" 1280 720 Rotation0])
       largeMdat = be 4 1 <> "mdat" <> be 8 (16 + 8 * 1048576) <> B.replicate (8 * 1048576) 0
   (r, requested) <- readMediaCounted (ftyp <> mdat (8 * 1048576) <> movie)
   r @?= expected
@@ -789,45 +790,79 @@ unit_mediaMp4HeaderAfterData = do
   assertBool ("requested " <> show requested' <> " bytes") $ requested' < 256 * 1024
 
 unit_mediaMp4Rotation :: IO ()
-unit_mediaMp4Rotation = forM_ [(rotation0, 0), (rotation90, 90), (rotation180, 180), (rotation270, 270)] \(matrix, degrees) ->
-  readMediaBytes (ftyp <> moov 1000 1000 [videoTrak matrix (1920, 1080) "avc1"]) >>= (@?= Right (Media MP4 (Just 1000) (Just $ VideoTrack "avc1" 1920 1080 degrees) Nothing))
+unit_mediaMp4Rotation = forM_ [(rotation0, Rotation0), (rotation90, Rotation90), (rotation180, Rotation180), (rotation270, Rotation270)] \(matrix, rotation') ->
+  readMediaBytes (ftyp <> moov 1000 1000 [videoTrak matrix (1920, 1080) "avc1"]) >>= (@?= Right (Media MP4 (Just 1000) [videoOf "avc1" 1920 1080 rotation']))
 
 unit_mediaMp4Duration :: IO ()
 unit_mediaMp4Duration = do
   let track = videoTrak rotation0 (64, 48) "avc1"
       fragmented ts total = box "moov" $ mvhdBox ts 0 <> track <> box "mvex" (box "mehd" $ "\0\0\0\0" <> be 4 total)
       longMvhd = box "mvhd" $ "\1\0\0\0" <> be 8 0 <> be 8 0 <> be 4 48000 <> be 8 (48000 * 3600) <> B.replicate 80 0
-  readMediaBytes (ftyp <> fragmented 1000 4321) >>= (@?= Right (Media MP4 (Just 4321) (Just $ VideoTrack "avc1" 64 48 0) Nothing))
-  readMediaBytes (ftyp <> box "moov" (longMvhd <> track)) >>= (@?= Right (Media MP4 (Just 3600000) (Just $ VideoTrack "avc1" 64 48 0) Nothing))
-  readMediaBytes (ftyp <> box "moov" (mvhdBox 1000 0xFFFFFFFF <> track)) >>= (@?= Right (Media MP4 (Just 2500) (Just $ VideoTrack "avc1" 64 48 0) Nothing))
-  readMediaBytes (ftyp <> box "moov" (mvhdBox 0 0 <> videoTrakWith 0 rotation0 (64, 48) "avc1")) >>= (@?= Right (Media MP4 Nothing (Just $ VideoTrack "avc1" 64 48 0) Nothing))
+      shown = [videoOf "avc1" 64 48 Rotation0]
+  readMediaBytes (ftyp <> fragmented 1000 4321) >>= (@?= Right (Media MP4 (Just 4321) shown))
+  readMediaBytes (ftyp <> box "moov" (longMvhd <> track)) >>= (@?= Right (Media MP4 (Just 3600000) shown))
+  readMediaBytes (ftyp <> box "moov" (mvhdBox 1000 0xFFFFFFFF <> track)) >>= (@?= Right (Media MP4 (Just 2500) shown))
+  readMediaBytes (ftyp <> box "moov" (mvhdBox 1000 0xFFFFFFFF <> track <> audioTrakWith 4000 (mp4a 0 0x40 aacLC) <> textTrakWith 9000)) >>= (@?= Right (Media MP4 (Just 4000) (shown <> [audioOf "mp4a.40.2", textOf "tx3g"])))
+  readMediaBytes (ftyp <> box "moov" (mvhdBox 0 0 <> videoTrakWith 0 rotation0 (64, 48) "avc1")) >>= (@?= Right (Media MP4 Nothing shown))
 
 unit_mediaMp4SampleEntries :: IO ()
 unit_mediaMp4SampleEntries = do
-  readMediaBytes (ftyp <> moov 1000 1000 [videoTrak rotation0 (0, 0) "vp09"]) >>= (@?= Right (Media MP4 (Just 1000) (Just $ VideoTrack "vp09" 64 48 0) Nothing))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 1 0x6B]) >>= (@?= Right (Media MP4 (Just 1000) Nothing (Just $ AudioTrack "mp4a.6B")))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 2 0x40]) >>= (@?= Right (Media MP4 (Just 1000) Nothing (Just $ AudioTrack "mp4a.40")))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ quickTimeMp4a 0x6B]) >>= (@?= Right (Media MP4 (Just 1000) Nothing (Just $ AudioTrack "mp4a.6B")))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ box "Opus" $ B.replicate 28 0]) >>= (@?= Right (Media MP4 (Just 1000) Nothing (Just $ AudioTrack "Opus")))
-  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ box "mp4a" $ B.replicate 28 0]) >>= (@?= Right (Media MP4 (Just 1000) Nothing (Just $ AudioTrack "mp4a")))
-  readMediaBytes (ftyp <> moov 1000 1000 [textTrak, videoTrak rotation0 (64, 48) "av01", videoTrak rotation90 (32, 32) "avc1", audioTrak $ mp4a 0 0x40, audioTrak $ box "Opus" $ B.replicate 28 0])
-    >>= (@?= Right (Media MP4 (Just 1000) (Just $ VideoTrack "av01" 64 48 0) (Just $ AudioTrack "mp4a.40")))
+  readMediaBytes (ftyp <> moov 1000 1000 [videoTrak rotation0 (0, 0) "vp09"]) >>= (@?= Right (Media MP4 (Just 1000) [videoOf "vp09" 64 48 Rotation0]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 1 0x6B ""]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.6B"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 2 0x40 heAacV2]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.29"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 0 0x40 "\xF9\x40"]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.42"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ mp4a 0 0x40 ""]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ quickTimeMp4a 0x40 aacLC]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ box "Opus" $ B.replicate 28 0]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "Opus"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [audioTrak $ box "mp4a" $ B.replicate 28 0]) >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a"]))
+
+unit_mediaTracks :: IO ()
+unit_mediaTracks = do
+  readMediaBytes (ftyp <> moov 1000 1000 [textTrak, videoTrak rotation0 (64, 48) "av01", videoTrak rotation90 (32, 32) "avc1", audioTrak $ mp4a 0 0x40 aacLC, audioTrak $ box "Opus" $ B.replicate 28 0, metaTrak])
+    >>= (@?= Right (Media MP4 (Just 1000) [textOf "tx3g", videoOf "av01" 64 48 Rotation0, videoOf "avc1" 32 32 Rotation90, audioOf "mp4a.40.2", audioOf "Opus"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "vide" (tkhd rotation0 (64, 48)) 1000 $ stsdBox 2 [visualEntry "avc1" (64, 48), visualEntry "mp4v" (64, 48)]])
+    >>= (@?= Right (Media MP4 (Just 1000) [videoOf "avc1" 64 48 Rotation0, videoOf "mp4v" 64 48 Rotation0]))
+  readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC, box "ac-3" $ B.replicate 28 0]])
+    >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2", audioOf "ac-3"]))
+  readMediaBytes (ftyp <> moov 1000 1000 [metaTrak]) >>= (@?= Right (Media MP4 (Just 1000) []))
+  readMediaBytes (ftyp <> moov 1000 1000 (replicate 32 opus)) >>= (@?= Right (Media MP4 (Just 1000) (replicate 32 $ audioOf "Opus")))
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B entries))
+    >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP9" 320 240 Rotation0, audioOf "A_OPUS", audioOf "A_AAC", textOf "S_TEXT/UTF8", audioOf "?"]))
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1F43B675 $ ebmlUint 0xE7 0)) >>= (@?= Right (Media Matroska Nothing []))
+  where
+    opus = audioTrak $ box "Opus" $ B.replicate 28 0
+    metaTrak = trak "meta" (tkhd rotation0 (0, 0)) 1000 (box "mebx" $ B.replicate 16 0)
+    entries =
+      matroskaTrack 1 "V_VP9" [(0xB0, 320), (0xBA, 240)]
+        <> matroskaTrack 2 "A_OPUS" []
+        <> matroskaTrack 2 "A_AAC" []
+        <> matroskaTrack 17 "S_TEXT/UTF8" []
+        <> matroskaTrack 18 "B_VOBBTN" []
+        <> ebmlElement 0xAE (ebmlUint 0x83 2)
 
 unit_mediaMatroska :: IO ()
 unit_mediaMatroska = do
-  let tracks = ebmlElement 0x1654AE6B $ matroskaTrack 1 "V_VP9" [(0xB0, 320), (0xBA, 240)] <> matroskaTrack 2 "A_OPUS" []
+  let entries = ebmlElement 0x1654AE6B $ matroskaTrack 1 "V_VP9" [(0xB0, 320), (0xBA, 240)] <> matroskaTrack 2 "A_OPUS" []
       info = ebmlElement 0x1549A966 $ ebmlUint 0x2AD7B1 1000000 <> ebmlElement 0x4489 (be 8 $ fromIntegral $ castDoubleToWord64 2000)
       cluster = ebmlElement 0x1F43B675 $ ebmlUint 0xE7 0 <> ebmlElement 0xA3 (B.replicate 100 0)
-      expected = Right (Media Matroska (Just 2000) (Just $ VideoTrack "V_VP9" 320 240 0) (Just $ AudioTrack "A_OPUS"))
-  readMediaBytes (matroskaHeader "webm" <> ebmlElement 0x18538067 (ebmlElement 0x114D9B74 (B.replicate 40 0) <> info <> tracks <> cluster)) >>= (@?= expected)
-  readMediaBytes (matroskaHeader "matroska" <> unknownSegment (ebmlElement 0xEC (B.replicate 10 0) <> tracks <> info <> cluster)) >>= (@?= expected)
-  readMediaBytes (matroskaHeader "webm" <> unknownSegment (tracks <> unknownCluster)) >>= (@?= Right (Media Matroska Nothing (Just $ VideoTrack "V_VP9" 320 240 0) (Just $ AudioTrack "A_OPUS")))
-  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1549A966 (ebmlUint 0x2AD7B1 1000 <> ebmlElement 0x4489 (be 4 $ fromIntegral $ castFloatToWord32 1500000)) <> tracks))
-    >>= (@?= Right (Media Matroska (Just 1500) (Just $ VideoTrack "V_VP9" 320 240 0) (Just $ AudioTrack "A_OPUS")))
+      shown = [videoOf "V_VP9" 320 240 Rotation0, audioOf "A_OPUS"]
+      expected = Right (Media Matroska (Just 2000) shown)
+      videoTrack codec = matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 codec [(0xB0, 1440), (0xBA, 1080)]))
+  readMediaBytes (matroskaHeader "webm" <> ebmlElement 0x18538067 (ebmlElement 0x114D9B74 (B.replicate 40 0) <> info <> entries <> cluster)) >>= (@?= expected)
+  readMediaBytes (matroskaHeader "matroska" <> unknownSegment (ebmlElement 0xEC (B.replicate 10 0) <> entries <> info <> cluster)) >>= (@?= expected)
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (entries <> unknownCluster)) >>= (@?= Right (Media Matroska Nothing shown))
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1549A966 (ebmlUint 0x2AD7B1 1000 <> ebmlElement 0x4489 (be 4 $ fromIntegral $ castFloatToWord32 1500000)) <> entries))
+    >>= (@?= Right (Media Matroska (Just 1500) shown))
+  readMediaBytes (videoTrack "V_AV1") >>= (@?= Right (Media Matroska Nothing [videoOf "V_AV1" 1440 1080 Rotation0]))
   readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_MPEG4/ISO/AVC" [(0xB0, 1440), (0xBA, 1080), (0x54B0, 1920), (0x54BA, 1080)]) <> info))
-    >>= (@?= Right (Media Matroska (Just 2000) (Just $ VideoTrack "V_MPEG4/ISO/AVC" 1920 1080 0) Nothing))
-  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_VP8" [(0xB0, 1440), (0xBA, 1080), (0x54B0, 16), (0x54BA, 9), (0x54B2, 3)])))
-    >>= (@?= Right (Media Matroska Nothing (Just $ VideoTrack "V_VP8" 1440 1080 0) Nothing))
+    >>= (@?= Right (Media Matroska (Just 2000) [videoOf "V_MPEG4/ISO/AVC" 1920 1080 Rotation0]))
+  forM_ [(3, (16, 9), 1920), (1, (32, 18), 1920), (2, (4, 3), 1440), (4, (16, 9), 1440)] \(unit, (w, h), shownWidth) ->
+    readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_VP8" [(0xB0, 1440), (0xBA, 1080), (0x54B0, w), (0x54BA, h), (0x54B2, unit)]))))
+      >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP8" shownWidth 1080 Rotation0]))
+  forM_ [((0, 0, 90), Rotation90), ((0, 0, -90), Rotation270), ((0, 0, 180), Rotation180), ((0, 0, -180), Rotation180), ((0, 0, 45), Rotation0), ((90, 0, 90), Rotation0), ((0, 10, 90), Rotation0)] \(pose, rotation') ->
+    readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (projectedTrack 0 pose)))
+      >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP9" 320 240 rotation']))
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (projectedTrack 1 (0, 0, 90)))) >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP9" 320 240 Rotation0]))
   where
     unknownCluster = ebmlId 0x1F43B675 <> "\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF" <> ebmlUint 0xE7 0
 
@@ -838,12 +873,16 @@ unit_mediaRefusals = do
   readMediaBytes "\0\0\0\8fty" >>= (@?= Left "unsupported media format")
   readMediaBytes (ftyp <> mdat 100) >>= (@?= Left "no MP4 header")
   readMediaBytes (ftyp <> B.take 200 (moov 1000 1000 [videoTrak rotation0 (64, 48) "avc1"])) >>= (@?= Left "invalid MP4 box")
-  readMediaBytes (ftyp <> moov 1000 1000 [textTrak]) >>= (@?= Left "no audio or video track")
   readMediaBytes (ftyp <> moov 1000 1000 [trak "vide" (tkhd rotation0 (0, 0)) 1000 (visualEntry "avc1" (0, 0))]) >>= (@?= Left "no video size")
+  readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC]]) >>= (@?= Left "invalid MP4 sample description")
+  readMediaBytes (ftyp <> moov 1000 1000 (replicate 33 $ audioTrak $ box "Opus" $ B.replicate 28 0)) >>= (@?= Left "too many tracks")
   readMediaBytes (ftyp <> box "moov" (B.replicate (33 * 1048576) 0)) >>= (@?= Left "MP4 header is too large")
   readMediaWith defaultLimits {memoryLimitMB = 16} (ftyp <> box "moov" (box "free" $ B.replicate (20 * 1048576) 0)) >>= (@?= Left "image is too large")
   readMediaBytes (matroskaHeader "mkv3d" <> unknownSegment "") >>= (@?= Left "unsupported media format")
-  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1F43B675 $ ebmlUint 0xE7 0)) >>= (@?= Left "no audio or video track")
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_VP8" [(0xB0, 1440), (0xBA, 1080)] <> ebmlElement 0xAE (ebmlUint 0x83 1 <> ebmlElement 0xE0 (ebmlUint 0xB0 1440 <> ebmlUint 0xBA 1080 <> ebmlElement 0x54B0 (be 8 $ 2 ^ (32 :: Int)) <> ebmlUint 0x54BA 9)))))
+    >>= (@?= Left "invalid Matroska video size")
+  readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (ebmlElement 0xAE (ebmlUint 0x83 1 <> ebmlElement 0xE0 (ebmlUint 0xB0 320 <> ebmlUint 0xBA 240 <> ebmlElement 0x7670 (ebmlElement 0x7675 "\0\0"))))))
+    >>= (@?= Left "invalid Matroska projection")
   readMediaBytes (matroskaHeader "webm" <> ebmlElement 0x18538067 (B.replicate 20 0)) >>= (@?= Left "invalid Matroska element")
   readMediaBytes (matroskaHeader "webm" <> ebmlElement 0x18538067 (B.replicate 20 0xEC)) >>= (@?= Left "truncated Matroska element")
   shrunk <- readMedia defaultLimits {memoryLimitMB = 64} 100000 \offset n -> pure $ B.take n $ B.drop (fromIntegral offset) $ ftyp <> B.take 100 (moov 1000 1000 [videoTrak rotation0 (64, 48) "avc1"])
@@ -851,47 +890,72 @@ unit_mediaRefusals = do
 
 unit_mediaModuleOutputChecks :: IO ()
 unit_mediaModuleOutputChecks = do
-  step 1000 [0, 100, 900, 0] "" >>= (@?= Right (Left (900, 100)))
-  step (2 ^ (40 :: Int) + 65536) [0, 65536, 0, 256] "" >>= (@?= Right (Left (2 ^ (40 :: Int), 65536)))
-  step 1000 (done 1 1 2500 1 (320, 240, 90) 1) (codec "avc1" <> codec "mp4a.40") >>= (@?= Right (Right $ Media MP4 (Just 2500) (Just $ VideoTrack "avc1" 320 240 90) (Just $ AudioTrack "mp4a.40")))
-  step 1000 (done 2 0 0 0 (0, 0, 0) 1) (codec "" <> codec "A_OPUS") >>= (@?= Right (Right $ Media Matroska Nothing Nothing (Just $ AudioTrack "A_OPUS")))
-  step 1000 [at + 116, 0, 0, 0] (B.replicate 100 0 <> "invalid MP4 box\0") >>= (@?= Left "invalid MP4 box")
+  step 1000 [request 900 100] >>= (@?= Right (Left (900, 100)))
+  step (2 ^ (40 :: Int) + 65536) [request (2 ^ (40 :: Int)) 65536] >>= (@?= Right (Left (2 ^ (40 :: Int), 65536)))
+  step gib [request 0 maxRequest] >>= (@?= Right (Left (0, maxRequest)))
+  step gib [request 0 (maxRequest + 1)] >>= (@?= Left "invalid sandbox output")
+  step 1000 [request 100 100, request 200 100] >>= (@?= Right (Left (200, 100)))
+  step 1000 [done 1 1 2500 [track 1 (320, 240, 90) "avc1", track 2 (0, 0, 0) "mp4a.40.2", track 3 (0, 0, 0) "tx3g"]]
+    >>= (@?= Right (Right $ Media MP4 (Just 2500) [videoOf "avc1" 320 240 Rotation90, audioOf "mp4a.40.2", textOf "tx3g"]))
+  step 1000 [done 2 0 0 []] >>= (@?= Right (Right $ Media Matroska Nothing []))
+  step 1000 [done 2 0 0 (replicate 32 $ track 2 (0, 0, 0) "A_OPUS")] >>= (@?= Right (Right $ Media Matroska Nothing (replicate 32 $ audioOf "A_OPUS")))
+  step 1000 [words32 [at + recordSize, 0, 0, 0] <> B.replicate (recordSize - 16) 0 <> "invalid MP4 box\0"] >>= (@?= Left "invalid MP4 box")
   forM_
-    [ ([0, 101, 900, 0], "")
-    , ([0, 1, 1000, 0], "")
-    , ([0, 1, 0, 1], "")
-    , ([0, 33 * 1048576, 0, 0], "")
-    , (done 0 0 0 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 3 0 0 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 2 0 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 1 0 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 0 10 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 1 (2 ^ (40 :: Int) + 1) 0 (0, 0, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 0 0 0 (0, 0, 0) 0, codec "" <> codec "")
-    , (done 1 0 0 2 (64, 48, 0) 0, codec "avc1" <> codec "")
-    , (done 1 0 0 1 (0, 48, 0) 0, codec "avc1" <> codec "")
-    , (done 1 0 0 1 (64, 65536, 0) 0, codec "avc1" <> codec "")
-    , (done 1 0 0 1 (64, 48, 45) 0, codec "avc1" <> codec "")
-    , (done 1 0 0 1 (64, 48, 360) 0, codec "avc1" <> codec "")
-    , (done 1 0 0 0 (64, 48, 0) 1, codec "" <> codec "A_OPUS")
-    , (done 1 0 0 1 (64, 48, 0) 0, codec "" <> codec "")
-    , (done 1 0 0 0 (0, 0, 0) 1, codec "avc1" <> codec "A_OPUS")
-    , (done 1 0 0 0 (0, 0, 0) 1, codec "" <> "A\tOPUS" <> B.replicate 26 0)
-    , (done 1 0 0 0 (0, 0, 0) 1, codec "" <> B.replicate 32 0x41)
-    , ([maxBound, 0, 0, 0], "")
-    , ([at + 116, 0, 0, 0], B.replicate 100 0 <> "\0")
+    [ [request 900 101]
+    , [request 1000 1]
+    , [request (2 ^ (32 :: Int)) 1]
+    , [request 100 100, request 199 100]
+    , [done 0 0 0 [audio]]
+    , [done 3 0 0 [audio]]
+    , [done 1 2 0 [audio]]
+    , [done 1 1 0 [audio]]
+    , [done 1 0 10 [audio]]
+    , [done 1 1 (2 ^ (40 :: Int) + 1) [audio]]
+    , [words32 [0, 0, 0, 0, 1, 0, 0, 0, 33]]
+    , [done 1 0 0 [track 0 (0, 0, 0) "avc1"]]
+    , [done 1 0 0 [track 4 (0, 0, 0) "avc1"]]
+    , [done 1 0 0 [track 1 (0, 48, 0) "avc1"]]
+    , [done 1 0 0 [track 1 (64, 65536, 0) "avc1"]]
+    , [done 1 0 0 [track 1 (64, 48, 45) "avc1"]]
+    , [done 1 0 0 [track 1 (64, 48, 360) "avc1"]]
+    , [done 1 0 0 [track 2 (64, 48, 0) "A_OPUS"]]
+    , [done 1 0 0 [track 3 (0, 0, 90) "tx3g"]]
+    , [done 1 0 0 [track 1 (64, 48, 0) ""]]
+    , [done 1 0 0 [words32 [2, 0, 0, 0] <> "A\tOPUS" <> B.replicate 26 0]]
+    , [done 1 0 0 [words32 [2, 0, 0, 0] <> B.replicate 32 0x41]]
+    , [done 1 0 0 [audio, track 2 (0, 0, 0) ""]]
+    , [words32 [maxBound, 0, 0, 0]]
+    , [words32 [at + recordSize, 0, 0, 0] <> B.replicate (recordSize - 16) 0 <> "\0"]
     ]
-    \(fields, text) -> step 1000 fields text >>= (@?= Left "invalid sandbox output")
-  readSandboxMedia limits 1000 maxBound (words32 [0, 1, 0, 0]) >>= (@?= Left "invalid sandbox output")
+    \records -> step 1000 records >>= (@?= Left "invalid sandbox output")
+  readSandboxMedia limits 1000 maxBound [words32 [0, 1, 0, 0]] >>= (@?= Left "invalid sandbox output")
   where
     limits = defaultLimits {memoryLimitMB = 16}
     at = 65536
-    step size fields text = readSandboxMedia limits size at (words32 fields <> text)
-    done :: Word32 -> Word32 -> Word64 -> Word32 -> (Word32, Word32, Word32) -> Word32 -> [Word32]
-    done container hasDuration duration hasVideo (w, h, r) hasAudio =
-      [0, 0, 0, 0, container, hasDuration, fromIntegral duration, fromIntegral (duration `shiftR` 32), hasVideo, w, h, r, hasAudio]
-    codec name = name <> B.replicate (32 - B.length name) 0
-    words32 = foldMap (le 4 . fromIntegral)
+    gib = 2 ^ (30 :: Int)
+    maxRequest = 32 * 1048576 + 65536
+    recordSize = 36 + 32 * 48
+    step size = readSandboxMedia limits (fromIntegral size) (fromIntegral at)
+    request :: Int -> Int -> ByteString
+    request offset n = words32 [0, n, offset .&. 0xFFFFFFFF, offset `shiftR` 32]
+    done :: Int -> Int -> Int -> [ByteString] -> ByteString
+    done container hasDuration duration entries = words32 [0, 0, 0, 0, container, hasDuration, duration .&. 0xFFFFFFFF, duration `shiftR` 32, length entries] <> B.concat entries
+    track :: Int -> (Int, Int, Int) -> ByteString -> ByteString
+    track kind (w, h, r) name = words32 [kind, w, h, r] <> name <> B.replicate (32 - B.length name) 0
+    audio = track 2 (0, 0, 0) "A_OPUS"
+    words32 :: [Int] -> ByteString
+    words32 = foldMap (le 4)
+
+unit_mediaFeedRefusals :: IO ()
+unit_mediaFeedRefusals = do
+  let file = ftyp <> moov 1000 1000 [videoTrak rotation0 (64, 48) "avc1"]
+      feed = feedSandboxMedia defaultLimits {memoryLimitMB = 64} (fromIntegral $ B.length file)
+      requested = Right (Left (0, B.length file))
+      result = Right (Right $ Media MP4 (Just 1000) [videoOf "avc1" 64 48 Rotation0])
+  feed [file] >>= (@?= [requested, result])
+  feed [file, "x"] >>= (@?= [requested, result, Left "invalid argument"])
+  feed [file <> "x"] >>= (@?= [requested, Left "invalid argument"])
+  feed [file <> "x", file] >>= (@?= [requested, Left "invalid argument", Left "invalid argument"])
 
 unit_neverEnding :: IO ()
 unit_neverEnding = do
@@ -1670,11 +1734,16 @@ rotation180 = [-0x10000, 0, 0, 0, -0x10000, 0, 0, 0, 0x40000000]
 rotation270 = [0, -0x10000, 0, 0x10000, 0, 0, 0, 0, 0x40000000]
 
 trak :: ByteString -> ByteString -> Int -> ByteString -> ByteString
-trak handler header duration entry = box "trak" $ header <> box "mdia" (mdhd <> hdlr <> box "minf" (box "stbl" stsd))
+trak handler header duration entry = trakStsd handler header duration $ stsdBox 1 [entry]
+
+trakStsd :: ByteString -> ByteString -> Int -> ByteString -> ByteString
+trakStsd handler header duration stsd = box "trak" $ header <> box "mdia" (mdhd <> hdlr <> box "minf" (box "stbl" stsd))
   where
     mdhd = box "mdhd" $ "\0\0\0\0" <> be 4 0 <> be 4 0 <> be 4 1000 <> be 4 duration <> be 4 0
     hdlr = box "hdlr" $ "\0\0\0\0" <> be 4 0 <> handler <> B.replicate 13 0
-    stsd = box "stsd" $ "\0\0\0\0" <> be 4 1 <> entry
+
+stsdBox :: Int -> [ByteString] -> ByteString
+stsdBox count entries = box "stsd" $ "\0\0\0\0" <> be 4 count <> B.concat entries
 
 videoTrak :: [Int] -> (Int, Int) -> ByteString -> ByteString
 videoTrak = videoTrakWith 2500
@@ -1686,26 +1755,48 @@ visualEntry :: ByteString -> (Int, Int) -> ByteString
 visualEntry fourcc (w, h) = box fourcc $ B.replicate 6 0 <> be 2 1 <> B.replicate 16 0 <> be 2 w <> be 2 h <> B.replicate 50 0
 
 audioTrak :: ByteString -> ByteString
-audioTrak = trak "soun" (tkhd rotation0 (0, 0)) 1000
+audioTrak = audioTrakWith 1000
+
+audioTrakWith :: Int -> ByteString -> ByteString
+audioTrakWith = trak "soun" (tkhd rotation0 (0, 0))
 
 textTrak :: ByteString
-textTrak = trak "text" (tkhd rotation0 (0, 0)) 1000 (box "tx3g" $ B.replicate 30 0)
+textTrak = textTrakWith 1000
 
-mp4a :: Int -> Int -> ByteString
-mp4a version objectType = box "mp4a" $ B.replicate 6 0 <> be 2 1 <> be 2 version <> B.replicate (18 + extra) 0 <> esds objectType
+textTrakWith :: Int -> ByteString
+textTrakWith duration = trak "text" (tkhd rotation0 (0, 0)) duration (box "tx3g" $ B.replicate 30 0)
+
+mp4a :: Int -> Int -> ByteString -> ByteString
+mp4a version objectType config = box "mp4a" $ B.replicate 6 0 <> be 2 1 <> be 2 version <> B.replicate (18 + extra) 0 <> esds objectType config
   where
     extra = case version of
       1 -> 16
       2 -> 36
       _ -> 0
 
-quickTimeMp4a :: Int -> ByteString
-quickTimeMp4a objectType = box "mp4a" $ B.replicate 6 0 <> be 2 1 <> be 2 1 <> B.replicate 34 0 <> box "wave" (box "frma" "mp4a" <> box "mp4a" (be 4 0) <> esds objectType)
+quickTimeMp4a :: Int -> ByteString -> ByteString
+quickTimeMp4a objectType config = box "mp4a" $ B.replicate 6 0 <> be 2 1 <> be 2 1 <> B.replicate 34 0 <> box "wave" (box "frma" "mp4a" <> box "mp4a" (be 4 0) <> esds objectType config)
 
-esds :: Int -> ByteString
-esds objectType = box "esds" $ "\0\0\0\0" <> descriptor 3 (be 2 1 <> "\0" <> descriptor 4 (B.pack [fromIntegral objectType, 0x15] <> B.replicate 11 0))
+esds :: Int -> ByteString -> ByteString
+esds objectType config = box "esds" $ "\0\0\0\0" <> descriptor 3 (be 2 1 <> "\0" <> descriptor 4 (B.pack [fromIntegral objectType, 0x15] <> B.replicate 11 0 <> specific))
   where
     descriptor tag body = B.pack [tag, 0x80, 0x80, 0x80, fromIntegral $ B.length body] <> body
+    specific = if B.null config then "" else descriptor 5 config
+
+aacLC :: ByteString
+aacLC = "\x12\x10"
+
+heAacV2 :: ByteString
+heAacV2 = "\xEA\x10"
+
+videoOf :: ByteString -> Int -> Int -> Rotation -> Track
+videoOf codec w h = VideoTrack (Codec codec) . VideoShape w h
+
+audioOf :: ByteString -> Track
+audioOf = AudioTrack . Codec
+
+textOf :: ByteString -> Track
+textOf = TextTrack . Codec
 
 ebmlId :: Int -> ByteString
 ebmlId = B.dropWhile (== 0) . be 4
@@ -1728,6 +1819,13 @@ matroskaTrack kind codec videoFields = ebmlElement 0xAE $ ebmlUint 0x83 kind <> 
     videoElement
       | null videoFields = ""
       | otherwise = ebmlElement 0xE0 $ foldMap (uncurry ebmlUint) videoFields
+
+projectedTrack :: Int -> (Double, Double, Double) -> ByteString
+projectedTrack projectionType (yaw, pitch, roll) =
+  ebmlElement 0xAE $ ebmlUint 0x83 1 <> ebmlElement 0x86 "V_VP9" <> ebmlElement 0xE0 (ebmlUint 0xB0 320 <> ebmlUint 0xBA 240 <> ebmlElement 0x7670 projection)
+  where
+    projection = ebmlUint 0x7671 projectionType <> pose 0x7673 yaw <> pose 0x7674 pitch <> pose 0x7675 roll
+    pose i = ebmlElement i . be 8 . fromIntegral . castDoubleToWord64
 
 timed :: IO a -> IO (a, Double)
 timed action = do

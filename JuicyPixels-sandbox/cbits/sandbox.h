@@ -20,9 +20,13 @@
 
 #define SANDBOX_CODEC_SIZE 32
 
+#define SANDBOX_MAX_TRACKS 32
+
 enum { FORMAT_JPEG = 1, FORMAT_PNG = 2, FORMAT_WEBP = 3, FORMAT_GIF = 4, FORMAT_BMP = 5, FORMAT_TIFF = 6 };
 
 enum { CONTAINER_MP4 = 1, CONTAINER_MATROSKA = 2 };
+
+enum { TRACK_VIDEO = 1, TRACK_AUDIO = 2, TRACK_TEXT = 3 };
 
 enum { LAYOUT_Y8 = 1, LAYOUT_RGB8 = 2, LAYOUT_RGBA8 = 3, LAYOUT_CMYK8 = 4 };
 
@@ -87,16 +91,19 @@ typedef struct {
 } sandbox_request;
 
 typedef struct {
-  uint32_t container;
-  uint32_t has_duration;
-  uint64_t duration_ms;
-  uint32_t has_video;
+  uint32_t kind;
   uint32_t width;
   uint32_t height;
   uint32_t rotation;
-  uint32_t has_audio;
-  char video_codec[SANDBOX_CODEC_SIZE];
-  char audio_codec[SANDBOX_CODEC_SIZE];
+  char codec[SANDBOX_CODEC_SIZE];
+} sandbox_track;
+
+typedef struct {
+  uint32_t container;
+  uint32_t has_duration;
+  uint64_t duration_ms;
+  uint32_t track_count;
+  sandbox_track tracks[SANDBOX_MAX_TRACKS];
 } sandbox_media;
 
 typedef struct sandbox sandbox;
@@ -154,7 +161,7 @@ int sandbox_read_start(const sandbox_limits *limits, uint32_t size, uint32_t add
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
                        char *message);
 
-int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, uint32_t length, sandbox_request *request,
-                       sandbox_media *media, char *message);
+int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, const uint32_t *lengths, uint32_t count,
+                       sandbox_request *request, sandbox_media *media, char *message);
 
 #endif

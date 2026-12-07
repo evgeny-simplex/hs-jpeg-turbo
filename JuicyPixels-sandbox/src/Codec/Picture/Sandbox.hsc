@@ -41,8 +41,10 @@ module Codec.Picture.Sandbox
   , openFramesWithBudget
   , Container(..)
   , Media(..)
-  , VideoTrack(..)
-  , AudioTrack(..)
+  , Track(..)
+  , Codec(..)
+  , VideoShape(..)
+  , Rotation(..)
   , readMedia
   , loadSandboxByte
   , spinSandbox
@@ -54,6 +56,7 @@ module Codec.Picture.Sandbox
   , readSandboxStart
   , readSandboxFrame
   , readSandboxMedia
+  , feedSandboxMedia
   ) where
 
 import Codec.Picture (DynamicImage(..), Image(..))
@@ -70,7 +73,7 @@ import Data.Maybe (listToMaybe)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withArrayLen, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
 import System.IO (Handle, SeekMode(..), hFileSize, hGetBuf, hSeek)
@@ -183,20 +186,27 @@ data Container = MP4 | Matroska
 data Media = Media
   { container :: Container
   , durationMs :: Maybe Word64
-  , video :: Maybe VideoTrack
-  , audio :: Maybe AudioTrack
+  , tracks :: [Track]
   }
   deriving (Eq, Show)
 
-data VideoTrack = VideoTrack
-  { videoCodec :: ByteString
-  , videoWidth :: Int
+data Track
+  = VideoTrack Codec VideoShape
+  | AudioTrack Codec
+  | TextTrack Codec
+  deriving (Eq, Show)
+
+newtype Codec = Codec ByteString
+  deriving (Eq, Show)
+
+data VideoShape = VideoShape
+  { videoWidth :: Int
   , videoHeight :: Int
-  , rotation :: Int
+  , rotation :: Rotation
   }
   deriving (Eq, Show)
 
-newtype AudioTrack = AudioTrack {audioCodec :: ByteString}
+data Rotation = Rotation0 | Rotation90 | Rotation180 | Rotation270
   deriving (Eq, Show)
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
@@ -399,29 +409,36 @@ readMediaStep request media = do
 readMediaRecord :: Ptr () -> IO (Either String Media)
 readMediaRecord media = do
   containerCode <- #{peek sandbox_media, container} media :: IO Word32
-  hasDuration <- flag <$> #{peek sandbox_media, has_duration} media
+  hasDuration <- (/= (0 :: Word32)) <$> #{peek sandbox_media, has_duration} media
   duration <- #{peek sandbox_media, duration_ms} media
-  hasVideo <- flag <$> #{peek sandbox_media, has_video} media
-  videoWidth <- fromIntegral @Word32 <$> #{peek sandbox_media, width} media
-  videoHeight <- fromIntegral @Word32 <$> #{peek sandbox_media, height} media
-  rotation <- fromIntegral @Word32 <$> #{peek sandbox_media, rotation} media
-  videoCodec <- B.packCString $ #{ptr sandbox_media, video_codec} media
-  hasAudio <- flag <$> #{peek sandbox_media, has_audio} media
-  audioCodec <- B.packCString $ #{ptr sandbox_media, audio_codec} media
-  let media' container =
-        Media
-          { container
-          , durationMs = duration <$ guard hasDuration
-          , video = VideoTrack {videoCodec, videoWidth, videoHeight, rotation} <$ guard hasVideo
-          , audio = AudioTrack {audioCodec} <$ guard hasAudio
-          }
-  pure $ case containerCode of
-    #{const CONTAINER_MP4} -> Right $ media' MP4
-    #{const CONTAINER_MATROSKA} -> Right $ media' Matroska
+  trackCount <- fromIntegral @Word32 <$> #{peek sandbox_media, track_count} media
+  tracks <- forM [0 .. trackCount - 1] \i -> readTrack $ #{ptr sandbox_media, tracks} media `plusPtr` (i * #{size sandbox_track})
+  pure do
+    container <- case containerCode of
+      #{const CONTAINER_MP4} -> Right MP4
+      #{const CONTAINER_MATROSKA} -> Right Matroska
+      _ -> Left "invalid sandbox output"
+    Media container (duration <$ guard hasDuration) <$> sequence tracks
+
+readTrack :: Ptr () -> IO (Either String Track)
+readTrack track = do
+  kind <- #{peek sandbox_track, kind} track :: IO Word32
+  codec <- Codec <$> B.packCString (#{ptr sandbox_track, codec} track)
+  videoWidth <- fromIntegral @Word32 <$> #{peek sandbox_track, width} track
+  videoHeight <- fromIntegral @Word32 <$> #{peek sandbox_track, height} track
+  degrees <- #{peek sandbox_track, rotation} track :: IO Word32
+  pure $ case kind of
+    #{const TRACK_VIDEO} -> VideoTrack codec . VideoShape videoWidth videoHeight <$> rotationOf degrees
+    #{const TRACK_AUDIO} -> Right $ AudioTrack codec
+    #{const TRACK_TEXT} -> Right $ TextTrack codec
     _ -> Left "invalid sandbox output"
   where
-    flag :: Word32 -> Bool
-    flag = (/= 0)
+    rotationOf = \case
+      0 -> Right Rotation0
+      90 -> Right Rotation90
+      180 -> Right Rotation180
+      270 -> Right Rotation270
+      _ -> Left "invalid sandbox output"
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -573,11 +590,24 @@ readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Ei
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits maxBound \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
 
-readSandboxMedia :: Limits -> Word64 -> Word32 -> ByteString -> IO (Either String (Either (Word64, Int) Media))
-readSandboxMedia limits fileSize address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media -> do
-    r <- testCall limits maxBound \l message -> sandboxReadMedia l fileSize address (castPtr buf) (fromIntegral len) request media message
-    either (pure . Left) (const $ readMediaStep request media) r
+readSandboxMedia :: Limits -> Word64 -> Word32 -> [ByteString] -> IO (Either String (Either (Word64, Int) Media))
+readSandboxMedia limits fileSize address records = BU.unsafeUseAsCString (B.concat records) \buf ->
+  withArrayLen (map (fromIntegral @Int @Word32 . B.length) records) \count lengths ->
+    allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media -> do
+      r <- testCall limits maxBound \l message -> sandboxReadMedia l fileSize address (castPtr buf) lengths (fromIntegral count) request media message
+      either (pure . Left) (const $ readMediaStep request media) r
+
+feedSandboxMedia :: Limits -> Word64 -> [ByteString] -> IO [Either String (Either (Word64, Int) Media)]
+feedSandboxMedia limits@Limits {timeoutMs} fileSize feeds =
+  withLimits limits defaultBudget \l -> with nullPtr \sessionPtr -> allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media ->
+    bracket (sandboxMediaOpen fileSize l sessionPtr request media) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+      session <- peek sessionPtr
+      let step st = runExceptT $ checkStatus session st >> ExceptT (readMediaStep request media)
+      opened <- step status
+      fed <- forM feeds \bytes -> BU.unsafeUseAsCStringLen bytes \(p, n) -> do
+        deadline <- deadlineAfter timeoutMs
+        sandboxMediaFeed session (castPtr p) (fromIntegral n) deadline request media >>= step
+      pure $ opened : fed
 
 data Sandbox
 
@@ -633,4 +663,4 @@ foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Wor
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
-foreign import ccall safe "sandbox_read_media" sandboxReadMedia :: Ptr () -> Word64 -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> Ptr () -> CString -> IO CInt
+foreign import ccall safe "sandbox_read_media" sandboxReadMedia :: Ptr () -> Word64 -> Word32 -> Ptr Word8 -> Ptr Word32 -> Word32 -> Ptr () -> Ptr () -> CString -> IO CInt

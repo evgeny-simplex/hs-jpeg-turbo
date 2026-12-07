@@ -36,13 +36,8 @@ typedef struct {
   uint32_t has_duration;
   uint32_t duration_low;
   uint32_t duration_high;
-  uint32_t has_video;
-  uint32_t width;
-  uint32_t height;
-  uint32_t rotation;
-  uint32_t has_audio;
-  char video_codec[SANDBOX_CODEC_SIZE];
-  char audio_codec[SANDBOX_CODEC_SIZE];
+  uint32_t track_count;
+  sandbox_track tracks[SANDBOX_MAX_TRACKS];
 } Step;
 
 typedef struct {
@@ -784,16 +779,17 @@ static uint32_t step_record(void)
   step.has_duration = media.duration_ms > 0;
   step.duration_low = (uint32_t)media.duration_ms;
   step.duration_high = (uint32_t)(media.duration_ms >> 32);
-  step.has_video = (uint32_t)media.video.found;
   if (media.video.found) {
-    step.width = media.video.width;
-    step.height = media.video.height;
-    step.rotation = media.video.rotation;
-    memcpy(step.video_codec, media.video.codec, SANDBOX_CODEC_SIZE);
+    step.tracks[step.track_count].kind = TRACK_VIDEO;
+    step.tracks[step.track_count].width = media.video.width;
+    step.tracks[step.track_count].height = media.video.height;
+    step.tracks[step.track_count].rotation = media.video.rotation;
+    memcpy(step.tracks[step.track_count++].codec, media.video.codec, SANDBOX_CODEC_SIZE);
   }
-  step.has_audio = (uint32_t)media.audio.found;
-  if (media.audio.found)
-    memcpy(step.audio_codec, media.audio.codec, SANDBOX_CODEC_SIZE);
+  if (media.audio.found) {
+    step.tracks[step.track_count].kind = TRACK_AUDIO;
+    memcpy(step.tracks[step.track_count++].codec, media.audio.codec, SANDBOX_CODEC_SIZE);
+  }
   return ADDRESS(&step);
 }
 

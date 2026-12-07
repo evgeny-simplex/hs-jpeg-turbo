@@ -27,7 +27,8 @@
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define BULK_CHUNK (1u << 16)
 #define BULK_BYTES_PER_ITERATION_BITS 8
-#define MEDIA_STEP_SIZE (52 + 2 * SANDBOX_CODEC_SIZE)
+#define MEDIA_TRACK_SIZE (16 + SANDBOX_CODEC_SIZE)
+#define MEDIA_STEP_SIZE (36 + SANDBOX_MAX_TRACKS * MEDIA_TRACK_SIZE)
 #define MAX_MEDIA_REQUEST ((32u << 20) + (64u << 10))
 #define MAX_MEDIA_DURATION_MS (1ull << 40)
 
@@ -876,7 +877,7 @@ void sandbox_rewind(sandbox *session)
   session->restart = 1;
 }
 
-static int read_codec(const sandbox *session, uint32_t address, uint32_t present, char *codec)
+static int read_codec(const sandbox *session, uint32_t address, char *codec)
 {
   const uint8_t *text = session->env.memory.data + address;
   uint32_t n;
@@ -884,15 +885,28 @@ static int read_codec(const sandbox *session, uint32_t address, uint32_t present
   for (n = 0; n < SANDBOX_CODEC_SIZE && text[n]; n++)
     if (text[n] < 0x20 || text[n] > 0x7E)
       return 0;
-  if (n == SANDBOX_CODEC_SIZE || (n > 0) != (present != 0))
+  if (n == 0 || n == SANDBOX_CODEC_SIZE)
     return 0;
   memcpy(codec, text, n + 1);
   return 1;
 }
 
+static int read_track(const sandbox *session, uint32_t address, sandbox_track *track)
+{
+  track->kind = read_u32(session, address);
+  track->width = read_u32(session, address + 4);
+  track->height = read_u32(session, address + 8);
+  track->rotation = read_u32(session, address + 12);
+  if (track->kind == TRACK_VIDEO ? track->width < 1 || track->width > MAX_SIDE || track->height < 1 || track->height > MAX_SIDE || track->rotation % 90 != 0 ||
+                                       track->rotation >= 360
+                                 : (track->kind != TRACK_AUDIO && track->kind != TRACK_TEXT) || track->width != 0 || track->height != 0 || track->rotation != 0)
+    return 0;
+  return read_codec(session, address + 16, track->codec);
+}
+
 static int read_media(sandbox *session, uint32_t address, sandbox_request *request, sandbox_media *media)
 {
-  uint32_t message, length;
+  uint32_t message, length, i;
   uint64_t offset;
   int valid;
 
@@ -914,19 +928,12 @@ static int read_media(sandbox *session, uint32_t address, sandbox_request *reque
   media->container = read_u32(session, address + 16);
   media->has_duration = read_u32(session, address + 20);
   media->duration_ms = read_u32(session, address + 24) | (uint64_t)read_u32(session, address + 28) << 32;
-  media->has_video = read_u32(session, address + 32);
-  media->width = read_u32(session, address + 36);
-  media->height = read_u32(session, address + 40);
-  media->rotation = read_u32(session, address + 44);
-  media->has_audio = read_u32(session, address + 48);
+  media->track_count = read_u32(session, address + 32);
   valid = media->container >= CONTAINER_MP4 && media->container <= CONTAINER_MATROSKA && media->has_duration <= 1 &&
           (media->has_duration ? media->duration_ms > 0 && media->duration_ms <= MAX_MEDIA_DURATION_MS : media->duration_ms == 0) &&
-          media->has_video <= 1 && media->has_audio <= 1 && (media->has_video || media->has_audio) &&
-          (media->has_video ? media->width >= 1 && media->width <= MAX_SIDE && media->height >= 1 && media->height <= MAX_SIDE && media->rotation % 90 == 0 &&
-                                media->rotation < 360
-                            : media->width == 0 && media->height == 0 && media->rotation == 0) &&
-          read_codec(session, address + 52, media->has_video, media->video_codec) &&
-          read_codec(session, address + 52 + SANDBOX_CODEC_SIZE, media->has_audio, media->audio_codec);
+          media->track_count <= SANDBOX_MAX_TRACKS;
+  for (i = 0; valid && i < media->track_count; i++)
+    valid = read_track(session, address + 36 + i * MEDIA_TRACK_SIZE, &media->tracks[i]);
   if (!valid) {
     memset(media, 0, sizeof(*media));
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1217,29 +1224,41 @@ int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t he
 }
 
 typedef struct {
-  Placed placed;
+  uint32_t address, count;
+  const uint8_t *data;
+  const uint32_t *lengths;
   uint64_t size;
   sandbox_request *request;
   sandbox_media *media;
+  int status;
 } PlacedMedia;
 
 static void read_placed_media(sandbox *session, void *argument)
 {
   PlacedMedia *call = argument;
+  const uint8_t *data = call->data;
+  uint32_t i;
 
-  place(session, &call->placed);
   session->media_size = call->size;
-  call->placed.status = read_media(session, call->placed.address, call->request, call->media);
+  for (i = 0; i < call->count && call->status == 0; i++) {
+    const Placed placed = {.address = call->address, .length = call->lengths[i], .data = data};
+
+    place(session, &placed);
+    data += call->lengths[i];
+    memset(call->request, 0, sizeof(*call->request));
+    memset(call->media, 0, sizeof(*call->media));
+    call->status = read_media(session, call->address, call->request, call->media);
+  }
 }
 
-int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, uint32_t length, sandbox_request *request,
-                       sandbox_media *media, char *message)
+int sandbox_read_media(const sandbox_limits *limits, uint64_t size, uint32_t address, const uint8_t *data, const uint32_t *lengths, uint32_t count,
+                       sandbox_request *request, sandbox_media *media, char *message)
 {
-  PlacedMedia call = {.placed = {.address = address, .length = length, .data = data}, .size = size, .request = request, .media = media};
+  PlacedMedia call = {.address = address, .count = count, .data = data, .lengths = lengths, .size = size, .request = request, .media = media, .status = 0};
   int status;
 
   memset(request, 0, sizeof(*request));
   memset(media, 0, sizeof(*media));
   status = run_test(limits, 0, read_placed_media, &call, message);
-  return status ? status : call.placed.status;
+  return status ? status : call.status;
 }
