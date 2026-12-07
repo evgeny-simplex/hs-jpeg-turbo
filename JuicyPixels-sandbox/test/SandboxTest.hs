@@ -1004,6 +1004,7 @@ unit_prepareSameAsReference = do
     (sampling <> if progressive then " progressive JPEG in successive approximation" else " baseline JPEG",) <$> sampledJpeg layout progressive (photo (801, 599))
   oriented <- sampledJpeg (3, 2, 2) True $ photo (641, 479)
   halvedOnce <- baselineJpeg 0 $ photo (4321, 3001)
+  quarter <- baselineJpeg 0 $ photo (9001, 603)
   eighth <- baselineJpeg 0 $ photo (17300, 200)
   halvedFourTimes <- baselineJpeg 0 $ photo (40000, 100)
   p3Jpeg <- insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> displayP3)] <$> baselineJpeg 0 (photo (640, 480))
@@ -1029,6 +1030,7 @@ unit_prepareSameAsReference = do
           <> [("JPEG of orientation " <> show o, insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif o)] oriented, picked) | o <- [1 .. 8]]
           <> [ ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif 6)] oriented, profilePicture <> shared)
              , ("JPEG of 4321x3001, at the DCT scale 1/2 of 2161x1501 resized to 2160x1500", halvedOnce, picked <> shared <> wallpaper)
+             , ("JPEG of 9001x603, at the DCT scale 1/4 of 2251x151 resized to 2250x151", quarter, picked <> shared)
              , ("JPEG of 17300x200, at the DCT scale 1/8 of 2163x25 resized to 2162x25", eighth, picked <> shared)
              , ("JPEG of 40000x100, halved 4 times, at the DCT scale 1/8", halvedFourTimes, picked <> shared)
              , ("JPEG with the Display P3 profile, at the limits of its profile", p3Jpeg, p3Boundary)
