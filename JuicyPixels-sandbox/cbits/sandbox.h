@@ -25,6 +25,10 @@ enum { PLAYBACK_STILL = 0, PLAYBACK_ANIMATION = 1 };
 
 enum { PIXELS_RGBA = 0, PIXELS_BGRA = 1 };
 
+enum { PREPARE_AUTO = 0, PREPARE_JPEG = 1, PREPARE_PNG = 2, PREPARE_DATA_URI = 4 };
+
+#define SANDBOX_MAX_PREPARED 2
+
 typedef struct {
   uint64_t memory_limit;
   uint64_t deadline_ns;
@@ -58,6 +62,18 @@ typedef struct {
   uint32_t exif_size;
 } sandbox_frames;
 
+typedef struct {
+  uint32_t request;
+  uint32_t max_size;
+} sandbox_prepare_request;
+
+typedef struct {
+  uint32_t format;
+  const uint8_t *bytes;
+  uint32_t size;
+  char message[SANDBOX_MESSAGE_SIZE];
+} sandbox_prepared;
+
 typedef struct sandbox sandbox;
 
 uint64_t sandbox_now_ns(void);
@@ -71,6 +87,9 @@ int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t pl
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t order, uint8_t *pixels, size_t row_bytes,
                  uint32_t *duration);
+
+int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t square, uint32_t count, const sandbox_prepare_request *requests, uint64_t budget_per_pixel,
+                    sandbox_prepared *prepared);
 
 void sandbox_rewind(sandbox *session);
 

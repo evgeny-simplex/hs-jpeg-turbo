@@ -39,6 +39,7 @@ extra-source-files:
     cbits/wasm2c/simde/wasm/*.h
     guest/*.c
     guest/*.h
+    guest/stb/*.h
 
 source-repository head
   type: git
@@ -95,11 +96,16 @@ test-suite JuicyPixels-sandbox-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Reference
       SandboxTest
   hs-source-dirs:
       test
   ghc-options: -threaded -rtsopts -with-rtsopts=-N
+  cc-options: -ffp-contract=off
+  include-dirs:
+      guest/stb
   c-sources:
+      guest/stbir.c
       test/jpeg.c
   build-tool-depends:
       tasty-discover:tasty-discover
@@ -109,6 +115,7 @@ test-suite JuicyPixels-sandbox-test
     , JuicyPixels-sandbox
     , JuicyPixels-spng
     , base >=4.7 && <5
+    , base64-bytestring
     , bytestring
     , cryptohash-md5
     , directory
@@ -117,5 +124,6 @@ test-suite JuicyPixels-sandbox-test
     , tasty
     , tasty-discover
     , tasty-hunit
+    , transformers
     , vector
     , zlib

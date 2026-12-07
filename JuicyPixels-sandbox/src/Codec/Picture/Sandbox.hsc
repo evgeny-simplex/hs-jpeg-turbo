@@ -20,6 +20,13 @@ module Codec.Picture.Sandbox
   , nextFrame
   , rewindFrames
   , closeFrames
+  , PrepareFormat(..)
+  , PrepareEncoding(..)
+  , PrepareOutput(..)
+  , PrepareOptions(..)
+  , Prepared(..)
+  , prepareImage
+  , prepareImageCounted
   , Budget(..)
   , defaultBudget
   , unlimitedBudget
@@ -40,9 +47,10 @@ module Codec.Picture.Sandbox
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError)
-import Control.Monad (forM, when)
+import Control.Monad (forM, forM_, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
+import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
@@ -50,7 +58,7 @@ import Data.Maybe (listToMaybe)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, newForeignPtr, nullPtr, peek, peekByteOff, pokeByteOff, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, newForeignPtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
 
@@ -215,6 +223,78 @@ rewindFrames Frames {framesSession} = withMVar framesSession $ mapM_ (`withForei
 closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
+data PrepareFormat = PrepareAuto | PrepareJPEG | PreparePNG
+  deriving (Eq, Show)
+
+data PrepareEncoding = PrepareBytes | PrepareDataUri
+  deriving (Eq, Show)
+
+data PrepareOutput = PrepareOutput
+  { prepareFormat :: PrepareFormat
+  , prepareEncoding :: PrepareEncoding
+  , prepareMaxSize :: Int
+  }
+  deriving (Eq, Show)
+
+data PrepareOptions = PrepareOptions
+  { prepareLimits :: Limits
+  , prepareMaxPixels :: Int
+  , prepareMaxSide :: Int
+  , prepareSquare :: Bool
+  , prepareOutputs :: [PrepareOutput]
+  }
+
+data Prepared = Prepared
+  { preparedFormat :: ImageFormat
+  , preparedBytes :: ByteString
+  }
+  deriving (Eq, Show)
+
+prepareImage :: PrepareOptions -> ByteString -> IO (Either String [Either String Prepared])
+prepareImage options input = fst <$> prepareImageCounted defaultBudget options input
+
+prepareImageCounted :: Budget -> PrepareOptions -> ByteString -> IO (Either String [Either String Prepared], Word64)
+prepareImageCounted budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareMaxSide, prepareSquare, prepareOutputs} input =
+  BU.unsafeUseAsCStringLen input \(buf, len) -> withLimits prepareLimits budget \l ->
+    with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
+      allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
+        allocaBytes (#{size sandbox_prepared} * #{const SANDBOX_MAX_PREPARED}) \prepared ->
+          bracket (sandboxOpen (castPtr buf) (fromIntegral len) l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+            session <- peek sessionPtr
+            result <- runExceptT do
+              when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || prepareMaxSide < 1 || any invalidOutput prepareOutputs) $ throwE "invalid prepare options"
+              (ImageHeader {format}, _) <- checkedHeader prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
+              liftIO $ forM_ (zip [0 ..] prepareOutputs) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
+              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral prepareMaxSide) (if prepareSquare then 1 else 0) (fromIntegral count) requests (perPixel format) prepared
+              checkStatus session prepareStatus
+              liftIO $ forM [0 .. count - 1] \i -> readPrepared (prepared `plusPtr` (i * #{size sandbox_prepared}))
+            counted <- if session == nullPtr then pure 0 else sandboxIterations session
+            pure (result, counted)
+  where
+    count = length prepareOutputs
+    invalidOutput PrepareOutput {prepareMaxSize} = prepareMaxSize < 1 || toInteger prepareMaxSize > toInteger (maxBound :: Word32)
+    pokeRequest p PrepareOutput {prepareFormat, prepareEncoding, prepareMaxSize} = do
+      #{poke sandbox_prepare_request, request} p (formatCode prepareFormat .|. encodingCode prepareEncoding)
+      #{poke sandbox_prepare_request, max_size} p (fromIntegral prepareMaxSize :: Word32)
+    formatCode :: PrepareFormat -> Word32
+    formatCode = \case
+      PrepareAuto -> #{const PREPARE_AUTO}
+      PrepareJPEG -> #{const PREPARE_JPEG}
+      PreparePNG -> #{const PREPARE_PNG}
+    encodingCode :: PrepareEncoding -> Word32
+    encodingCode = \case
+      PrepareBytes -> 0
+      PrepareDataUri -> #{const PREPARE_DATA_URI}
+    readPrepared :: Ptr () -> IO (Either String Prepared)
+    readPrepared p = do
+      bytes <- #{peek sandbox_prepared, bytes} p :: IO (Ptr Word8)
+      if bytes == nullPtr
+        then Left <$> peekCAString (p `plusPtr` #{offset sandbox_prepared, message})
+        else do
+          size <- #{peek sandbox_prepared, size} p :: IO Word32
+          code <- #{peek sandbox_prepared, format} p :: IO Word32
+          Right . Prepared (if code == #{const FORMAT_PNG} then PNG else JPEG) <$> B.packCStringLen (castPtr bytes, fromIntegral size)
+
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
   formatCode <- #{peek sandbox_header, format} header :: IO Word32
@@ -376,6 +456,8 @@ foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 foreign import ccall safe "sandbox_open" sandboxOpen :: Ptr Word8 -> CSize -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_decode" sandboxDecode :: Ptr Sandbox -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
+
+foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Ptr () -> Word64 -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Word64 -> Ptr () -> IO CInt
 

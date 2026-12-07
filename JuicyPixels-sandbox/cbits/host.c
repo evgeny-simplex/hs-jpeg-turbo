@@ -634,6 +634,17 @@ int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t b
   return read_output(session, call.output, width, height, image);
 }
 
+int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t square, uint32_t count, const sandbox_prepare_request *requests, uint64_t budget_per_pixel,
+                    sandbox_prepared *prepared)
+{
+  (void)max_side;
+  (void)square;
+  (void)requests;
+  (void)budget_per_pixel;
+  memset(prepared, 0, sizeof(*prepared) * (count < SANDBOX_MAX_PREPARED ? count : SANDBOX_MAX_PREPARED));
+  return failure(session, SANDBOX_INVALID_ARGUMENT);
+}
+
 static void limit_call(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t width, uint32_t height)
 {
   const uint64_t pixels = (uint64_t)session->header.width * session->header.height + (uint64_t)width * height;

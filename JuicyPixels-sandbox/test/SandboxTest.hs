@@ -17,6 +17,7 @@ import Data.Bifunctor (bimap)
 import Data.Bits (complement, complementBit, shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.ByteString.Base64 qualified as B64
 import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Internal qualified as BI
@@ -34,6 +35,7 @@ import Foreign (Ptr, alloca, castPtr, free, peek)
 import Foreign.C.Types (CInt(..), CUChar, CULong(..))
 import GHC.ByteOrder (ByteOrder(..))
 import GHC.Float (castFloatToWord32)
+import Reference (OutputKind(..), referencePrepare)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -987,6 +989,50 @@ unit_frameSessions = do
     _ <- forkIO $ putMVar done . (== expected) =<< mapM (sandboxFrames id) animated
     pure done
   forM_ results \done -> takeMVar done >>= assertBool "every animation read on 8 threads as alone"
+
+unit_prepareSameAsReference :: IO ()
+unit_prepareSameAsReference = do
+  photoJpeg <- encodeRGB 90 Nothing $ photo (1600, 1200)
+  largeJpeg <- encodeRGB 90 Nothing $ photo (4600, 3000)
+  baseline <- baselineJpeg 0 $ photo (800, 600)
+  adobeJpeg <- insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> adobeRgb)] <$> encodeRGB 90 Nothing (photo (640, 480))
+  let cmykInks = generateImage (\x y -> PixelCMYK8 (fromIntegral $ x `div` 3) (fromIntegral $ y `div` 2) (fromIntegral $ x + y) 40) 300 200
+  cmyk <- V.unsafeWith (imageData cmykInks) \pixels -> cJpeg $ cmykJpeg pixels 300 200 0
+  webp <- webpTestFile "test.webp"
+  (_, _, Metadata {iccProfile = converted}) <- either assertFailure pure =<< decodeImage (options defaultLimits Right) adobeJpeg
+  displayP3 <- maybe (assertFailure "no Display P3 profile") pure converted
+  let grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 300 200)
+      orientation6 = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 6 <> be 2 0 <> be 4 0
+      inputs =
+        [ ("baseline JPEG", baseline)
+        , ("progressive JPEG", photoJpeg)
+        , ("JPEG above 4320 pixels", largeJpeg)
+        , ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientation6)] photoJpeg)
+        , ("JPEG with an Adobe RGB profile", adobeJpeg)
+        , ("grey JPEG", grey)
+        , ("Adobe CMYK JPEG", cmyk)
+        , ("opaque PNG", BL.toStrict $ JP.encodePng $ photo (900, 700))
+        , ("PNG with alpha", BL.toStrict $ JP.encodePng $ gradient (500, 300))
+        , ("WebP", webp)
+        , ("GIF", head generatedGifs)
+        , ("BMP", snd $ head juicyBitmaps)
+        , ("TIFF", snd $ head juicyTiffs)
+        ]
+      bytes format = (PrepareOutput format PrepareBytes 261120, OutputBytes $ case format of PreparePNG -> Just PNG; PrepareJPEG -> Just JPEG; PrepareAuto -> Nothing)
+      dataUri maxSize = (PrepareOutput PrepareAuto PrepareDataUri maxSize, OutputDataUri)
+      requests = [(4320, False, [bytes PrepareAuto, dataUri 14000]), (4320, False, [bytes PreparePNG]), (2000, False, [bytes PrepareAuto, dataUri 14000]), (4320, True, [dataUri 12500])]
+      limits = defaultLimits {timeoutMs = 120000}
+  forM_ inputs \(name, input) -> forM_ requests \(maxSide, square, outputs) -> do
+    let label = name <> ", side " <> show maxSide <> (if square then ", square" else "") <> ", " <> show (map fst outputs)
+    (prepared, preparedSeconds) <- timed $ prepareImage (PrepareOptions limits maxImagePixels maxSide square (map fst outputs)) input
+    (reference, referenceSeconds) <- timed $ referencePrepare displayP3 limits maxImagePixels maxSide square [(kind, fromIntegral $ prepareMaxSize output) | (output, kind) <- outputs] input
+    putStrLn $ label <> ": " <> show preparedSeconds <> " s in the sandbox, " <> show referenceSeconds <> " s with the native reference"
+    assertEqual label (bimap (const ()) (map $ bimap (const ()) BL.toStrict) reference) (bimap (const ()) (zipWith asOutput (map snd outputs)) prepared)
+  where
+    asOutput kind = bimap (const ()) \Prepared {preparedFormat, preparedBytes} -> case kind of
+      OutputDataUri -> "data:image/" <> (if preparedFormat == PNG then "png" else "jpg") <> ";base64," <> B64.encode preparedBytes
+      OutputBytes _ -> preparedBytes
+    adobeRgb = rgbProfile (gammaCurve 0x23300) [(0x9C18, 0x4FA5, 0x04FC), (0x348D, 0xA02C, 0x0F95), (0x2631, 0x102F, 0xBE9C)]
 
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
