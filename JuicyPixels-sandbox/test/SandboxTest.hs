@@ -97,8 +97,8 @@ unit_jpegSameAsJuicyPixels = do
 unit_jpegScales :: IO ()
 unit_jpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 4, 8] \d -> do
-    let size = ((w + d - 1) `div` d, (h + d - 1) `div` d)
+  forM_ [1 .. 8] \m -> do
+    let size = ((w * m + 7) `div` 8, (h * m + 7) `div` 8)
     sandboxedWith defaultLimits (const $ Right size) jpeg >>= \case
       Right (ImageRGB8 Image {imageWidth, imageHeight, imageData}, _) -> do
         (imageWidth, imageHeight) @?= size
@@ -880,7 +880,10 @@ unit_framesPlaybackAndSize = do
     frames <- either assertFailure pure =<< openFrames (options defaultLimits (\(w, h) -> Right ((w + 1) `div` 2, (h + 1) `div` 2))) (const playback) input
     (framesPlayback frames, framesSize frames) @?= (playback, size)
     fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) >>= (@?= Right duration)
+    memory <- framesMemoryBytes frames
+    assertBool ("the linear memory of the session, " <> show memory <> " bytes") $ memory >= 20 * 65536
     closeFrames frames
+    framesMemoryBytes frames >>= (@?= 0)
 
 unit_webpAnimationFrames :: IO ()
 unit_webpAnimationFrames = do

@@ -16,6 +16,7 @@ module Codec.Picture.Sandbox
   , framesMetadata
   , framesPlayback
   , framesSize
+  , framesMemoryBytes
   , openFrames
   , nextFrame
   , rewindFrames
@@ -215,6 +216,9 @@ rewindFrames Frames {framesSession} = withMVar framesSession $ mapM_ (`withForei
 closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
+framesMemoryBytes :: Frames -> IO Int
+framesMemoryBytes Frames {framesSession} = withMVar framesSession $ maybe (pure 0) \session -> withForeignPtr session $ fmap fromIntegral . sandboxMemoryBytes
+
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
   formatCode <- #{peek sandbox_header, format} header :: IO Word32
@@ -390,6 +394,8 @@ foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sand
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
+
+foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr Sandbox -> IO Word64
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
