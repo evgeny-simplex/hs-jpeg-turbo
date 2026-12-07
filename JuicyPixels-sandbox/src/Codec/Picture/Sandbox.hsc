@@ -45,6 +45,7 @@ module Codec.Picture.Sandbox
   , Codec(..)
   , VideoShape(..)
   , Rotation(..)
+  , MediaError(..)
   , readMedia
   , loadSandboxByte
   , spinSandbox
@@ -64,7 +65,7 @@ import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (SomeException, bracket, bracketOnError, try)
 import Control.Monad (forM, forM_, guard, when)
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
+import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE, withExceptT)
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -207,6 +208,11 @@ data VideoShape = VideoShape
   deriving (Eq, Show)
 
 data Rotation = Rotation0 | Rotation90 | Rotation180 | Rotation270
+  deriving (Eq, Show)
+
+data MediaError
+  = MediaRefused String
+  | MediaUnfinished String
   deriving (Eq, Show)
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
@@ -385,19 +391,22 @@ prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMax
           code <- #{peek sandbox_prepared, format} p :: IO Word32
           Right . Prepared (if code == #{const FORMAT_PNG} then PreparedPNG else PreparedJPEG) <$> B.packCStringLen (castPtr bytes, fromIntegral size)
 
-readMedia :: Limits -> Word64 -> (Word64 -> Int -> IO ByteString) -> IO (Either String Media)
+readMedia :: Limits -> Word64 -> (Word64 -> Int -> IO ByteString) -> IO (Either MediaError Media)
 readMedia limits@Limits {timeoutMs} fileSize readAt =
   withLimits limits defaultBudget \l -> with nullPtr \sessionPtr -> allocaBytes #{size sandbox_request} \request -> allocaBytes #{size sandbox_media} \media ->
     bracket (sandboxMediaOpen fileSize l sessionPtr request media) (const $ peek sessionPtr >>= sandboxClose) \status -> do
       session <- peek sessionPtr
       let fed st = do
-            checkStatus session st
-            ExceptT (readMediaStep request media) >>= either (\(offset, requested) -> liftIO (feed offset requested) >>= fed) pure
+            withExceptT (mediaError st) $ checkStatus session st
+            withExceptT MediaRefused (ExceptT $ readMediaStep request media) >>= either (\(offset, requested) -> liftIO (feed offset requested) >>= fed) pure
           feed offset requested = do
             bytes <- B.take requested <$> readAt offset requested
             deadline <- deadlineAfter timeoutMs
             BU.unsafeUseAsCStringLen bytes \(p, n) -> sandboxMediaFeed session (castPtr p) (fromIntegral n) deadline request media
       runExceptT $ fed status
+
+mediaError :: CInt -> String -> MediaError
+mediaError _ = MediaRefused
 
 readMediaStep :: Ptr () -> Ptr () -> IO (Either String (Either (Word64, Int) Media))
 readMediaStep request media = do
