@@ -14,6 +14,10 @@
 #define OUTPUT_SIZE 36
 #define START_SIZE 24
 #define FRAME_SIZE 20
+#define PREPARED_OUTPUT_SIZE 16
+#define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
+#define MAX_PREPARED_SIDE 4320
+#define PREPARE_RATE (1ull << 15)
 #define MAX_RATE (1ull << 32)
 #define MAX_METADATA (64u << 20)
 #define MAX_SIDE 65535
@@ -377,7 +381,7 @@ static void set_message(sandbox *session, const char *message)
   session->message[SANDBOX_MESSAGE_SIZE - 1] = 0;
 }
 
-static int copy_guest_message(sandbox *session, uint32_t address)
+static int copy_guest_text(const sandbox *session, uint32_t address, char *text)
 {
   uint64_t n = 0;
 
@@ -385,9 +389,14 @@ static int copy_guest_message(sandbox *session, uint32_t address)
     return 0;
   while (n < SANDBOX_MESSAGE_SIZE - 1 && address + n < session->env.memory.size && session->env.memory.data[address + n])
     n++;
-  memcpy(session->message, session->env.memory.data + address, n);
-  session->message[n] = 0;
+  memcpy(text, session->env.memory.data + address, n);
+  text[n] = 0;
   return n > 0;
+}
+
+static int copy_guest_message(sandbox *session, uint32_t address)
+{
+  return copy_guest_text(session, address, session->message);
 }
 
 static int failure(sandbox *session, int status)
@@ -634,15 +643,69 @@ int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t b
   return read_output(session, call.output, width, height, image);
 }
 
+typedef struct {
+  uint32_t max_side, square, count;
+  const sandbox_prepare_request *requests;
+  uint32_t record;
+} Prepare;
+
+static void prepare(sandbox *session, void *argument)
+{
+  Prepare *call = argument;
+  const sandbox_prepare_request *r = call->requests;
+
+  call->record = w2c_image_prepare(&session->instance, session->input, session->size, call->max_side, call->square, session->memory_mb, call->count,
+                                   r[0].request, r[0].max_size, call->count > 1 ? r[1].request : 0, call->count > 1 ? r[1].max_size : 0);
+}
+
+static int read_prepared(sandbox *session, uint32_t address, const Prepare *call, sandbox_prepared *prepared)
+{
+  uint32_t message, i, at, format, size;
+
+  if (!in_memory(session, address, PREPARED_SIZE))
+    return failure(session, SANDBOX_INVALID_OUTPUT);
+  message = read_u32(session, address);
+  if (message != 0)
+    return decoder_failure(session, message);
+  if (read_u32(session, address + 4) != call->count)
+    return failure(session, SANDBOX_INVALID_OUTPUT);
+  for (i = 0; i < call->count; i++) {
+    at = address + 8 + PREPARED_OUTPUT_SIZE * i;
+    message = read_u32(session, at);
+    format = read_u32(session, at + 4);
+    size = read_u32(session, at + 12);
+    if (message != 0) {
+      if (!copy_guest_text(session, message, prepared[i].message))
+        return failure(session, SANDBOX_INVALID_OUTPUT);
+    } else if ((format != FORMAT_JPEG && format != FORMAT_PNG) || size == 0 || size > call->requests[i].max_size ||
+               !guest_bytes(session, read_u32(session, at + 8), size, call->requests[i].max_size, &prepared[i].bytes)) {
+      memset(prepared, 0, sizeof(*prepared) * call->count);
+      return failure(session, SANDBOX_INVALID_OUTPUT);
+    } else {
+      prepared[i].format = format;
+      prepared[i].size = size;
+    }
+  }
+  return 0;
+}
+
 int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t square, uint32_t count, const sandbox_prepare_request *requests, uint64_t budget_per_pixel,
                     sandbox_prepared *prepared)
 {
-  (void)max_side;
-  (void)square;
-  (void)requests;
-  (void)budget_per_pixel;
-  memset(prepared, 0, sizeof(*prepared) * (count < SANDBOX_MAX_PREPARED ? count : SANDBOX_MAX_PREPARED));
-  return failure(session, SANDBOX_INVALID_ARGUMENT);
+  Prepare call = {max_side, square, count, requests, 0};
+  const uint64_t pixels = (uint64_t)session->header.width * session->header.height;
+  const uint64_t fitted = pixels < (uint64_t)MAX_PREPARED_SIDE * MAX_PREPARED_SIDE ? pixels : (uint64_t)MAX_PREPARED_SIDE * MAX_PREPARED_SIDE;
+  int status;
+
+  if (count < 1 || count > SANDBOX_MAX_PREPARED)
+    return failure(session, SANDBOX_INVALID_ARGUMENT);
+  memset(prepared, 0, sizeof(*prepared) * count);
+  if (session->input == 0 || max_side < 1 || max_side > MAX_SIDE || square > 1 || budget_per_pixel > MAX_RATE)
+    return failure(session, SANDBOX_INVALID_ARGUMENT);
+  session->env.remaining = add_product(add_product(session->env.remaining, budget_per_pixel, 2 * pixels), PREPARE_RATE * count, fitted);
+  if ((status = guarded(session, prepare, &call)) != 0)
+    return status;
+  return read_prepared(session, call.record, &call, prepared);
 }
 
 static void limit_call(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t width, uint32_t height)

@@ -80,6 +80,12 @@ static const uint8_t *target_profile(uint32_t layout, size_t *size)
   return srgb_profile;
 }
 
+const uint8_t *colour_display_p3(size_t *size)
+{
+  *size = sizeof(display_p3_profile);
+  return display_p3_profile;
+}
+
 int colour_prepare(Image *image, uint32_t layout)
 {
   uint8_t pixel[4] = {0}, *source;

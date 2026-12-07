@@ -19,6 +19,12 @@ typedef struct {
 } Image;
 
 typedef struct {
+  uint32_t format;
+  uint8_t *bytes;
+  size_t size;
+} PreparedImage;
+
+typedef struct {
   void *state;
   uint32_t width;
   uint32_t height;
@@ -66,6 +72,15 @@ int colour_prepare(Image *image, uint32_t layout);
 void colour_apply(uint8_t *pixels, size_t count);
 
 void colour_convert(Image *image, size_t count);
+
+const uint8_t *colour_display_p3(size_t *size);
+
+const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, uint32_t *decode_width, uint32_t *decode_height,
+                         uint32_t *display_width, uint32_t *display_height);
+
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t format,
+                          const uint8_t *data, size_t size, int square, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes,
+                          PreparedImage *prepared, const char **errors);
 
 void frames_still(Image *image, uint32_t width, uint32_t height);
 

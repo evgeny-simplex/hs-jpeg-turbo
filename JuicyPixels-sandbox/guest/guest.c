@@ -40,7 +40,22 @@ typedef struct {
   uint32_t duration;
 } Frame;
 
+typedef struct {
+  uint32_t message;
+  uint32_t format;
+  uint32_t bytes;
+  uint32_t size;
+} PreparedOutput;
+
+typedef struct {
+  uint32_t message;
+  uint32_t count;
+  PreparedOutput outputs[SANDBOX_MAX_PREPARED];
+} Prepared;
+
 static Header header;
+
+static Prepared prepared;
 
 static Output output;
 
@@ -176,6 +191,35 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
   frame.width = width;
   frame.height = height;
   return ADDRESS(&start);
+}
+
+__attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, uint32_t size, uint32_t max_side, uint32_t square, uint32_t memory_mb,
+                                                               uint32_t count, uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
+{
+  const uint8_t *bytes = (const uint8_t *)(uintptr_t)data;
+  const uint32_t requests[SANDBOX_MAX_PREPARED] = {request0, request1}, max_sizes[SANDBOX_MAX_PREPARED] = {max_size0, max_size1};
+  PreparedImage images[SANDBOX_MAX_PREPARED] = {{0}};
+  const char *errors[SANDBOX_MAX_PREPARED] = {NULL};
+  uint32_t decode_width, decode_height, display_width, display_height, i;
+  Image image = {0};
+  const char *error;
+
+  memset(&prepared, 0, sizeof(prepared));
+  if (count < 1 || count > SANDBOX_MAX_PREPARED)
+    error = "invalid prepare options";
+  else if (!(error = prepare_size(header.format, header.width, header.height, max_side, &decode_width, &decode_height, &display_width, &display_height)) &&
+           !(error = decode_image(bytes, size, decode_width, decode_height, memory_mb, 0, &image)))
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.format, bytes, size, square != 0, count, requests,
+                          max_sizes, images, errors);
+  prepared.message = ADDRESS(error);
+  prepared.count = count;
+  for (i = 0; !error && i < count; i++) {
+    prepared.outputs[i].message = ADDRESS(errors[i]);
+    prepared.outputs[i].format = images[i].format;
+    prepared.outputs[i].bytes = ADDRESS(images[i].bytes);
+    prepared.outputs[i].size = (uint32_t)images[i].size;
+  }
+  return ADDRESS(&prepared);
 }
 
 __attribute__((export_name("next"))) uint32_t guest_next(uint32_t restart)

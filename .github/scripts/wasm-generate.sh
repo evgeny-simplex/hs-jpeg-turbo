@@ -32,7 +32,7 @@ spng_sources() {
 
 jpeg_sources() {
   cat $package/guest/mozjpeg.txt
-  echo $package/guest/jpeg.c
+  echo $package/guest/jpeg.c $jpeg/encode.c
 }
 
 tiff_sources() {
@@ -64,6 +64,8 @@ python3 -I .github/scripts/profiles-header.py "$COMPACT_ICC_PROFILES" > $package
   compile "-DNO_GZIP" $(cat $package/guest/zlib.txt)
   compile "$skcms_flags" $(cat $package/guest/skcms.txt)
   compile "-I $skcms" $package/guest/colour.c
+  compile "-I $package/guest/stb" $package/guest/stbir.c
+  compile "$spng_flags $jpeg_flags -I $package/guest/stb" $package/guest/prepare.c
   compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/guest.c
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
@@ -101,7 +103,7 @@ cp "$WABT_SRC"/third_party/simde/simde/wasm/simd128.h "$gen/wasm2c/simde/wasm/"
 cp "$WABT_SRC"/third_party/simde/COPYING "$gen/wasm2c/simde/COPYING"
 cp "$WABT_SRC"/LICENSE "$gen/wasm2c/LICENSE"
 mkdir -p "$gen/licenses/mozjpeg" "$gen/licenses/libspng" "$gen/licenses/miniz" "$gen/licenses/libwebp" "$gen/licenses/musl" "$gen/licenses/cloudlibc" "$gen/licenses/emscripten" "$gen/licenses/wuffs" \
-  "$gen/licenses/libtiff" "$gen/licenses/zlib" "$gen/licenses/skcms" "$gen/licenses/compact-icc-profiles"
+  "$gen/licenses/libtiff" "$gen/licenses/zlib" "$gen/licenses/skcms" "$gen/licenses/compact-icc-profiles" "$gen/licenses/stb"
 cp $jpeg/mozjpeg/LICENSE.md $jpeg/mozjpeg/README.ijg "$gen/licenses/mozjpeg/"
 cp $spng/libspng/LICENSE "$gen/licenses/libspng/"
 cp $spng/miniz/LICENSE "$gen/licenses/miniz/"
@@ -122,6 +124,7 @@ cp $tiff/LICENSE.md "$gen/licenses/libtiff/"
 cp $zlib/LICENSE "$gen/licenses/zlib/"
 cp $skcms/LICENSE "$gen/licenses/skcms/"
 cp "$COMPACT_ICC_PROFILES/license" "$gen/licenses/compact-icc-profiles/"
+cp $package/guest/stb/LICENSE "$gen/licenses/stb/"
 {
   echo "| File | Bytes |"
   echo "|---|---|"
