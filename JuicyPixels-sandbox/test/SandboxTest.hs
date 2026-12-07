@@ -957,6 +957,12 @@ unit_mediaUnfinished = do
 unit_mediaInvalidLimits :: IO ()
 unit_mediaInvalidLimits = readMediaWith defaultLimits {memoryLimitMB = 0} (ftyp <> moov 1000 1000 [videoTrak rotation0 (64, 48) "avc1"]) >>= (@?= Left (MediaUnfinished "invalid argument"))
 
+unit_moduleExports :: IO ()
+unit_moduleExports = do
+  header <- BC.readFile "cbits/image-wasm.h"
+  [BC.takeWhile (/= '\'') name | line <- BC.lines header, Just name <- [B.stripPrefix "/* export: '" line]]
+    @?= ["_initialize", "media", "buffer", "feed", "input", "probe", "decode", "start", "next", "error", "load", "spin", "tree", "grow", "fuel", "depth"]
+
 unit_mediaModuleOutputChecks :: IO ()
 unit_mediaModuleOutputChecks = do
   step 1000 [request 900 100] >>= (@?= Right (Left (900, 100)))
