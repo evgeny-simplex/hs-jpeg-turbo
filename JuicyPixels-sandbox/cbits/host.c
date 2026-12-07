@@ -806,6 +806,14 @@ uint64_t sandbox_memory_bytes(const sandbox *session)
   return session->env.memory.size;
 }
 
+void sandbox_write_rows(const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t order, uint8_t *pixels, size_t row_bytes)
+{
+  uint32_t y;
+
+  for (y = 0; y < height; y++)
+    copy_row(pixels + y * row_bytes, rgba + (size_t)y * width * 4, width, order);
+}
+
 typedef struct {
   uint32_t argument, value;
 } Test;

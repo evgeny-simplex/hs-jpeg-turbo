@@ -885,6 +885,15 @@ unit_framesPlaybackAndSize = do
     closeFrames frames
     framesMemoryBytes frames >>= (@?= 0)
 
+unit_writeRows :: IO ()
+unit_writeRows = do
+  let image = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 40) (fromIntegral $ y * 60) (fromIntegral $ x + y) (fromIntegral $ 200 + x)) 3 2
+      rowBytes = 3 * 4 + 4
+  forM_ [(PremultipliedRGBA, imageData image), (PremultipliedBGRA, swapRedBlue $ imageData image)] \(pixelFormat, pixels) -> do
+    buffer <- VM.replicate (2 * rowBytes) 238
+    VM.unsafeWith buffer \p -> writeRows pixelFormat image p rowBytes
+    V.freeze buffer >>= (@?= V.concat [V.slice (y * 12) 12 pixels <> V.replicate 4 238 | y <- [0, 1]])
+
 unit_webpAnimationFrames :: IO ()
 unit_webpAnimationFrames = do
   animations <- webpAnimations

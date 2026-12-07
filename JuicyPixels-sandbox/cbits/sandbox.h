@@ -82,6 +82,8 @@ uint64_t sandbox_iterations(const sandbox *session);
 
 uint64_t sandbox_memory_bytes(const sandbox *session);
 
+void sandbox_write_rows(const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t order, uint8_t *pixels, size_t row_bytes);
+
 int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message);
 
 int sandbox_spin(const sandbox_limits *limits, char *message);

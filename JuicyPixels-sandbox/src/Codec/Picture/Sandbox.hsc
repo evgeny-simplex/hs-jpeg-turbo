@@ -21,6 +21,7 @@ module Codec.Picture.Sandbox
   , nextFrame
   , rewindFrames
   , closeFrames
+  , writeRows
   , Budget(..)
   , defaultBudget
   , unlimitedBudget
@@ -38,7 +39,7 @@ module Codec.Picture.Sandbox
   , readSandboxFrame
   ) where
 
-import Codec.Picture (DynamicImage(..), Image(..))
+import Codec.Picture (DynamicImage(..), Image(..), PixelRGBA8)
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError)
 import Control.Monad (forM, when)
@@ -205,10 +206,15 @@ nextFrame Frames {framesSession, framesTimeoutMs, framesRate} pixelFormat pixels
     deadline <- deadlineAfter framesTimeoutMs
     status <- sandboxNext s deadline framesRate (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
     if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
-  where
-    pixelCode = \case
-      PremultipliedRGBA -> #{const PIXELS_RGBA}
-      PremultipliedBGRA -> #{const PIXELS_BGRA}
+
+writeRows :: PixelFormat -> Image PixelRGBA8 -> Ptr Word8 -> Int -> IO ()
+writeRows pixelFormat Image {imageWidth, imageHeight, imageData} pixels rowBytes =
+  V.unsafeWith imageData \rgba -> sandboxWriteRows rgba (fromIntegral imageWidth) (fromIntegral imageHeight) (pixelCode pixelFormat) pixels (fromIntegral rowBytes)
+
+pixelCode :: PixelFormat -> Word32
+pixelCode = \case
+  PremultipliedRGBA -> #{const PIXELS_RGBA}
+  PremultipliedBGRA -> #{const PIXELS_BGRA}
 
 rewindFrames :: Frames -> IO ()
 rewindFrames Frames {framesSession} = withMVar framesSession $ mapM_ (`withForeignPtr` sandboxRewind)
@@ -396,6 +402,8 @@ foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> I
 foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
 
 foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr Sandbox -> IO Word64
+
+foreign import ccall safe "sandbox_write_rows" sandboxWriteRows :: Ptr Word8 -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> CSize -> IO ()
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
