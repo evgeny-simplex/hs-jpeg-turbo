@@ -25,6 +25,11 @@
 #define DISPLAY_WIDTH 0x54B0u
 #define DISPLAY_HEIGHT 0x54BAu
 #define DISPLAY_UNIT 0x54B2u
+#define PROJECTION 0x7670u
+#define PROJECTION_TYPE 0x7671u
+#define PROJECTION_POSE_YAW 0x7673u
+#define PROJECTION_POSE_PITCH 0x7674u
+#define PROJECTION_POSE_ROLL 0x7675u
 #define CLUSTER 0x1F43B675u
 
 typedef struct {
@@ -41,12 +46,8 @@ typedef struct {
 } Step;
 
 typedef struct {
-  int found;
+  sandbox_track shown;
   uint64_t duration_ms;
-  uint32_t width;
-  uint32_t height;
-  uint32_t rotation;
-  char codec[SANDBOX_CODEC_SIZE];
 } Track;
 
 typedef struct {
@@ -67,10 +68,10 @@ static struct {
   uint32_t container;
   uint32_t stage;
   int info;
-  int tracks;
+  int tracks_read;
   uint64_t duration_ms;
-  Track video;
-  Track audio;
+  uint32_t track_count;
+  Track tracks[SANDBOX_MAX_TRACKS];
 } media;
 
 static Step step;
@@ -131,6 +132,10 @@ static void set_codec(char *codec, const uint8_t *name, uint64_t length)
   for (i = 0; i < length && name[i]; i++)
     codec[i] = name[i] >= 0x20 && name[i] <= 0x7E ? (char)name[i] : '?';
   codec[i] = 0;
+  if (i == 0) {
+    codec[0] = '?';
+    codec[1] = 0;
+  }
 }
 
 static void set_fourcc(char *codec, uint32_t fourcc)
@@ -138,8 +143,37 @@ static void set_fourcc(char *codec, uint32_t fourcc)
   const uint8_t name[4] = {(uint8_t)(fourcc >> 24), (uint8_t)(fourcc >> 16), (uint8_t)(fourcc >> 8), (uint8_t)fourcc};
 
   set_codec(codec, name, 4);
-  if (!codec[0])
-    set_codec(codec, (const uint8_t *)"?", 1);
+}
+
+static void set_mp4a(char *codec, uint32_t object_type, uint32_t audio_object_type)
+{
+  static const char hex[] = "0123456789ABCDEF";
+  char name[16];
+  uint32_t n = 0;
+
+  memcpy(name, "mp4a.", 5);
+  n = 5;
+  name[n++] = hex[object_type >> 4];
+  name[n++] = hex[object_type & 15];
+  if (audio_object_type) {
+    name[n++] = '.';
+    if (audio_object_type >= 10)
+      name[n++] = (char)('0' + audio_object_type / 10);
+    name[n++] = (char)('0' + audio_object_type % 10);
+  }
+  set_codec(codec, (const uint8_t *)name, n);
+}
+
+static Track *new_track(uint32_t kind)
+{
+  Track *track;
+
+  if (media.track_count == SANDBOX_MAX_TRACKS)
+    return NULL;
+  track = &media.tracks[media.track_count++];
+  memset(track, 0, sizeof(*track));
+  track->shown.kind = kind;
+  return track;
 }
 
 static uint64_t milliseconds(uint64_t duration, uint64_t timescale)
@@ -244,11 +278,12 @@ static uint32_t descriptor_length(const uint8_t **p, const uint8_t *end)
   return UINT32_MAX;
 }
 
-static int object_type(const uint8_t *esds, uint64_t length, uint32_t *type)
+static int object_type(const uint8_t *esds, uint64_t length, uint32_t *type, uint32_t *audio_type)
 {
   const uint8_t *p = esds + 4, *end = esds + length;
   uint32_t size, skip;
 
+  *audio_type = 0;
   if (length < 5 || *p++ != 0x03 || (size = descriptor_length(&p, end)) > (uint64_t)(end - p) || size < 3)
     return 0;
   end = p + size;
@@ -263,6 +298,15 @@ static int object_type(const uint8_t *esds, uint64_t length, uint32_t *type)
   if ((size = descriptor_length(&p, end)) > (uint64_t)(end - p) || size < 1)
     return 0;
   *type = *p;
+  if (size <= 13)
+    return 1;
+  end = p + size;
+  p += 13;
+  if (*p++ == 0x05 && (size = descriptor_length(&p, end)) <= (uint64_t)(end - p) && size >= 1) {
+    *audio_type = p[0] >> 3;
+    if (*audio_type == 31)
+      *audio_type = size >= 2 ? 32 + ((uint32_t)(p[0] & 7) << 3 | p[1] >> 5) : 0;
+  }
   return 1;
 }
 
@@ -271,11 +315,10 @@ static const char *audio_entry(const uint8_t *p, uint64_t length, uint32_t forma
   static const uint64_t children_at[] = {28, 44, 64};
   const uint8_t *esds, *wave;
   uint64_t version, esds_length, wave_length;
-  uint32_t type;
+  uint32_t type, audio_type;
   int found;
-  char name[8];
 
-  set_fourcc(track->codec, format);
+  set_fourcc(track->shown.codec, format);
   if (format != FOURCC('m', 'p', '4', 'a'))
     return NULL;
   if (length < 10 || (version = be16(p + 8)) > 2 || length < children_at[version])
@@ -285,52 +328,77 @@ static const char *audio_entry(const uint8_t *p, uint64_t length, uint32_t forma
     found = find_box(wave, wave_length, FOURCC('e', 's', 'd', 's'), &esds, &esds_length);
   if (found < 0)
     return "invalid MP4 box";
-  if (found > 0 && object_type(esds, esds_length, &type)) {
-    name[0] = 'm';
-    name[1] = 'p';
-    name[2] = '4';
-    name[3] = 'a';
-    name[4] = '.';
-    name[5] = "0123456789ABCDEF"[type >> 4];
-    name[6] = "0123456789ABCDEF"[type & 15];
-    set_codec(track->codec, (const uint8_t *)name, 7);
-  }
+  if (found > 0 && object_type(esds, esds_length, &type, &audio_type))
+    set_mp4a(track->shown.codec, type, type == 0x40 ? audio_type : 0);
   return NULL;
 }
 
-static const char *sample_entry(const uint8_t *stsd, uint64_t length, uint32_t handler, Track *track)
+static const char *sample_entry(const uint8_t *entry, uint64_t length, uint32_t format, Track *track)
+{
+  if (track->shown.kind == TRACK_AUDIO)
+    return audio_entry(entry, length, format, track);
+  set_fourcc(track->shown.codec, format);
+  if (track->shown.kind != TRACK_VIDEO)
+    return NULL;
+  if (length < 28)
+    return "invalid MP4 video sample entry";
+  if (!track->shown.width || !track->shown.height) {
+    track->shown.width = be16(entry + 24);
+    track->shown.height = be16(entry + 26);
+  }
+  return track->shown.width && track->shown.height ? NULL : "no video size";
+}
+
+static const char *sample_entries(const uint8_t *stsd, uint64_t length, const Track *trak)
 {
   Children entries;
   const uint8_t *entry;
   uint64_t entry_length;
-  uint32_t format;
+  uint32_t format, count, i;
 
-  if (length < 8 || be32(stsd + 4) < 1)
+  if (length < 8 || (count = be32(stsd + 4)) < 1)
     return "invalid MP4 sample description";
   entries.p = stsd + 8;
   entries.left = length - 8;
-  if (next_box(&entries, &format, &entry, &entry_length) <= 0)
-    return "invalid MP4 sample description";
-  if (handler == FOURCC('s', 'o', 'u', 'n'))
-    return audio_entry(entry, entry_length, format, track);
-  if (entry_length < 28)
-    return "invalid MP4 video sample entry";
-  set_fourcc(track->codec, format);
-  if (track->width == 0 || track->height == 0) {
-    track->width = be16(entry + 24);
-    track->height = be16(entry + 26);
+  for (i = 0; i < count; i++) {
+    const char *error;
+    Track *track;
+
+    if (next_box(&entries, &format, &entry, &entry_length) <= 0)
+      return "invalid MP4 sample description";
+    if (!(track = new_track(trak->shown.kind)))
+      return "too many tracks";
+    *track = *trak;
+    if ((error = sample_entry(entry, entry_length, format, track)))
+      return error;
   }
-  return track->width && track->height ? NULL : "no video size";
+  return NULL;
+}
+
+static uint32_t handler_kind(uint32_t handler)
+{
+  switch (handler) {
+  case FOURCC('v', 'i', 'd', 'e'):
+    return TRACK_VIDEO;
+  case FOURCC('s', 'o', 'u', 'n'):
+    return TRACK_AUDIO;
+  case FOURCC('t', 'e', 'x', 't'):
+  case FOURCC('s', 'b', 't', 'l'):
+  case FOURCC('s', 'u', 'b', 't'):
+  case FOURCC('c', 'l', 'c', 'p'):
+    return TRACK_TEXT;
+  default:
+    return 0;
+  }
 }
 
 static const char *read_trak(const uint8_t *p, uint64_t length)
 {
-  Children children = {p, length}, mdia, minf;
-  const uint8_t *body, *mdia_body = NULL, *stbl, *stsd;
-  const char *error;
-  uint64_t size, mdia_size = 0, stbl_size, stsd_size, timescale, duration;
-  uint32_t type, handler = 0;
-  Track track = {0};
+  Children children = {p, length}, mdia;
+  const uint8_t *body, *mdia_body = NULL, *minf = NULL, *stbl, *stsd;
+  uint64_t size, mdia_size = 0, minf_size = 0, stbl_size, stsd_size, timescale, duration, duration_ms = 0;
+  uint32_t type, handler = 0, width = 0, height = 0, rotation = 0;
+  Track trak;
   int r;
 
   while ((r = next_box(&children, &type, &body, &size)) > 0) {
@@ -339,9 +407,9 @@ static const char *read_trak(const uint8_t *p, uint64_t length)
 
       if (size < matrix + 44)
         return "invalid MP4 track header";
-      track.rotation = matrix_rotation(body + matrix);
-      track.width = fixed_side(be32(body + matrix + 36));
-      track.height = fixed_side(be32(body + matrix + 40));
+      rotation = matrix_rotation(body + matrix);
+      width = fixed_side(be32(body + matrix + 36));
+      height = fixed_side(be32(body + matrix + 40));
     } else if (type == FOURCC('m', 'd', 'i', 'a')) {
       mdia_body = body;
       mdia_size = size;
@@ -353,40 +421,37 @@ static const char *read_trak(const uint8_t *p, uint64_t length)
     return NULL;
   mdia.p = mdia_body;
   mdia.left = mdia_size;
-  minf.p = NULL;
-  minf.left = 0;
   while ((r = next_box(&mdia, &type, &body, &size)) > 0) {
     if (type == FOURCC('m', 'd', 'h', 'd')) {
       if (!times(body, size, &timescale, &duration))
         return "invalid MP4 media header";
-      track.duration_ms = milliseconds(duration, timescale);
+      duration_ms = milliseconds(duration, timescale);
     } else if (type == FOURCC('h', 'd', 'l', 'r')) {
       if (size < 12)
         return "invalid MP4 handler";
       handler = be32(body + 8);
     } else if (type == FOURCC('m', 'i', 'n', 'f')) {
-      minf.p = body;
-      minf.left = size;
+      minf = body;
+      minf_size = size;
     }
   }
   if (r < 0)
     return "invalid MP4 box";
-  if ((handler == FOURCC('v', 'i', 'd', 'e') && media.video.found) || (handler == FOURCC('s', 'o', 'u', 'n') && media.audio.found) ||
-      (handler != FOURCC('v', 'i', 'd', 'e') && handler != FOURCC('s', 'o', 'u', 'n')) || !minf.p)
+  if (!minf || !handler_kind(handler))
     return NULL;
-  if ((r = find_box(minf.p, minf.left, FOURCC('s', 't', 'b', 'l'), &stbl, &stbl_size)) <= 0 ||
+  if ((r = find_box(minf, minf_size, FOURCC('s', 't', 'b', 'l'), &stbl, &stbl_size)) <= 0 ||
       (r = find_box(stbl, stbl_size, FOURCC('s', 't', 's', 'd'), &stsd, &stsd_size)) <= 0)
     return r < 0 ? "invalid MP4 box" : NULL;
-  if (handler == FOURCC('s', 'o', 'u', 'n'))
-    track.width = track.height = track.rotation = 0;
-  if ((error = sample_entry(stsd, stsd_size, handler, &track)))
-    return error;
-  track.found = 1;
-  if (handler == FOURCC('v', 'i', 'd', 'e'))
-    media.video = track;
-  else
-    media.audio = track;
-  return NULL;
+  memset(&trak, 0, sizeof(trak));
+  trak.shown.kind = handler_kind(handler);
+  trak.duration_ms = duration_ms;
+  if (trak.shown.kind == TRACK_VIDEO && width && height) {
+    trak.shown.width = width;
+    trak.shown.height = height;
+  }
+  if (trak.shown.kind == TRACK_VIDEO)
+    trak.shown.rotation = rotation;
+  return sample_entries(stsd, stsd_size, &trak);
 }
 
 static const char *read_moov(const uint8_t *p, uint64_t length)
@@ -394,7 +459,7 @@ static const char *read_moov(const uint8_t *p, uint64_t length)
   Children children = {p, length};
   const uint8_t *body, *mehd;
   uint64_t size, mehd_size, timescale = 0, duration = 0, fragments = 0;
-  uint32_t type;
+  uint32_t type, i;
   int r;
 
   while ((r = next_box(&children, &type, &body, &size)) > 0) {
@@ -417,11 +482,11 @@ static const char *read_moov(const uint8_t *p, uint64_t length)
   }
   if (r < 0)
     return "invalid MP4 box";
-  if (!media.video.found && !media.audio.found)
-    return "no audio or video track";
   media.duration_ms = milliseconds(duration ? duration : fragments, timescale);
   if (!media.duration_ms)
-    media.duration_ms = larger(media.video.duration_ms, media.audio.duration_ms);
+    for (i = 0; i < media.track_count; i++)
+      if (media.tracks[i].shown.kind != TRACK_TEXT)
+        media.duration_ms = larger(media.duration_ms, media.tracks[i].duration_ms);
   return NULL;
 }
 
@@ -584,10 +649,32 @@ static const char *read_info(const uint8_t *p, uint64_t length)
   return NULL;
 }
 
+static const char *read_projection(const uint8_t *p, uint64_t length, uint32_t *rotation)
+{
+  Children children = {p, length};
+  const uint8_t *body;
+  uint64_t size, type = 0;
+  uint32_t id;
+  double yaw = 0, pitch = 0, roll = 0;
+  int r;
+
+  while ((r = next_element(&children, &id, &body, &size)) > 0) {
+    if ((id == PROJECTION_TYPE && !unsigned_value(body, size, &type)) || (id == PROJECTION_POSE_YAW && !float_value(body, size, &yaw)) ||
+        (id == PROJECTION_POSE_PITCH && !float_value(body, size, &pitch)) || (id == PROJECTION_POSE_ROLL && !float_value(body, size, &roll)))
+      return "invalid Matroska projection";
+  }
+  if (r < 0)
+    return "invalid Matroska element";
+  if (type == 0 && yaw == 0 && pitch == 0)
+    *rotation = roll == 90 ? 90 : roll == 180 || roll == -180 ? 180 : roll == -90 ? 270 : 0;
+  return NULL;
+}
+
 static const char *read_video(const uint8_t *p, uint64_t length, Track *track)
 {
   Children children = {p, length};
   const uint8_t *body;
+  const char *error;
   uint64_t size, value, pixel_width = 0, pixel_height = 0, display_width = 0, display_height = 0, unit = 0;
   uint32_t id;
   int r;
@@ -604,35 +691,44 @@ static const char *read_video(const uint8_t *p, uint64_t length, Track *track)
       return "invalid Matroska video size";
     if (field)
       *field = value;
+    if (id == PROJECTION && (error = read_projection(body, size, &track->shown.rotation)))
+      return error;
   }
   if (r < 0)
     return "invalid Matroska element";
+  if (pixel_width < 1 || pixel_width > 65535 || pixel_height < 1 || pixel_height > 65535)
+    return "no video size";
+  if (display_width > UINT32_MAX || display_height > UINT32_MAX)
+    return "invalid Matroska video size";
   if (unit == 0 && display_width && display_height) {
     pixel_width = display_width;
     pixel_height = display_height;
+  } else if (unit <= 3 && display_width && display_height) {
+    pixel_width = (pixel_height * display_width + display_height / 2) / display_height;
   }
   if (pixel_width < 1 || pixel_width > 65535 || pixel_height < 1 || pixel_height > 65535)
     return "no video size";
-  track->width = (uint32_t)pixel_width;
-  track->height = (uint32_t)pixel_height;
+  track->shown.width = (uint32_t)pixel_width;
+  track->shown.height = (uint32_t)pixel_height;
   return NULL;
 }
 
 static const char *read_track(const uint8_t *p, uint64_t length)
 {
   Children children = {p, length};
-  const uint8_t *body, *video = NULL;
-  const char *error;
-  uint64_t size, kind = 0, video_size = 0;
+  const uint8_t *body, *video = NULL, *codec = NULL;
+  uint64_t size, kind = 0, video_size = 0, codec_size = 0;
   uint32_t id;
-  Track track = {0};
+  Track *track;
   int r;
 
   while ((r = next_element(&children, &id, &body, &size)) > 0) {
     if (id == TRACK_TYPE && !unsigned_value(body, size, &kind))
       return "invalid Matroska track type";
-    if (id == CODEC_ID)
-      set_codec(track.codec, body, size);
+    if (id == CODEC_ID) {
+      codec = body;
+      codec_size = size;
+    }
     if (id == VIDEO) {
       video = body;
       video_size = size;
@@ -640,21 +736,14 @@ static const char *read_track(const uint8_t *p, uint64_t length)
   }
   if (r < 0)
     return "invalid Matroska element";
-  if ((kind != 1 || media.video.found) && (kind != 2 || media.audio.found))
+  if (kind != 1 && kind != 2 && kind != 17)
     return NULL;
-  if (!track.codec[0])
-    set_codec(track.codec, (const uint8_t *)"?", 1);
-  track.found = 1;
-  if (kind == 2) {
-    media.audio = track;
+  if (!(track = new_track(kind == 1 ? TRACK_VIDEO : kind == 2 ? TRACK_AUDIO : TRACK_TEXT)))
+    return "too many tracks";
+  set_codec(track->shown.codec, codec ? codec : (const uint8_t *)"", codec_size);
+  if (track->shown.kind != TRACK_VIDEO)
     return NULL;
-  }
-  if (!video)
-    return "no video size";
-  if ((error = read_video(video, video_size, &track)))
-    return error;
-  media.video = track;
-  return NULL;
+  return video ? read_video(video, video_size, track) : "no video size";
 }
 
 static const char *read_tracks(const uint8_t *p, uint64_t length)
@@ -675,13 +764,8 @@ static const char *read_tracks(const uint8_t *p, uint64_t length)
   }
   if (r < 0)
     return "invalid Matroska element";
-  media.tracks = 1;
+  media.tracks_read = 1;
   return NULL;
-}
-
-static const char *matroska_tracks(void)
-{
-  return media.video.found || media.audio.found ? NULL : "no audio or video track";
 }
 
 static const char *parse_matroska(int *more)
@@ -694,8 +778,8 @@ static const char *parse_matroska(int *more)
     uint32_t id;
     int unknown;
 
-    if (media.stage == 2 && (left == 0 || (media.info && media.tracks)))
-      return matroska_tracks();
+    if (media.stage == 2 && (left == 0 || (media.info && media.tracks_read)))
+      return NULL;
     if (left == 0)
       return "no Matroska segment";
     if (!need(media.position, smaller(left, 12), &p)) {
@@ -705,7 +789,7 @@ static const char *parse_matroska(int *more)
     if (!ebml_header(p, smaller(left, 12), &id, &size, &header, &unknown))
       return "invalid Matroska element";
     if (media.stage == 2 && id == CLUSTER)
-      return matroska_tracks();
+      return NULL;
     if (media.stage == 1 && id == SEGMENT) {
       if (!unknown && size > left - header)
         return "truncated Matroska element";
@@ -718,7 +802,7 @@ static const char *parse_matroska(int *more)
       return "invalid Matroska element";
     if (size > left - header)
       return "truncated Matroska element";
-    if (media.stage == 0 || (media.stage == 2 && (id == INFO || id == TRACKS))) {
+    if (media.stage == 0 || (media.stage == 2 && ((id == INFO && !media.info) || (id == TRACKS && !media.tracks_read)))) {
       if (media.stage == 0 && id != EBML)
         return "unsupported media format";
       if (header + size > MAX_ELEMENT)
@@ -764,6 +848,7 @@ static uint32_t step_record(void)
 {
   int more = 0;
   const char *error = parse(&more);
+  uint32_t i;
 
   memset(&step, 0, sizeof(step));
   step.message = ADDRESS(error);
@@ -779,17 +864,9 @@ static uint32_t step_record(void)
   step.has_duration = media.duration_ms > 0;
   step.duration_low = (uint32_t)media.duration_ms;
   step.duration_high = (uint32_t)(media.duration_ms >> 32);
-  if (media.video.found) {
-    step.tracks[step.track_count].kind = TRACK_VIDEO;
-    step.tracks[step.track_count].width = media.video.width;
-    step.tracks[step.track_count].height = media.video.height;
-    step.tracks[step.track_count].rotation = media.video.rotation;
-    memcpy(step.tracks[step.track_count++].codec, media.video.codec, SANDBOX_CODEC_SIZE);
-  }
-  if (media.audio.found) {
-    step.tracks[step.track_count].kind = TRACK_AUDIO;
-    memcpy(step.tracks[step.track_count++].codec, media.audio.codec, SANDBOX_CODEC_SIZE);
-  }
+  step.track_count = media.track_count;
+  for (i = 0; i < media.track_count; i++)
+    step.tracks[i] = media.tracks[i].shown;
   return ADDRESS(&step);
 }
 
