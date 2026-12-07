@@ -825,6 +825,8 @@ unit_mediaTracks = do
   readMediaBytes (ftyp <> moov 1000 1000 [trakStsd "soun" (tkhd rotation0 (0, 0)) 1000 $ stsdBox 2 [mp4a 0 0x40 aacLC, box "ac-3" $ B.replicate 28 0]])
     >>= (@?= Right (Media MP4 (Just 1000) [audioOf "mp4a.40.2", audioOf "ac-3"]))
   readMediaBytes (ftyp <> moov 1000 1000 [metaTrak]) >>= (@?= Right (Media MP4 (Just 1000) []))
+  forM_ ["text", "sbtl", "subt", "clcp", "subp"] \handler ->
+    readMediaBytes (ftyp <> moov 1000 1000 [trak handler (tkhd rotation0 (0, 0)) 1000 (box "stpp" $ B.replicate 16 0)]) >>= (@?= Right (Media MP4 (Just 1000) [textOf "stpp"]))
   readMediaBytes (ftyp <> moov 1000 1000 (replicate 32 opus)) >>= (@?= Right (Media MP4 (Just 1000) (replicate 32 $ audioOf "Opus")))
   readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B entries))
     >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP9" 320 240 Rotation0, audioOf "A_OPUS", audioOf "A_AAC", textOf "S_TEXT/UTF8", audioOf "?"]))
