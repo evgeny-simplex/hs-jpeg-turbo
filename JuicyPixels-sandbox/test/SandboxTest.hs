@@ -887,8 +887,9 @@ unit_mediaModuleOutputChecks = do
     limits = defaultLimits {memoryLimitMB = 16}
     at = 65536
     step size fields text = readSandboxMedia limits size at (words32 fields <> text)
+    done :: Word32 -> Word32 -> Word64 -> Word32 -> (Word32, Word32, Word32) -> Word32 -> [Word32]
     done container hasDuration duration hasVideo (w, h, r) hasAudio =
-      [0, 0, 0, 0, container, hasDuration, duration `mod` 2 ^ (32 :: Int), duration `div` 2 ^ (32 :: Int), hasVideo, w, h, r, hasAudio]
+      [0, 0, 0, 0, container, hasDuration, fromIntegral duration, fromIntegral (duration `shiftR` 32), hasVideo, w, h, r, hasAudio]
     codec name = name <> B.replicate (32 - B.length name) 0
     words32 = foldMap (le 4 . fromIntegral)
 
