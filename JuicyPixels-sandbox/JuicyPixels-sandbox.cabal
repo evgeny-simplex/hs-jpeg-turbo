@@ -28,6 +28,7 @@ license-files:
     cbits/licenses/zlib/LICENSE
     cbits/licenses/skcms/LICENSE
     cbits/licenses/compact-icc-profiles/license
+    cbits/licenses/stb/LICENSE
 build-type:     Simple
 extra-source-files:
     CHANGELOG.md
