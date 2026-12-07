@@ -81,21 +81,48 @@ static int display_size(int64_t width, int64_t height, int64_t max_side, int *ha
   return 1;
 }
 
-const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, uint32_t *decode_width, uint32_t *decode_height,
-                         uint32_t *display_width, uint32_t *display_height)
+static Size fitted_size(int64_t width, int64_t height, int64_t max_side)
+{
+  Size size = {width, height};
+
+  if (width > max_side || height > max_side) {
+    const int64_t shorter = (int64_t)floor((double)((width < height ? width : height) * max_side) / (double)(width < height ? height : width) + 0.5);
+
+    size.width = width >= height ? max_side : shorter < 1 ? 1 : shorter;
+    size.height = width >= height ? (shorter < 1 ? 1 : shorter) : max_side;
+  }
+  return size;
+}
+
+static int64_t dct_scaled(int64_t side, int64_t scale)
+{
+  return (side + scale - 1) / scale;
+}
+
+const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, int fitted, uint32_t memory_mb, uint32_t *decode_width,
+                         uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height)
 {
   int halvings;
   Size size;
-  int64_t scale;
+  int64_t scale = 1;
 
-  if (!display_size(width, height, max_side, &halvings, &size))
+  if (fitted) {
+    size = fitted_size(width, height, max_side);
+    while (scale < 8 && dct_scaled(width, scale * 2) >= size.width && dct_scaled(height, scale * 2) >= size.height)
+      scale *= 2;
+  } else if (format == FORMAT_PNG && (uint64_t)width * height * 16 <= (uint64_t)memory_mb << 20) {
+    size.width = width;
+    size.height = height;
+  } else if (!display_size(width, height, max_side, &halvings, &size)) {
     return does_not_fit;
+  } else {
+    scale = (int64_t)1 << (halvings < 3 ? halvings : 3);
+  }
   *display_width = (uint32_t)size.width;
   *display_height = (uint32_t)size.height;
   if (format == FORMAT_JPEG) {
-    scale = (int64_t)1 << (halvings < 3 ? halvings : 3);
-    *decode_width = (uint32_t)((width + scale - 1) / scale);
-    *decode_height = (uint32_t)((height + scale - 1) / scale);
+    *decode_width = (uint32_t)dct_scaled(width, scale);
+    *decode_height = (uint32_t)dct_scaled(height, scale);
   } else {
     *decode_width = *display_width;
     *decode_height = *display_height;

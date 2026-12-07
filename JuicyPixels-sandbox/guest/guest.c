@@ -193,7 +193,7 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
   return ADDRESS(&start);
 }
 
-__attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, uint32_t size, uint32_t max_side, uint32_t square, uint32_t memory_mb,
+__attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, uint32_t size, uint32_t max_side, uint32_t options, uint32_t memory_mb,
                                                                uint32_t count, uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
 {
   const uint8_t *bytes = (const uint8_t *)(uintptr_t)data;
@@ -207,10 +207,11 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, ui
   memset(&prepared, 0, sizeof(prepared));
   if (count < 1 || count > SANDBOX_MAX_PREPARED)
     error = "invalid prepare options";
-  else if (!(error = prepare_size(header.format, header.width, header.height, max_side, &decode_width, &decode_height, &display_width, &display_height)) &&
+  else if (!(error = prepare_size(header.format, header.width, header.height, max_side, (options & PREPARE_FITTED) != 0, memory_mb, &decode_width,
+                                  &decode_height, &display_width, &display_height)) &&
            !(error = decode_image(bytes, size, decode_width, decode_height, memory_mb, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.format, bytes, size, square != 0, count, requests,
-                          max_sizes, images, errors);
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.format, bytes, size, (options & PREPARE_SQUARE) != 0,
+                          count, requests, max_sizes, images, errors);
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {

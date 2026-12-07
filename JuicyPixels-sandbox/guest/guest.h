@@ -75,8 +75,8 @@ void colour_convert(Image *image, size_t count);
 
 const uint8_t *colour_display_p3(size_t *size);
 
-const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, uint32_t *decode_width, uint32_t *decode_height,
-                         uint32_t *display_width, uint32_t *display_height);
+const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, int fitted, uint32_t memory_mb, uint32_t *decode_width,
+                         uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t format,
                           const uint8_t *data, size_t size, int square, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes,
