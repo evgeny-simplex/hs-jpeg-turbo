@@ -19,6 +19,7 @@
 #define TRACK_ENTRY 0xAEu
 #define TRACK_TYPE 0x83u
 #define CODEC_ID 0x86u
+#define CODEC_PRIVATE 0x63A2u
 #define VIDEO 0xE0u
 #define PIXEL_WIDTH 0xB0u
 #define PIXEL_HEIGHT 0xBAu
@@ -145,23 +146,35 @@ static void set_fourcc(char *codec, uint32_t fourcc)
   set_codec(codec, name, 4);
 }
 
+static void append_audio_type(char *codec, uint32_t audio_object_type)
+{
+  size_t n = strlen(codec);
+
+  if (!audio_object_type || n + 3 >= SANDBOX_CODEC_SIZE)
+    return;
+  codec[n++] = '.';
+  if (audio_object_type >= 10)
+    codec[n++] = (char)('0' + audio_object_type / 10);
+  codec[n++] = (char)('0' + audio_object_type % 10);
+  codec[n] = 0;
+}
+
 static void set_mp4a(char *codec, uint32_t object_type, uint32_t audio_object_type)
 {
   static const char hex[] = "0123456789ABCDEF";
-  char name[16];
-  uint32_t n = 0;
+  const uint8_t name[7] = {'m', 'p', '4', 'a', '.', (uint8_t)hex[object_type >> 4], (uint8_t)hex[object_type & 15]};
 
-  memcpy(name, "mp4a.", 5);
-  n = 5;
-  name[n++] = hex[object_type >> 4];
-  name[n++] = hex[object_type & 15];
-  if (audio_object_type) {
-    name[n++] = '.';
-    if (audio_object_type >= 10)
-      name[n++] = (char)('0' + audio_object_type / 10);
-    name[n++] = (char)('0' + audio_object_type % 10);
-  }
-  set_codec(codec, (const uint8_t *)name, n);
+  set_codec(codec, name, sizeof(name));
+  append_audio_type(codec, audio_object_type);
+}
+
+static uint32_t audio_config_type(const uint8_t *config, uint64_t length)
+{
+  const uint32_t type = length >= 1 ? config[0] >> 3 : 0;
+
+  if (type != 31)
+    return type;
+  return length >= 2 ? 32 + ((uint32_t)(config[0] & 7) << 3 | config[1] >> 5) : 0;
 }
 
 static Track *new_track(uint32_t kind)
@@ -248,13 +261,12 @@ static int times(const uint8_t *p, uint64_t length, uint64_t *timescale, uint64_
 
 static uint32_t matrix_rotation(const uint8_t *matrix)
 {
-  const int32_t a = (int32_t)be32(matrix), b = (int32_t)be32(matrix + 4);
+  const int32_t one = 0x10000;
+  const int32_t a00 = (int32_t)be32(matrix), a01 = (int32_t)be32(matrix + 4), a10 = (int32_t)be32(matrix + 12), a11 = (int32_t)be32(matrix + 16);
 
-  if (a == 0 && b > 0)
-    return 90;
-  if (a == 0 && b < 0)
-    return 270;
-  if (a < 0 && b == 0)
+  if (a00 == 0 && a11 == 0 && (a10 == one || a10 == -one))
+    return a01 == one ? 90 : a01 == -one ? 270 : 0;
+  if (a01 == 0 && a10 == 0 && a11 == -one && (a00 == one || a00 == -one))
     return 180;
   return 0;
 }
@@ -302,11 +314,8 @@ static int object_type(const uint8_t *esds, uint64_t length, uint32_t *type, uin
     return 1;
   end = p + size;
   p += 13;
-  if (*p++ == 0x05 && (size = descriptor_length(&p, end)) <= (uint64_t)(end - p) && size >= 1) {
-    *audio_type = p[0] >> 3;
-    if (*audio_type == 31)
-      *audio_type = size >= 2 ? 32 + ((uint32_t)(p[0] & 7) << 3 | p[1] >> 5) : 0;
-  }
+  if (*p++ == 0x05 && (size = descriptor_length(&p, end)) <= (uint64_t)(end - p))
+    *audio_type = audio_config_type(p, size);
   return 1;
 }
 
@@ -349,8 +358,19 @@ static const char *sample_entry(const uint8_t *entry, uint64_t length, uint32_t 
   return track->shown.width && track->shown.height ? NULL : "no video size";
 }
 
+static int listed_codec(uint32_t from, const char *codec)
+{
+  uint32_t i;
+
+  for (i = from; i < media.track_count; i++)
+    if (!strcmp(media.tracks[i].shown.codec, codec))
+      return 1;
+  return 0;
+}
+
 static const char *sample_entries(const uint8_t *stsd, uint64_t length, const Track *trak)
 {
+  const uint32_t first = media.track_count;
   Children entries;
   const uint8_t *entry;
   uint64_t entry_length;
@@ -362,15 +382,17 @@ static const char *sample_entries(const uint8_t *stsd, uint64_t length, const Tr
   entries.left = length - 8;
   for (i = 0; i < count; i++) {
     const char *error;
-    Track *track;
+    Track track = *trak;
 
     if (next_box(&entries, &format, &entry, &entry_length) <= 0)
       return "invalid MP4 sample description";
-    if (!(track = new_track(trak->shown.kind)))
-      return "too many tracks";
-    *track = *trak;
-    if ((error = sample_entry(entry, entry_length, format, track)))
+    if ((error = sample_entry(entry, entry_length, format, &track)))
       return error;
+    if (listed_codec(first, track.shown.codec))
+      continue;
+    if (media.track_count == SANDBOX_MAX_TRACKS)
+      return "too many tracks";
+    media.tracks[media.track_count++] = track;
   }
   return NULL;
 }
@@ -717,8 +739,8 @@ static const char *read_video(const uint8_t *p, uint64_t length, Track *track)
 static const char *read_track(const uint8_t *p, uint64_t length)
 {
   Children children = {p, length};
-  const uint8_t *body, *video = NULL, *codec = NULL;
-  uint64_t size, kind = 0, video_size = 0, codec_size = 0;
+  const uint8_t *body, *video = NULL, *codec = NULL, *config = NULL;
+  uint64_t size, kind = 0, video_size = 0, codec_size = 0, config_size = 0;
   uint32_t id;
   Track *track;
   int r;
@@ -729,6 +751,10 @@ static const char *read_track(const uint8_t *p, uint64_t length)
     if (id == CODEC_ID) {
       codec = body;
       codec_size = size;
+    }
+    if (id == CODEC_PRIVATE) {
+      config = body;
+      config_size = size;
     }
     if (id == VIDEO) {
       video = body;
@@ -742,6 +768,8 @@ static const char *read_track(const uint8_t *p, uint64_t length)
   if (!(track = new_track(kind == 1 ? TRACK_VIDEO : kind == 2 ? TRACK_AUDIO : TRACK_TEXT)))
     return "too many tracks";
   set_codec(track->shown.codec, codec ? codec : (const uint8_t *)"", codec_size);
+  if (track->shown.kind == TRACK_AUDIO && config && !strcmp(track->shown.codec, "A_AAC"))
+    append_audio_type(track->shown.codec, audio_config_type(config, config_size));
   if (track->shown.kind != TRACK_VIDEO)
     return NULL;
   return video ? read_video(video, video_size, track) : "no video size";

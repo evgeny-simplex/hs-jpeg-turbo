@@ -406,7 +406,11 @@ readMedia limits@Limits {timeoutMs} fileSize readAt =
       runExceptT $ fed status
 
 mediaError :: CInt -> String -> MediaError
-mediaError _ = MediaRefused
+mediaError = \case
+  #{const SANDBOX_DEADLINE} -> MediaUnfinished
+  #{const SANDBOX_OUT_OF_MEMORY} -> MediaUnfinished
+  #{const SANDBOX_INVALID_ARGUMENT} -> MediaUnfinished
+  _ -> MediaRefused
 
 readMediaStep :: Ptr () -> Ptr () -> IO (Either String (Either (Word64, Int) Media))
 readMediaStep request media = do
