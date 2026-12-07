@@ -859,7 +859,7 @@ unit_mediaMatroska = do
   readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_MPEG4/ISO/AVC" [(0xB0, 1440), (0xBA, 1080), (0x54B0, 1920), (0x54BA, 1080)]) <> info))
     >>= (@?= Right (Media Matroska (Just 2000) [videoOf "V_MPEG4/ISO/AVC" 1920 1080 Rotation0]))
   forM_ [(3, (16, 9), 1920), (1, (32, 18), 1920), (2, (4, 3), 1440), (4, (16, 9), 1440)] \(unit, (w, h), shownWidth) ->
-    readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_VP8" [(0xB0, 1440), (0xBA, 1080), (0x54B0, w), (0x54BA, h), (0x54B2, unit)]))))
+    readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (matroskaTrack 1 "V_VP8" [(0xB0, 1440), (0xBA, 1080), (0x54B0, w), (0x54BA, h), (0x54B2, unit)])))
       >>= (@?= Right (Media Matroska Nothing [videoOf "V_VP8" shownWidth 1080 Rotation0]))
   forM_ [((0, 0, 90), Rotation90), ((0, 0, -90), Rotation270), ((0, 0, 180), Rotation180), ((0, 0, -180), Rotation180), ((0, 0, 45), Rotation0), ((90, 0, 90), Rotation0), ((0, 10, 90), Rotation0)] \(pose, rotation') ->
     readMediaBytes (matroskaHeader "webm" <> unknownSegment (ebmlElement 0x1654AE6B (projectedTrack 0 pose)))
