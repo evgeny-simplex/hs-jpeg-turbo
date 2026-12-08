@@ -7,6 +7,9 @@
 #include "spng.h"
 #include "stb_image_resize.h"
 #include "turbojpeg.h"
+#ifdef __wasm_simd128__
+#include <wasm_simd128.h>
+#endif
 
 int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pixelFormat, int quality, const unsigned char *icc,
                       unsigned int iccSize, unsigned char **jpeg, size_t *jpegSize, char *error);
@@ -385,40 +388,147 @@ static uint8_t unsharp(uint8_t v, float b)
   return (uint8_t)(s < 0 ? 0 : s > 255 ? 255 : s);
 }
 
+static void blur_pixels(const uint8_t *row, float *blurred, int64_t w, int64_t channels, int64_t from, int64_t to)
+{
+  int64_t p, c, t, tap[SHARPEN_TAPS];
+
+  for (p = from; p < to; p++) {
+    for (t = 0; t < SHARPEN_TAPS; t++)
+      tap[t] = clamp_index(w, p + t - SHARPEN_RADIUS) * channels;
+    for (c = 0; c < channels; c++)
+      blurred[p * channels + c] = (float)convolve(row[tap[0] + c], row[tap[1] + c], row[tap[2] + c], row[tap[3] + c], row[tap[4] + c]);
+  }
+}
+
+static void sharpen_samples(uint8_t *samples, const float *const rows[SHARPEN_TAPS], int64_t from, int64_t to)
+{
+  int64_t x;
+
+  for (x = from; x < to; x++)
+    samples[x] = unsharp(samples[x], (float)convolve(rows[0][x], rows[1][x], rows[2][x], rows[3][x], rows[4][x]));
+}
+
+#ifdef __wasm_simd128__
+static v128_t convolved(const v128_t t[SHARPEN_TAPS])
+{
+  v128_t sum = wasm_f64x2_mul(wasm_f64x2_splat(sharpen_kernel[0]), t[0]);
+  int i;
+
+  for (i = 1; i < SHARPEN_TAPS; i++)
+    sum = wasm_f64x2_add(sum, wasm_f64x2_mul(wasm_f64x2_splat(sharpen_kernel[i]), t[i]));
+  return sum;
+}
+
+static v128_t high_pair(v128_t x)
+{
+  return wasm_i32x4_shuffle(x, x, 2, 3, 2, 3);
+}
+
+static v128_t floats(v128_t low, v128_t high)
+{
+  return wasm_i32x4_shuffle(wasm_f32x4_demote_f64x2_zero(low), wasm_f32x4_demote_f64x2_zero(high), 0, 1, 4, 5);
+}
+
+static void blur8(const uint8_t *row, float *blurred, int64_t channels)
+{
+  v128_t taps[4][SHARPEN_TAPS];
+  int t;
+
+  for (t = 0; t < SHARPEN_TAPS; t++) {
+    const v128_t words = wasm_u16x8_load8x8(row + (t - SHARPEN_RADIUS) * channels);
+    const v128_t low = wasm_u32x4_extend_low_u16x8(words), high = wasm_u32x4_extend_high_u16x8(words);
+
+    taps[0][t] = wasm_f64x2_convert_low_i32x4(low);
+    taps[1][t] = wasm_f64x2_convert_low_i32x4(high_pair(low));
+    taps[2][t] = wasm_f64x2_convert_low_i32x4(high);
+    taps[3][t] = wasm_f64x2_convert_low_i32x4(high_pair(high));
+  }
+  wasm_v128_store(blurred, floats(convolved(taps[0]), convolved(taps[1])));
+  wasm_v128_store(blurred + 4, floats(convolved(taps[2]), convolved(taps[3])));
+}
+
+static v128_t floored(v128_t x)
+{
+  const v128_t truncated = wasm_i32x4_trunc_sat_f64x2_zero(x);
+
+  return wasm_i32x4_add(truncated, wasm_i32x4_shuffle(wasm_f64x2_lt(x, wasm_f64x2_convert_low_i32x4(truncated)), wasm_i32x4_splat(0), 0, 2, 4, 4));
+}
+
+static v128_t unsharpened(v128_t n, v128_t d)
+{
+  return floored(wasm_f64x2_add(
+      wasm_f64x2_add(wasm_f64x2_convert_low_i32x4(n), wasm_f64x2_mul(wasm_f64x2_splat(SHARPEN_AMOUNT), wasm_f64x2_promote_low_f32x4(d))),
+      wasm_f64x2_splat(0.5)));
+}
+
+static void sharpen4(uint8_t *samples, const float *const rows[SHARPEN_TAPS], int64_t x)
+{
+  const v128_t n = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(samples + x)));
+  v128_t low[SHARPEN_TAPS], high[SHARPEN_TAPS], d, s;
+  int t;
+
+  for (t = 0; t < SHARPEN_TAPS; t++) {
+    const v128_t blurred = wasm_v128_load(rows[t] + x);
+
+    low[t] = wasm_f64x2_promote_low_f32x4(blurred);
+    high[t] = wasm_f64x2_promote_low_f32x4(high_pair(blurred));
+  }
+  d = wasm_f32x4_sub(wasm_f32x4_convert_i32x4(n), floats(convolved(low), convolved(high)));
+  s = wasm_i32x4_shuffle(unsharpened(n, d), unsharpened(high_pair(n), high_pair(d)), 0, 1, 4, 5);
+  s = wasm_i32x4_min(wasm_i32x4_max(s, wasm_i32x4_splat(0)), wasm_i32x4_splat(255));
+  wasm_v128_store32_lane(samples + x, wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(s, s), wasm_i16x8_splat(0)), 0);
+}
+#endif
+
+static void blur_row(const uint8_t *row, float *blurred, int64_t w, int64_t channels)
+{
+  int64_t from = 0;
+#ifdef __wasm_simd128__
+  const int64_t first = SHARPEN_RADIUS * channels, last = (w - SHARPEN_RADIUS) * channels;
+  int64_t x;
+
+  if (last - first >= 8) {
+    blur_pixels(row, blurred, w, channels, 0, SHARPEN_RADIUS);
+    for (x = first; x < last - 8; x += 8)
+      blur8(row + x, blurred + x, channels);
+    blur8(row + last - 8, blurred + last - 8, channels);
+    from = w - SHARPEN_RADIUS;
+  }
+#endif
+  blur_pixels(row, blurred, w, channels, from, w);
+}
+
+static void sharpen_row(uint8_t *samples, const float *const rows[SHARPEN_TAPS], int64_t stride)
+{
+  int64_t from = 0;
+#ifdef __wasm_simd128__
+  for (; from + 4 <= stride; from += 4)
+    sharpen4(samples, rows, from);
+#endif
+  sharpen_samples(samples, rows, from, stride);
+}
+
 static int sharpen(uint8_t *samples, Size size, size_t channels)
 {
   const int64_t w = size.width, h = size.height, stride = (int64_t)channels * w;
   float *rows = malloc(sizeof(float) * SHARPEN_TAPS * (size_t)stride + 1);
-  int64_t r, p, y, x, t, tap[SHARPEN_TAPS], row[SHARPEN_TAPS];
-  size_t c;
+  const float *row[SHARPEN_TAPS];
+  int64_t r, y, t;
 
   if (!rows)
     return 0;
 #define ROW_START(r) (((r) % SHARPEN_TAPS) * stride)
-#define BLUR_ROW(r)                                                                                                                                 \
-  for (p = 0; p < w; p++) {                                                                                                                         \
-    for (t = 0; t < SHARPEN_TAPS; t++)                                                                                                              \
-      tap[t] = ((r) * w + clamp_index(w, p + t - SHARPEN_RADIUS)) * (int64_t)channels;                                                              \
-    for (c = 0; c < channels; c++)                                                                                                                  \
-      rows[ROW_START(r) + p * (int64_t)channels + (int64_t)c] = (float)convolve(samples[tap[0] + c], samples[tap[1] + c], samples[tap[2] + c],     \
-                                                                                 samples[tap[3] + c], samples[tap[4] + c]);                       \
-  }
-  for (r = 0; r < (h < SHARPEN_RADIUS ? h : SHARPEN_RADIUS); r++) {
-    BLUR_ROW(r)
-  }
+  for (r = 0; r < (h < SHARPEN_RADIUS ? h : SHARPEN_RADIUS); r++)
+    blur_row(samples + r * stride, rows + ROW_START(r), w, (int64_t)channels);
   for (y = 0; y < h; y++) {
     if (y + SHARPEN_RADIUS < h) {
       r = y + SHARPEN_RADIUS;
-      BLUR_ROW(r)
+      blur_row(samples + r * stride, rows + ROW_START(r), w, (int64_t)channels);
     }
     for (t = 0; t < SHARPEN_TAPS; t++)
-      row[t] = ROW_START(clamp_index(h, y + t - SHARPEN_RADIUS));
-    for (x = 0; x < stride; x++) {
-      const double b = convolve(rows[row[0] + x], rows[row[1] + x], rows[row[2] + x], rows[row[3] + x], rows[row[4] + x]);
-      samples[y * stride + x] = unsharp(samples[y * stride + x], (float)b);
-    }
+      row[t] = rows + ROW_START(clamp_index(h, y + t - SHARPEN_RADIUS));
+    sharpen_row(samples + y * stride, row, stride);
   }
-#undef BLUR_ROW
 #undef ROW_START
   free(rows);
   return 1;
