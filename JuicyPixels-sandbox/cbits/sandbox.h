@@ -12,6 +12,7 @@
 #define SANDBOX_DEADLINE (-6)
 #define SANDBOX_DECODER (-7)
 #define SANDBOX_MEMORY_LIMIT (-8)
+#define SANDBOX_INPUT (-9)
 
 #define SANDBOX_MAX_INTERVAL (1u << 30)
 
@@ -78,9 +79,13 @@ typedef struct {
 
 typedef struct sandbox sandbox;
 
+typedef int (*sandbox_reader)(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
+
 uint64_t sandbox_now_ns(void);
 
 int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
+
+int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
 int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t budget_per_pixel, sandbox_image *image);
 

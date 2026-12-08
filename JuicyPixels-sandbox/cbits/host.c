@@ -562,6 +562,22 @@ int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits,
   return read_header(*session, call.header, header);
 }
 
+int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header)
+{
+  uint8_t *data;
+  int status;
+
+  *session = NULL;
+  memset(header, 0, sizeof(*header));
+  if (size > UINT32_MAX)
+    return SANDBOX_INVALID_ARGUMENT;
+  if (!(data = malloc(size ? (size_t)size : 1)))
+    return SANDBOX_OUT_OF_MEMORY;
+  status = size && reader(context, 0, data, (uint32_t)size) ? SANDBOX_INPUT : sandbox_open(data, (size_t)size, limits, session, header);
+  free(data);
+  return status;
+}
+
 typedef struct {
   uint32_t width, height, output;
 } Decode;

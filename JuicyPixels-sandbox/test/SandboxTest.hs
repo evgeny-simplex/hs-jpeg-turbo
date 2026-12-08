@@ -24,6 +24,7 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isDigit, isSpace)
 import Data.Either (isLeft, isRight)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Int (Int32)
 import Data.List (dropWhileEnd, foldl', isSuffixOf, mapAccumL, nub, sort, sortOn, transpose, zip4)
 import Data.List.NonEmpty qualified as NE
@@ -1065,6 +1066,78 @@ unit_prepareSameAsReference = do
     adobeRgb = rgbProfile (gammaCurve 0x23300) [(0x9C18, 0x4FA5, 0x04FC), (0x348D, 0xA02C, 0x0F95), (0x2631, 0x102F, 0xBE9C)]
     samplings = [("4:2:0", (3, 2, 2)), ("4:2:2", (3, 2, 1)), ("4:4:4", (3, 1, 1)), ("grey", (1, 1, 1))]
     orientationExif o = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 o <> be 2 0 <> be 4 0
+
+unit_readerSameAsBytes :: IO ()
+unit_readerSameAsBytes = do
+  progressive <- sampledJpeg (3, 2, 2) True $ photo (801, 599)
+  webp <- webpTestFile "test.webp"
+  animated <- head <$> webpAnimations
+  let orientation6 = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 6 <> be 2 0 <> be 4 0
+      oriented = insertJpegSegments [(0xE1, "Exif\0\0" <> orientation6)] progressive
+      inputs =
+        [ ("progressive JPEG with EXIF", oriented)
+        , ("PNG", BL.toStrict $ JP.encodePng $ gradient (500, 300))
+        , ("interlaced PNG", adam7Png 37 23 \x y -> [fromIntegral x, fromIntegral y, 9, fromIntegral (x * y)])
+        , ("WebP", webp)
+        , ("animated WebP", animated)
+        , ("GIF", head generatedGifs)
+        , ("BMP", snd $ head juicyBitmaps)
+        ]
+          <> [(name, tiff) | (name, tiff) <- take 4 juicyTiffs]
+      half (w, h) = Right ((w + 1) `div` 2, (h + 1) `div` 2)
+      prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False [PrepareOutput PrepareAuto PrepareBytes 261120, PrepareOutput PrepareAuto PrepareDataUri 14000]
+  forM_ inputs \(name, input) -> do
+    readCalls <- newIORef (0 :: Int)
+    let reader = (bytesInput input) {inputRead = \offset p n -> modifyIORef' readCalls (+ 1) >> inputRead (bytesInput input) offset p n}
+    forM_ [Right, half] \size -> do
+      fromBytes <- fmap described <$> decodeImage (options defaultLimits size) input
+      fromReader <- fmap described <$> decodeImageFrom (options defaultLimits size) reader
+      assertEqual (name <> " decoded from a reader") fromBytes fromReader
+    framesFromBytes <- firstFrame =<< openFrames (options defaultLimits Right) (const Animation) input
+    framesFromReader <- firstFrame =<< openFramesFrom (options defaultLimits Right) (const Animation) reader
+    assertEqual (name <> " first frame from a reader") framesFromBytes framesFromReader
+    preparedFromBytes <- prepareImage prepare input
+    preparedFromReader <- prepareImageFrom prepare reader
+    assertEqual (name <> " prepared from a reader") preparedFromBytes preparedFromReader
+    readCount <- readIORef readCalls
+    assertBool (name <> " read") $ readCount > 0
+  where
+    described (header, img, metadata) = (header, samples img, metadata)
+    firstFrame = either (pure . Left) \frames -> do
+      let (w, h) = framesSize frames
+      frame <- readFrame frames PremultipliedRGBA (w, h)
+      closeFrames frames
+      pure $ (framesHeader frames, framesMetadata frames,) <$> frame
+
+unit_readerFailures :: IO ()
+unit_readerFailures = do
+  jpeg <- sampledJpeg (3, 2, 2) True $ photo (801, 599)
+  webp <- webpTestFile "test.webp"
+  let inputs = [("progressive JPEG", jpeg), ("PNG", BL.toStrict $ JP.encodePng $ gradient (500, 300)), ("WebP", webp), ("TIFF", snd $ head juicyTiffs)]
+  forM_ inputs \(name, input) -> forM_ [0, B.length input `div` 3, B.length input - 1] \cut -> do
+    let reader = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else inputRead (bytesInput input) offset p n}
+        throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
+    decoded <- decodeImageFrom (options defaultLimits Right) reader
+    assertBool (name <> " refused when a read past " <> show cut <> " fails") $ isLeft decoded
+    thrown <- decodeImageFrom (options defaultLimits Right) throwing
+    assertBool (name <> " refused when a read past " <> show cut <> " throws") $ isLeft thrown
+
+unit_readerKeepsTheFileOutOfTheSandbox :: IO ()
+unit_readerKeepsTheFileOutOfTheSandbox = do
+  let noise = generateImage (\x y -> let v = fnvHash (x * 7919 + y) in PixelRGB8 (fromIntegral v) (fromIntegral $ v `shiftR` 8) (fromIntegral $ v `shiftR` 16)) 3600 3600
+  jpeg <- sampledJpeg (3, 1, 1) False noise
+  let fileMiB = B.length jpeg `div` 1048576
+      tight = defaultLimits {memoryLimitMB = fileMiB - 1}
+      eighth (w, h) = Right ((w + 7) `div` 8, (h + 7) `div` 8)
+  assertBool ("a JPEG file of " <> show fileMiB <> " MiB") $ fileMiB >= 10
+  fromBytes <- decodeImage (options tight eighth) jpeg
+  assertBool "the bytes of the file are refused beyond the memory limit" $ isLeft fromBytes
+  fromReader <- decodeImageFrom (options tight eighth) $ bytesInput jpeg
+  assertBool "the file is decoded from a reader within the memory limit" $ isRight fromReader
+  prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareOutput PrepareAuto PrepareDataUri 14000]) $ bytesInput jpeg
+  assertBool "the file is prepared from a reader within the memory limit" $ either (const False) (all isRight) prepared
+  where
+    fnvHash i = foldl' (\h b -> (h `xor` b) * 16777619) (2166136261 :: Word32) [fromIntegral i, fromIntegral (i `shiftR` 8), fromIntegral (i `shiftR` 16)]
 
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"

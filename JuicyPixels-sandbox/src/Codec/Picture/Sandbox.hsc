@@ -7,7 +7,11 @@ module Codec.Picture.Sandbox
   , Metadata(..)
   , jpegExif
   , bmpFromDib
+  , Input(..)
+  , bytesInput
+  , handleInput
   , decodeImage
+  , decodeImageFrom
   , Playback(..)
   , PixelFormat(..)
   , Frames
@@ -17,6 +21,7 @@ module Codec.Picture.Sandbox
   , framesPlayback
   , framesSize
   , openFrames
+  , openFramesFrom
   , nextFrame
   , rewindFrames
   , closeFrames
@@ -27,6 +32,7 @@ module Codec.Picture.Sandbox
   , PrepareOptions(..)
   , Prepared(..)
   , prepareImage
+  , prepareImageFrom
   , prepareImageCounted
   , Budget(..)
   , defaultBudget
@@ -47,7 +53,7 @@ module Codec.Picture.Sandbox
 
 import Codec.Picture (DynamicImage(..), Image(..))
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
-import Control.Exception (bracket, bracketOnError)
+import Control.Exception (SomeException, bracket, bracketOnError, try)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT(..), except, runExceptT, throwE)
@@ -59,9 +65,10 @@ import Data.Maybe (listToMaybe)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, newForeignPtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeHaskellFunPtr, newForeignPtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
+import System.IO (Handle, SeekMode(..), hFileSize, hGetBuf, hSeek)
 
 #include "sandbox.h"
 
@@ -98,6 +105,37 @@ data Metadata = Metadata
   , exif :: Maybe ByteString
   }
   deriving (Eq, Show)
+
+data Input = Input
+  { inputSize :: Word64
+  , inputRead :: Word64 -> Ptr Word8 -> Int -> IO Bool
+  }
+
+data Source = Bytes ByteString | Reader Input
+
+bytesInput :: ByteString -> Input
+bytesInput bytes = Input {inputSize = fromIntegral $ B.length bytes, inputRead}
+  where
+    inputRead offset destination size
+      | toInteger offset + toInteger size > toInteger (B.length bytes) = pure False
+      | otherwise = True <$ BU.unsafeUseAsCString (B.drop (fromIntegral offset) bytes) \source -> copyBytes destination (castPtr source) size
+
+handleInput :: Handle -> IO Input
+handleInput h = do
+  size <- hFileSize h
+  pure Input {inputSize = fromInteger size, inputRead = \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n}
+
+withSource :: Source -> ((Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt) -> IO a) -> IO a
+withSource source action = case source of
+  Bytes bytes -> BU.unsafeUseAsCStringLen bytes \(buf, len) -> action $ sandboxOpen (castPtr buf) (fromIntegral len)
+  Reader Input {inputSize, inputRead} -> bracket (sandboxReader readInput) freeHaskellFunPtr \reader -> action $ sandboxOpenReader reader nullPtr inputSize
+    where
+      readInput _ offset destination size = either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (inputRead offset destination $ fromIntegral size)
+
+sourceBytes :: Source -> Maybe ByteString
+sourceBytes = \case
+  Bytes bytes -> Just bytes
+  Reader _ -> Nothing
 
 data Playback = Still | Animation
   deriving (Eq, Show)
@@ -145,18 +183,24 @@ data Counted = Counted
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
 decodeImage options input = decoded <$> decodeImageCounted defaultBudget options input
 
+decodeImageFrom :: DecodeOptions -> Input -> IO (Either String (ImageHeader, DynamicImage, Metadata))
+decodeImageFrom options input = decoded <$> decodeSource defaultBudget options (Reader input)
+
 decodeImageCounted :: Budget -> DecodeOptions -> ByteString -> IO Counted
-decodeImageCounted budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} input =
-  BU.unsafeUseAsCStringLen input \(buf, len) -> withLimits limits budget \l ->
+decodeImageCounted budget options = decodeSource budget options . Bytes
+
+decodeSource :: Budget -> DecodeOptions -> Source -> IO Counted
+decodeSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} source =
+  withSource source \open -> withLimits limits budget \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
-      bracket (sandboxOpen (castPtr buf) (fromIntegral len) l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+      bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
         session <- peek sessionPtr
         result <- runExceptT do
           (imageHeader@ImageHeader {format}, (width', height')) <- checkedHeader maxPixels outputSize session status header
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
             checkStatus session decodeStatus
-            ExceptT $ readImage imageHeader (width', height') input image
+            ExceptT $ readImage imageHeader (width', height') (sourceBytes source) image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
         pure Counted {decoded = result, iterations = counted}
 
@@ -172,11 +216,17 @@ checkedHeader maxPixels outputSize session status header = do
 openFrames :: DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either String Frames)
 openFrames = openFramesWithBudget defaultBudget
 
+openFramesFrom :: DecodeOptions -> (ImageHeader -> Playback) -> Input -> IO (Either String Frames)
+openFramesFrom options playback = openFramesSource defaultBudget options playback . Reader
+
 openFramesWithBudget :: Budget -> DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either String Frames)
-openFramesWithBudget budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} playback input =
-  BU.unsafeUseAsCStringLen input \(buf, len) -> withLimits limits budget \l ->
+openFramesWithBudget budget options playback = openFramesSource budget options playback . Bytes
+
+openFramesSource :: Budget -> DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either String Frames)
+openFramesSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} playback source =
+  withSource source \openSession -> withLimits limits budget \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
-      bracketOnError (open sessionPtr =<< sandboxOpen (castPtr buf) (fromIntegral len) l sessionPtr header) (finalizeForeignPtr . snd) \(status, session) ->
+      bracketOnError (open sessionPtr =<< openSession l sessionPtr header) (finalizeForeignPtr . snd) \(status, session) ->
         withForeignPtr session (runExceptT . start session status header) >>= either (\e -> Left e <$ finalizeForeignPtr session) (pure . Right)
   where
     open sessionPtr status = (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)
@@ -195,7 +245,7 @@ openFramesWithBudget budget@Budget {perPixel} DecodeOptions {limits, maxPixels, 
           Frames
             { framesHeader = imageHeader
             , framesAlpha = alpha /= 0
-            , framesMetadata = imageMetadata format input icc tiff
+            , framesMetadata = imageMetadata format (sourceBytes source) icc tiff
             , framesPlayback
             , framesSize
             , framesSession
@@ -257,13 +307,19 @@ data Prepared = Prepared
 prepareImage :: PrepareOptions -> ByteString -> IO (Either String [Either String Prepared])
 prepareImage options input = fst <$> prepareImageCounted defaultBudget options input
 
+prepareImageFrom :: PrepareOptions -> Input -> IO (Either String [Either String Prepared])
+prepareImageFrom options input = fst <$> prepareSource defaultBudget options (Reader input)
+
 prepareImageCounted :: Budget -> PrepareOptions -> ByteString -> IO (Either String [Either String Prepared], Word64)
-prepareImageCounted budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} input =
-  BU.unsafeUseAsCStringLen input \(buf, len) -> withLimits prepareLimits budget \l ->
+prepareImageCounted budget options = prepareSource budget options . Bytes
+
+prepareSource :: Budget -> PrepareOptions -> Source -> IO (Either String [Either String Prepared], Word64)
+prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} source =
+  withSource source \open -> withLimits prepareLimits budget \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
         allocaBytes (#{size sandbox_prepared} * #{const SANDBOX_MAX_PREPARED}) \prepared ->
-          bracket (sandboxOpen (castPtr buf) (fromIntegral len) l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+          bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
             session <- peek sessionPtr
             result <- runExceptT do
               when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || maxSide < 1 || toInteger maxSide > toInteger (maxBound :: Word32) || any invalidOutput prepareOutputs) $ throwE "invalid prepare options"
@@ -321,7 +377,7 @@ readHeader header = do
     #{const FORMAT_TIFF} -> Right $ imageHeader TIFF
     _ -> Left "invalid sandbox output"
 
-readImage :: ImageHeader -> (Int, Int) -> ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
+readImage :: ImageHeader -> (Int, Int) -> Maybe ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
 readImage header@ImageHeader {format} (width, height) input image = do
   pixels <- #{peek sandbox_image, pixels} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
@@ -348,12 +404,12 @@ peekBytes record peekAddress peekSize = do
     then pure Nothing
     else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
-imageMetadata :: ImageFormat -> ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
+imageMetadata :: ImageFormat -> Maybe ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
 imageMetadata format input icc tiff = Metadata {iccProfile = icc, exif}
   where
     exif = case format of
-      JPEG -> jpegExif input
-      TIFF -> Just input
+      JPEG -> jpegExif =<< input
+      TIFF -> input
       _ -> tiff
 
 jpegExif :: ByteString -> Maybe ByteString
@@ -397,6 +453,7 @@ statusMessage session status
   | session /= nullPtr = sandboxMessage session >>= peekCAString
   | otherwise = pure $ case status of
       #{const SANDBOX_INVALID_ARGUMENT} -> "invalid argument"
+      #{const SANDBOX_INPUT} -> "input read error"
       _ -> "out of memory"
 
 withLimits :: Limits -> Budget -> (Ptr () -> IO a) -> IO a
@@ -463,6 +520,12 @@ data Sandbox
 foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 
 foreign import ccall safe "sandbox_open" sandboxOpen :: Ptr Word8 -> CSize -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
+
+type ReadInput = Ptr () -> Word64 -> Ptr Word8 -> Word32 -> IO CInt
+
+foreign import ccall "wrapper" sandboxReader :: ReadInput -> IO (FunPtr ReadInput)
+
+foreign import ccall safe "sandbox_open_reader" sandboxOpenReader :: FunPtr ReadInput -> Ptr () -> Word64 -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_decode" sandboxDecode :: Ptr Sandbox -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
 
