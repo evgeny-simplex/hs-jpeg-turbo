@@ -1,9 +1,6 @@
 name: lfi
 
 on:
-  push:
-    branches:
-      - ep/sfi-lfi-host
   workflow_dispatch:
     inputs:
       fixtures_run:
@@ -18,6 +15,10 @@ on:
         description: Run the gate prepareSameAsReference with wasm2c and LFI builds
         type: boolean
         default: true
+      gate_runners:
+        description: The runners of the gate, as a JSON list
+        type: string
+        default: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
 
 defaults:
   run:
@@ -85,7 +86,7 @@ jobs:
   bench:
     name: native, wasm2c and LFI builds of the bench on ${{ matrix.os }}
     needs: guest
-    if: ${{ github.event_name == 'push' || inputs.bench }}
+    if: ${{ inputs.bench }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -100,7 +101,7 @@ jobs:
         with:
           name: sfi-fixtures
           path: ${{ runner.temp }}/sfi-fixtures
-          run-id: ${{ inputs.fixtures_run || '48093300586' }}
+          run-id: ${{ inputs.fixtures_run }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
 
@@ -137,16 +138,24 @@ jobs:
   gate:
     name: the gate with wasm2c and LFI builds on ${{ matrix.os }}
     needs: guest
-    if: ${{ github.event_name == 'push' || inputs.gate }}
+    if: ${{ inputs.gate }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: ${{ fromJSON(inputs.gate_runners) }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
+
+      - name: Install GNU time, Meson and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y time meson ninja-build
+
+      - name: Build the LFI runtime
+        run: bash .github/scripts/lfi-runtime.sh "$RUNNER_TEMP/lfi-runtime"
 
       - id: setup
         uses: simplex-chat/setup-haskell-action@v2
@@ -164,14 +173,6 @@ jobs:
         with:
           name: lfi-guest-${{ matrix.os }}
           path: ${{ runner.temp }}/guests
-
-      - name: Install GNU time, Meson and Ninja
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y time meson ninja-build
-
-      - name: Build the LFI runtime
-        run: bash .github/scripts/lfi-runtime.sh "$RUNNER_TEMP/lfi-runtime"
 
       - name: Clone libwebp test data
         run: |
