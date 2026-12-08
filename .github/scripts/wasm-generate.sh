@@ -9,6 +9,7 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
+patched=$work/jpeg-turbo
 tiff=$package/guest/libtiff
 zlib=$package/guest/zlib
 skcms=$package/guest/skcms
@@ -16,8 +17,8 @@ cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sy
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
 webp_flags="-DNDEBUG -D__SSE__ -D__SSE2__ -I $EMSCRIPTEN_COMPAT -I $webp"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz"
-jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $jpeg -I $jpeg/mozjpeg"
-tiff_flags="-I $tiff/libtiff -I $zlib -I $jpeg -I $jpeg/mozjpeg"
+jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $jpeg -I $patched/mozjpeg"
+tiff_flags="-I $tiff/libtiff -I $zlib -I $jpeg -I $patched/mozjpeg"
 skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $skcms"
 
 webp_sources() {
@@ -31,8 +32,18 @@ spng_sources() {
 }
 
 jpeg_sources() {
-  cat $package/guest/mozjpeg.txt
+  sed "s|^$jpeg/|$patched/|" $package/guest/mozjpeg.txt
   echo $package/guest/jpeg.c $jpeg/encode.c $jpeg/simd/wasm/jsimd.c $jpeg/simd/wasm/jcphuff-wasm.c
+}
+
+patch_mozjpeg() {
+  local file
+  mkdir -p "$patched/mozjpeg"
+  cp $jpeg/mozjpeg/*.c $jpeg/mozjpeg/*.h "$patched/mozjpeg/"
+  cp -R $jpeg/wrapper "$patched/"
+  for file in $package/guest/mozjpeg/*.patch; do
+    patch -s -F 0 -p1 -d "$patched/mozjpeg" < "$file"
+  done
 }
 
 tiff_sources() {
@@ -56,6 +67,7 @@ mkdir -p "$work" "$gen/wasm2c/simde/wasm"
 "$WASI_SDK/bin/clang" --version | sed -n 1p
 "$WABT/bin/wasm2c" --version
 python3 -I .github/scripts/profiles-header.py "$COMPACT_ICC_PROFILES" > $package/guest/profiles.h
+patch_mozjpeg
 {
   compile "$webp_flags" $(webp_sources)
   compile "$spng_flags" $(spng_sources)
