@@ -279,10 +279,10 @@ static void read_first_directory(const uint8_t *data, uint64_t size, Image *imag
     return;
   little_endian = data[0] == 'I';
   directory = unsigned_at(data + 4, 4, little_endian);
-  if (directory > size || size - directory < 2)
+  if (directory < 8 || directory > size || size - directory < 2)
     return;
   length = 2 + 12 * unsigned_at(data + directory, 2, little_endian);
-  if (length > size - directory || !(exif = malloc(8 + length + 4)))
+  if (length + 4 > size - directory || !(exif = malloc(8 + length + 4)))
     return;
   memcpy(exif, data, 4);
   exif[4] = little_endian ? 8 : 0;
