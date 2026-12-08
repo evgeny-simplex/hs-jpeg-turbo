@@ -18,6 +18,7 @@
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
 #define MAX_PREPARED_SIDE 4320
 #define PREPARE_RATE (1ull << 15)
+#define PREPARE_BASE (1ull << 26)
 #define MAX_RATE (1ull << 32)
 #define MAX_METADATA (64u << 20)
 #define MAX_SIDE 65535
@@ -733,7 +734,9 @@ int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint3
   reclaim_grant(&session->env);
   session->env.deadline_ns = deadline_ns;
   session->env.remaining = add_product(
-      add_product(add_product(session->budget_base, session->budget_per_byte, session->size), budget_per_pixel, 2 * pixels), PREPARE_RATE * count, fitted);
+      add_product(add_product(add_product(session->budget_base, session->budget_per_byte, session->size), budget_per_pixel, 2 * pixels), PREPARE_RATE * count,
+                  fitted),
+      PREPARE_BASE, count);
   if ((status = guarded(session, prepare, &call)) != 0)
     return status;
   return read_prepared(session, call.record, &call, prepared);

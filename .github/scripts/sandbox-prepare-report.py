@@ -9,6 +9,7 @@ base = int(re.search(r"defaultBudget = Budget \{base = (\d+)", hsc).group(1))
 per_byte = int(re.search(r"defaultBudget = Budget \{base = \d+, perByte = (\d+)", hsc).group(1))
 per_pixel = {kind: int(rate) for kind, rate in re.findall(r"^  (JPEG|PNG|WebP|GIF|BMP|TIFF) -> (\d+)$", hsc, re.M)}
 prepare_rate = 1 << int(re.search(r"#define PREPARE_RATE \(1ull << (\d+)\)", host).group(1))
+prepare_base = 1 << int(re.search(r"#define PREPARE_BASE \(1ull << (\d+)\)", host).group(1))
 fitted_side = int(re.search(r"#define MAX_PREPARED_SIDE (\d+)", host).group(1))
 
 
@@ -36,7 +37,7 @@ for key, (kind, w, h, size, median, _, _, output, status, message) in native.ite
     s_kind, _, _, _, sandboxed, memory, iterations, s_output, s_status, s_message = sandbox[key]
     pixels = w * h
     fitted = pixels if FORMATS.get(s_kind) == "PNG" else min(pixels, fitted_side * fitted_side)
-    needed = (iterations - base - per_byte * size - per_pixel.get(FORMATS.get(s_kind), 0) * 2 * pixels) / max(fitted, 1)
+    needed = (iterations - base - prepare_base - per_byte * size - per_pixel.get(FORMATS.get(s_kind), 0) * 2 * pixels) / max(fitted, 1)
     if s_status == 0:
         rates.append((needed, name, box(side, options), limit))
         slowest = max(slowest, sandboxed)
