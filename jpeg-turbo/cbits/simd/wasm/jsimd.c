@@ -5,14 +5,6 @@
 #include "jdct.h"
 #include "jsimddct.h"
 
-EXTERN(void) jsimd_convsamp_wasm(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace);
-EXTERN(void) jsimd_fdct_islow_wasm(DCTELEM *data);
-EXTERN(void) jsimd_quantize_wasm(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace);
-EXTERN(void) jsimd_encode_mcu_AC_first_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al,
-                                                    UJCOEF *values, size_t *zerobits);
-EXTERN(int) jsimd_encode_mcu_AC_refine_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al,
-                                                    UJCOEF *absvalues, size_t *bits);
-
 GLOBAL(int)
 jsimd_can_rgb_ycc(void)
 {
@@ -169,12 +161,6 @@ jsimd_can_convsamp_float(void)
 }
 
 GLOBAL(void)
-jsimd_convsamp(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace)
-{
-  jsimd_convsamp_wasm(sample_data, start_col, workspace);
-}
-
-GLOBAL(void)
 jsimd_convsamp_float(JSAMPARRAY sample_data, JDIMENSION start_col, FAST_FLOAT *workspace)
 {
 }
@@ -198,12 +184,6 @@ jsimd_can_fdct_float(void)
 }
 
 GLOBAL(void)
-jsimd_fdct_islow(DCTELEM *data)
-{
-  jsimd_fdct_islow_wasm(data);
-}
-
-GLOBAL(void)
 jsimd_fdct_ifast(DCTELEM *data)
 {
 }
@@ -223,12 +203,6 @@ GLOBAL(int)
 jsimd_can_quantize_float(void)
 {
   return 0;
-}
-
-GLOBAL(void)
-jsimd_quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
-{
-  jsimd_quantize_wasm(coef_block, divisors, workspace);
 }
 
 GLOBAL(void)
@@ -309,20 +283,8 @@ jsimd_can_encode_mcu_AC_first_prepare(void)
   return DCTSIZE == 8 && sizeof(JCOEF) == 2;
 }
 
-GLOBAL(void)
-jsimd_encode_mcu_AC_first_prepare(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *values, size_t *zerobits)
-{
-  jsimd_encode_mcu_AC_first_prepare_wasm(block, jpeg_natural_order_start, Sl, Al, values, zerobits);
-}
-
 GLOBAL(int)
 jsimd_can_encode_mcu_AC_refine_prepare(void)
 {
   return DCTSIZE == 8 && sizeof(JCOEF) == 2;
-}
-
-GLOBAL(int)
-jsimd_encode_mcu_AC_refine_prepare(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *absvalues, size_t *bits)
-{
-  return jsimd_encode_mcu_AC_refine_prepare_wasm(block, jpeg_natural_order_start, Sl, Al, absvalues, bits);
 }

@@ -54,8 +54,7 @@ static void store_bits(size_t *bits, int index, unsigned long long mask)
 }
 
 GLOBAL(void)
-jsimd_encode_mcu_AC_first_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *values,
-                                       size_t *zerobits)
+jsimd_encode_mcu_AC_first_prepare(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *values, size_t *zerobits)
 {
   const Coefficients c = coefficients_of(block, jpeg_natural_order_start, Sl);
   const v128_t zero = wasm_i16x8_splat(0);
@@ -75,8 +74,7 @@ jsimd_encode_mcu_AC_first_prepare_wasm(const JCOEF *block, const int *jpeg_natur
 }
 
 GLOBAL(int)
-jsimd_encode_mcu_AC_refine_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *absvalues,
-                                        size_t *bits)
+jsimd_encode_mcu_AC_refine_prepare(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al, UJCOEF *absvalues, size_t *bits)
 {
   const Coefficients c = coefficients_of(block, jpeg_natural_order_start, Sl);
   const v128_t zero = wasm_i16x8_splat(0), one = wasm_i16x8_splat(1);
