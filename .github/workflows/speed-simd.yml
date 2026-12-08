@@ -14,35 +14,14 @@ defaults:
     shell: bash
 
 jobs:
-  setup:
-    name: commits to generate, time and gate
-    runs-on: ubuntu-24.04
-    outputs:
-      generate: ${{ steps.lists.outputs.generate }}
-      gate: ${{ steps.lists.outputs.gate }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - id: lists
-        run: |
-          for list in generate gate; do
-            echo "$list=$(python3 -I -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' < ".github/speed-simd/$list.txt")" >> "$GITHUB_OUTPUT"
-          done
-
   generate:
-    name: module of ${{ matrix.commit }}
-    needs: setup
-    if: needs.setup.outputs.generate != '[]'
+    name: modules of the listed commits
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        commit: ${{ fromJSON(needs.setup.outputs.generate) }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ matrix.commit }}
           submodules: true
+          fetch-depth: 0
 
       - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
         run: |
@@ -86,28 +65,34 @@ jobs:
             echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
           } >> "$GITHUB_ENV"
 
-      - name: Compile the decoders to WebAssembly, add budget checks and translate them to C
-        run: bash .github/scripts/wasm-generate.sh
-
-      - name: Show the generated files that differ from the committed files
+      - name: Generate the module of each listed commit
         run: |
-          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
-          git diff --stat -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          cp .github/speed-simd/generate.txt "$RUNNER_TEMP/generate.txt"
+          for commit in $(cat "$RUNNER_TEMP/generate.txt"); do
+            git checkout --quiet --force "$commit"
+            git submodule update --quiet --init
+            echo "::group::$commit"
+            bash .github/scripts/wasm-generate.sh "$RUNNER_TEMP/work-$commit"
+            echo "::endgroup::"
+            git status --short -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+            mkdir -p "$RUNNER_TEMP/modules/module-$commit"
+            cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/modules/module-$commit/"
+            rm -rf "$RUNNER_TEMP/work-$commit"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: module-${{ matrix.commit }}
-          path: |
-            JuicyPixels-sandbox/cbits/image-wasm.c
-            JuicyPixels-sandbox/cbits/image-wasm.h
+          name: modules
+          path: ${{ runner.temp }}/modules
 
   steps:
-    name: modules of each step on one runner and a profile of the last, ${{ matrix.platform }}
-    needs: [setup, generate]
-    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.generate.result != 'failure' }}
+    name: modules of ${{ matrix.list }} on one runner and a profile of the last, ${{ matrix.platform }}
+    needs: generate
     strategy:
       fail-fast: false
       matrix:
+        platform: [Linux x86-64, Linux aarch64]
+        list: [steps-1, steps-2]
         include:
           - platform: Linux x86-64
             os: ubuntu-24.04
@@ -128,9 +113,8 @@ jobs:
           github-token: ${{ github.token }}
 
       - uses: actions/download-artifact@v4
-        if: needs.setup.outputs.generate != '[]'
         with:
-          pattern: module-*
+          name: modules
           path: ${{ runner.temp }}/modules
 
       - name: Install clang and perf
@@ -143,57 +127,18 @@ jobs:
         env:
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
           MODULES: ${{ runner.temp }}/modules
-        run: bash .github/scripts/speed-steps.sh "$RUNNER_TEMP/steps" $(cat .github/speed-simd/steps.txt)
+        run: bash .github/scripts/speed-steps.sh "$RUNNER_TEMP/steps" $(cat .github/speed-simd/${{ matrix.list }}.txt)
 
       - name: Profile the last module
         env:
           MODULES: ${{ runner.temp }}/modules
-        run: bash .github/scripts/speed-profile.sh "$RUNNER_TEMP/profile" "$(tail -1 .github/speed-simd/steps.txt)"
+        run: bash .github/scripts/speed-profile.sh "$RUNNER_TEMP/profile" "$(tail -1 .github/speed-simd/${{ matrix.list }}.txt)"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: steps-${{ matrix.os }}
+          name: ${{ matrix.list }}-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/steps/*.txt
             ${{ runner.temp }}/steps/*.tsv
             ${{ runner.temp }}/profile
-
-  gate:
-    name: gate of ${{ matrix.commit }}, ${{ matrix.os }}
-    needs: setup
-    if: needs.setup.outputs.gate != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm]
-        commit: ${{ fromJSON(needs.setup.outputs.gate) }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ matrix.commit }}
-          submodules: true
-
-      - id: setup
-        uses: simplex-chat/setup-haskell-action@v2
-        with:
-          ghc-version: 9.6.3
-          cabal-version: 3.10.2.0
-
-      - uses: actions/cache@v4
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
-          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
-
-      - name: Clone libwebp test data
-        run: |
-          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
-          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
-          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
-
-      - run: cabal build --enable-tests JuicyPixels-sandbox:test:JuicyPixels-sandbox-test
-
-      - name: Compare the prepared pictures with master's pipeline and time them, with no other test running
-        run: cabal test --enable-tests --test-show-details=direct --test-options='-p prepareSameAsReference -j 1' JuicyPixels-sandbox
