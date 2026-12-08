@@ -65,7 +65,7 @@ jpeg_native() {
 }
 
 jpeg_neon() {
-  sed -n '/^library neon/,/^test-suite/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p"
+  sed -n '/^library neon/,/^$/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p"
 }
 
 build() {

@@ -101,7 +101,7 @@ jobs:
       - name: Show Neon symbols in the library
         if: runner.arch == 'ARM64'
         run: |
-          lib=$(find dist-newstyle -name 'libHSjpeg-turbo-*.a' -not -name '*_p.a')
+          lib=$(find dist-newstyle -name 'libHSjpeg-turbo-*.a' -not -name '*_p.a' -not -name '*-reference.a')
           nm -A -g "$lib" | grep -E 'neon\.o.* T _?jsimd_'
           nm -A -g "$lib" | grep -E 'jsimd\.o.* T _?jsimd_can_'
 
