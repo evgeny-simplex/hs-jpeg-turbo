@@ -9,10 +9,4 @@
 
 uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
 
-#ifdef __clang__
-struct w2c_env;
-
-__attribute__((cold)) uint32_t w2c_env_refuel(struct w2c_env *env);
-#endif
-
 #include "image-wasm.c"

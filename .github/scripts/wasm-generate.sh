@@ -75,16 +75,13 @@ $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
 "$WABT/bin/wat2wasm" --debug-names "$work/image.wat" -o "$work/roundtrip.wasm"
 "$WABT/bin/wasm2wat" --disable-annotations --generate-names "$work/roundtrip.wasm" -o "$work/roundtrip.wat"
 cmp "$work/image.wat" "$work/roundtrip.wat"
-python3 -I .github/scripts/wasm-fuel.py "$work/image.wat" "$work/checked.wat" | tee -a "$summary"
+python3 -I .github/scripts/wasm-depth.py "$work/image.wat" "$work/checked.wat"
 "$WABT/bin/wat2wasm" --debug-names "$work/checked.wat" -o "$work/checked.wasm"
 "$WABT/bin/wasm-objdump" -x -j Import "$work/checked.wasm" | sed -n '/^Import\[/,$p' | tee -a "$summary"
 "$WABT/bin/wasm-objdump" -x -j Import "$work/checked.wasm" | sed -n 's/^.* <- //p' | sort > "$work/imports.txt"
 sort > "$work/expected-imports.txt" <<EOF
-env.copy
-env.fill
 env.memory
 env.read
-env.refuel
 wasi_snapshot_preview1.clock_time_get
 wasi_snapshot_preview1.fd_close
 wasi_snapshot_preview1.fd_seek

@@ -144,7 +144,7 @@ gcc -O2 -I "$webp" -I "$webp/src" "$webp"/src/*/*.c "$webp"/sharpyuv/*.c .github
 "$tmp/webp-craft.exe" "$calibration/crafted-webp-chunks-1MiB-16x16.webp" lossless 16 16 0 1048576
 
 {
-  echo "### Sandbox workloads, the largest picked images, the pictures to prepare, the budget calibration, the generated images and the animations"
+  echo "### Sandbox workloads, the largest picked images, the pictures to prepare, the worst cases of each codec, the generated images and the animations"
   echo '```'
   for file in "$out"/workloads/* "$out"/largest/* "$out"/prepare/* "$out"/calibration/* "$out"/generated/* "$out"/animations/*; do
     echo "$(sha256sum "$file" | cut -c1-16) $(wc -c < "$file") $(basename "$file")"

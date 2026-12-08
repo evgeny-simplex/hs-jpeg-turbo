@@ -35,7 +35,6 @@ typedef struct w2c_image {
   wasm_rt_memory_t *w2c_env_memory;
   u32 w2c_0x5F_stack_pointer;
   u32 w2c_0x5F_memory_base;
-  u32 w2c_0x5F_fuel;
   u32 w2c_0x5F_depth;
   wasm_rt_funcref_table_t w2c_T0;
 } w2c_image;
@@ -44,21 +43,9 @@ void wasm2c_image_instantiate(w2c_image*, struct w2c_env*, struct w2c_wasi__snap
 void wasm2c_image_free(w2c_image*);
 wasm_rt_func_type_t wasm2c_image_get_func_type(uint32_t param_count, uint32_t result_count, ...);
 
-/* import: 'env' 'copy' */
-void w2c_env_copy(struct w2c_env*, u32, u32, u32);
-void wasm_tailcall_w2c_env_copy(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
-
-/* import: 'env' 'fill' */
-void w2c_env_fill(struct w2c_env*, u32, u32, u32);
-void wasm_tailcall_w2c_env_fill(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
-
 /* import: 'env' 'read' */
 void w2c_env_read(struct w2c_env*, u64, u32, u32);
 void wasm_tailcall_w2c_env_read(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
-
-/* import: 'env' 'refuel' */
-u32 w2c_env_refuel(struct w2c_env*);
-void wasm_tailcall_w2c_env_refuel(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
 
 /* import: 'wasi_snapshot_preview1' 'clock_time_get' */
 u32 w2c_wasi__snapshot__preview1_clock_time_get(struct w2c_wasi__snapshot__preview1*, u32, u64, u32);
@@ -117,9 +104,6 @@ u32 w2c_image_tree(w2c_image*, u32);
 
 /* export: 'grow' */
 u32 w2c_image_grow(w2c_image*, u32);
-
-/* export: 'fuel' */
-u32* w2c_image_fuel(w2c_image* instance);
 
 /* export: 'depth' */
 u32* w2c_image_depth(w2c_image* instance);
