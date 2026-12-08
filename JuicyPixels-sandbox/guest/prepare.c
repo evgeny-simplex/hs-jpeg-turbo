@@ -54,8 +54,11 @@ static size_t channels(uint32_t layout)
     return 1;
   case LAYOUT_RGB8:
     return 3;
-  default:
+  case LAYOUT_RGBA8:
+  case LAYOUT_CMYK8:
     return 4;
+  default:
+    return 0;
   }
 }
 
@@ -151,11 +154,15 @@ static uint8_t *to_rgb(const Image *image, uint32_t width, uint32_t height)
     case LAYOUT_RGBA8:
       memcpy(q, p + i * 4, 3);
       break;
-    default:
+    case LAYOUT_CMYK8:
       ik = 255 - p[i * 4 + 3];
       q[0] = (uint8_t)((255 - p[i * 4]) * ik / 255);
       q[1] = (uint8_t)((255 - p[i * 4 + 1]) * ik / 255);
       q[2] = (uint8_t)((255 - p[i * 4 + 2]) * ik / 255);
+      break;
+    default:
+      free(rgb);
+      return NULL;
     }
   }
   return rgb;
@@ -543,15 +550,23 @@ static void forget(Encoded *encoded)
   encoded->bytes = NULL;
 }
 
+static const uint8_t *largest_rgb(Fit *fit)
+{
+  if (!fit->largest)
+    fit->largest = same_size(fit->largest_size, fit->size) ? fit->rgb : scale_rgb8(fit->rgb, fit->size, fit->largest_size);
+  return fit->largest;
+}
+
 static const char *encode_at(Fit *fit, uint32_t format, Size size, Encoded *encoded)
 {
   Encoded unfiltered = {0}, filtered = {0};
   const char *error;
+  const uint8_t *largest;
   uint8_t *pixels;
 
   if (format == FORMAT_JPEG) {
     if (same_size(size, fit->largest_size))
-      return encode_jpeg(fit, fit->largest, size, fit->quality, encoded);
+      return (largest = largest_rgb(fit)) ? encode_jpeg(fit, largest, size, fit->quality, encoded) : "out of memory";
     if (same_size(size, fit->size))
       return encode_jpeg(fit, fit->rgb, size, fit->quality, encoded);
     if (!(pixels = scale_rgb8(fit->rgb, fit->size, size)))
@@ -723,10 +738,13 @@ static const char *bisect(Fit *fit, int64_t max_size, Encoded *result, int bad)
   int good = fit->quality, m;
   Encoded encoded;
   const char *error;
+  const uint8_t *largest = largest_rgb(fit);
 
+  if (!largest)
+    return "out of memory";
   while (bad - good > 1) {
     m = (good + bad) / 2;
-    if ((error = encode_jpeg(fit, fit->largest, fit->largest_size, m, &encoded)))
+    if ((error = encode_jpeg(fit, largest, fit->largest_size, m, &encoded)))
       return error;
     if (encoded.length < max_size) {
       forget(result);
@@ -808,12 +826,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   if (prepared->format == FORMAT_JPEG) {
     if (!(fit.rgb = image->layout == LAYOUT_RGB8 ? image->pixels : to_rgb(image, width, height)))
       return "out of memory";
-    if (same_size(largest, fit.size))
-      fit.largest = fit.rgb;
-    else if (!(fit.largest = scale_rgb8(fit.rgb, fit.size, largest)))
-      error = "out of memory";
-    if (!error)
-      error = fit_size(&search, 1, pixels_for(&fit, fit.uri ? 0.35 : 0.9, search.target), &size, &encoded);
+    error = fit_size(&search, 1, pixels_for(&fit, fit.uri ? 0.35 : 0.9, search.target), &size, &encoded);
     if (!error && same_size(size, largest) && (double)encoded.length < MIN_FILL * (double)max_size)
       error = bisect(&fit, max_size, &encoded, 96);
     if (fit.largest != fit.rgb)
@@ -846,6 +859,8 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
   const char *error;
   uint32_t i;
 
+  if (!channels(image->layout))
+    return "unsupported pixel layout";
   if ((error = resize_to_size(image, &width, &height, display_width, display_height)))
     return error;
   orientation = exif_orientation(image->exif, image->exif_size);

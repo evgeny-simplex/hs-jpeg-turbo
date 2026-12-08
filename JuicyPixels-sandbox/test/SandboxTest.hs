@@ -22,6 +22,7 @@ import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Unsafe qualified as BU
 import Data.Char (isDigit, isSpace)
 import Data.Either (isLeft, isRight)
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -32,11 +33,11 @@ import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, alloca, castPtr, free, peek)
+import Foreign (Ptr, alloca, castPtr, copyBytes, free, peek)
 import Foreign.C.Types (CInt(..), CUChar, CULong(..))
 import GHC.ByteOrder (ByteOrder(..))
 import GHC.Float (castFloatToWord32)
-import Reference (OutputKind(..), referencePrepare)
+import Reference (JpegDecoder(..), OutputKind(..), referencePrepare)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -63,6 +64,9 @@ unit_jpegMetadata = do
   metadata [icc 1 part1] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [] >>= (@?= Right (Metadata Nothing Nothing))
   metadata [(0xE1, "http://ns.adobe.com/xap/1.0/\0"), (0xE1, "Exif\0\0" <> tiff), (0xE1, "Exif\0\0" <> B.reverse tiff)] >>= (@?= Right (Metadata Nothing (Just tiff)))
+  let filled = B.take 2 jpeg <> "\xFF\xFF\xE1" <> be 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
+  filledMetadata <- fmap snd <$> sandboxedWith defaultLimits Right filled
+  (exif <$> filledMetadata, jpegExif filled) @?= (Right (Just tiff), Nothing)
 
 unit_jpegIccSegments :: IO ()
 unit_jpegIccSegments = do
@@ -1014,8 +1018,10 @@ unit_prepareSameAsReference = do
   let grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 300 200)
       opaquePng = BL.toStrict $ JP.encodePng $ photo (900, 700)
       alphaPng = BL.toStrict $ JP.encodePng $ gradient (500, 300)
-      bytes format maxSize = (PrepareOutput format PrepareBytes maxSize, OutputBytes $ case format of PreparePNG -> Just PNG; PrepareJPEG -> Just JPEG; PrepareAuto -> Nothing)
-      dataUri maxSize = (PrepareOutput PrepareAuto PrepareDataUri maxSize, OutputDataUri)
+      noisyAlphaPng = BL.toStrict $ JP.encodePng $ generateImage (\x y -> let n = noise x y in PixelRGBA8 (fromIntegral n) (fromIntegral $ n `shiftR` 8) (fromIntegral $ n `shiftR` 16) (fromIntegral $ n `shiftR` 24)) 600 400
+      orientedTiff = tiffFile LittleEndian strips (basicTags (641, 479) [8, 8, 8] 2 <> [(274, 3, [6])]) [B.pack $ V.toList $ imageData $ photo (641, 479)]
+      bytes format maxSize = (PrepareFile format maxSize, (OutputBytes $ case format of PreparePNG -> Just PNG; PrepareJPEG -> Just JPEG; PrepareAuto -> Nothing, maxSize))
+      dataUri maxSize = (PrepareDataUri maxSize, (OutputDataUri, maxSize))
       halved = HalvedWithin 4320
       picked = [(halved, False, [bytes PrepareAuto 261120, dataUri 14000])]
       shared = [(FittedWithin 2000, False, [bytes PrepareAuto 261120, dataUri 14000])]
@@ -1029,6 +1035,7 @@ unit_prepareSameAsReference = do
         [(name, jpeg, picked <> shared) | (name, jpeg) <- concat sampled]
           <> [(name, jpeg, profilePicture) | (name, jpeg) <- take 2 $ concat sampled]
           <> [("JPEG of orientation " <> show o, insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif o)] oriented, picked) | o <- [1 .. 8]]
+          <> [("JPEG of little-endian orientation " <> show o, insertJpegSegments [(0xE1, "Exif\0\0" <> littleEndianExif o)] oriented, picked) | o <- [1 .. 8]]
           <> [ ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif 6)] oriented, profilePicture <> shared)
              , ("JPEG of 4321x3001, at the DCT scale 1/2 of 2161x1501 resized to 2160x1500", halvedOnce, picked <> shared <> wallpaper)
              , ("JPEG of 9001x603, at the DCT scale 1/4 of 2251x151 resized to 2250x151", quarter, picked <> shared)
@@ -1043,8 +1050,12 @@ unit_prepareSameAsReference = do
              , ("opaque PNG", opaquePng, picked <> shared <> forced)
              , ("PNG with alpha", alphaPng, picked <> shared <> forced <> profilePicture)
              , ("grey PNG", BL.toStrict $ JP.encodePng $ generateImage (\x y -> fromIntegral (x * 3 + y * 5) :: Pixel8) 301 203, picked)
+             , ("grey PNG with alpha", BL.toStrict $ JP.encodePng $ greyAlpha (301, 203), picked <> forced)
              , ("PNG of a palette with transparency", palettePng (257, 129), picked <> forced)
              , ("16-bit PNG", BL.toStrict $ JP.encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral $ x * 211) (fromIntegral $ y * 307) (fromIntegral $ (x + y) * 101)) 300 200, picked)
+             , ("16-bit PNG with alpha", BL.toStrict $ JP.encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral $ x * 211) (fromIntegral $ y * 307) (fromIntegral $ (x + y) * 101) (fromIntegral $ (x * y) * 13)) 300 200, picked <> forced)
+             , ("noisy PNG with alpha", noisyAlphaPng, profilePicture <> [(halved, False, [dataUri 60])])
+             , ("TIFF of orientation 6", orientedTiff, picked <> shared)
              , ("opaque PNG screenshot of 5120x2880", screenshot, picked <> shared)
              , ("PNG of 4400x1200 with alpha", wideAlpha, picked <> shared <> profilePicture)
              , ("WebP", webp, picked <> shared)
@@ -1056,19 +1067,28 @@ unit_prepareSameAsReference = do
              , ("TIFF", snd $ head juicyTiffs, picked)
              ]
       limits = defaultLimits {timeoutMs = 120000}
-  forM_ cases \(name, input, requests) -> forM_ requests \(box, square, outputs) -> do
+      decodedInTheSandbox = ["JPEG with an Adobe RGB profile", "Adobe CMYK JPEG"]
+  mismatches <- fmap concat $ forM cases \(name, input, requests) -> fmap concat $ forM requests \(box, square, outputs) -> do
     let label = name <> ", " <> show box <> (if square then ", square" else "") <> ", " <> show (map fst outputs)
+        decoder = if name `elem` decodedInTheSandbox then SandboxDecoder else MasterJpegDecoder
     (prepared, preparedSeconds) <- timed $ prepareImage (PrepareOptions limits maxImagePixels box square (map fst outputs)) input
-    (reference, referenceSeconds) <- timed $ referencePrepare displayP3 limits maxImagePixels box square [(kind, fromIntegral $ prepareMaxSize output) | (output, kind) <- outputs] input
+    (reference, referenceSeconds) <- timed $ referencePrepare decoder displayP3 limits maxImagePixels box square [(kind, fromIntegral maxSize) | (_, (kind, maxSize)) <- outputs] input
     putStrLn $ label <> ": " <> show preparedSeconds <> " s in the sandbox, " <> show referenceSeconds <> " s with the native reference"
-    assertEqual label (bimap (const ()) (map $ bimap (const ()) BL.toStrict) reference) (bimap (const ()) (zipWith asOutput (map snd outputs)) prepared)
+    let expected = bimap (const ()) (map $ bimap (const ()) BL.toStrict) reference
+        actual = bimap (const ()) (zipWith asOutput (map (fst . snd) outputs)) prepared
+    pure [label <> ": " <> show (summary expected) <> " from the reference, " <> show (summary actual) <> " from the sandbox" | expected /= actual]
+  assertEqual "prepared pictures that differ from the reference" [] mismatches
   where
     asOutput kind = bimap (const ()) \Prepared {preparedFormat, preparedBytes} -> case kind of
-      OutputDataUri -> "data:image/" <> (if preparedFormat == PNG then "png" else "jpg") <> ";base64," <> B64.encode preparedBytes
+      OutputDataUri -> "data:image/" <> (if preparedFormat == PreparedPNG then "png" else "jpg") <> ";base64," <> B64.encode preparedBytes
       OutputBytes _ -> preparedBytes
+    summary = fmap (map $ fmap \bytes -> (B.length bytes, md5Hex bytes))
     adobeRgb = rgbProfile (gammaCurve 0x23300) [(0x9C18, 0x4FA5, 0x04FC), (0x348D, 0xA02C, 0x0F95), (0x2631, 0x102F, 0xBE9C)]
     samplings = [("4:2:0", (3, 2, 2)), ("4:2:2", (3, 2, 1)), ("4:4:4", (3, 1, 1)), ("grey", (1, 1, 1))]
     orientationExif o = "MM\0*" <> be 4 8 <> be 2 1 <> be 2 0x0112 <> be 2 3 <> be 4 1 <> be 2 o <> be 2 0 <> be 4 0
+    littleEndianExif o = "II*\0" <> le 4 8 <> le 2 1 <> le 2 0x0112 <> le 2 3 <> le 4 1 <> le 2 o <> le 2 0 <> le 4 0
+    noise :: Int -> Int -> Int
+    noise x y = let v = x * 73856093 `xor` y * 19349663 in v * 668265263 `xor` v `shiftR` 13
 
 unit_readerSameAsBytes :: IO ()
 unit_readerSameAsBytes = do
@@ -1088,7 +1108,7 @@ unit_readerSameAsBytes = do
         ]
           <> [(name, tiff) | (name, tiff) <- take 4 juicyTiffs]
       half (w, h) = Right ((w + 1) `div` 2, (h + 1) `div` 2)
-      prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False [PrepareOutput PrepareAuto PrepareBytes 261120, PrepareOutput PrepareAuto PrepareDataUri 14000]
+      prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
   forM_ inputs \(name, input) -> do
     readCalls <- newIORef (0 :: Int)
     let reader = (bytesInput input) {inputRead = \offset p n -> modifyIORef' readCalls (+ 1) >> inputRead (bytesInput input) offset p n}
@@ -1137,17 +1157,26 @@ unit_readerKeepsTheFileOutOfTheSandbox = do
   assertBool "the bytes of the file are decoded within the memory limit" $ isRight fromBytes
   fromReader <- decodeImageFrom (options tight eighth) $ bytesInput jpeg
   assertBool "the file is decoded from a reader within the memory limit" $ isRight fromReader
-  prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareOutput PrepareAuto PrepareDataUri 14000]) $ bytesInput jpeg
+  prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareDataUri 14000]) $ bytesInput jpeg
   assertBool "the file is prepared from a reader within the memory limit" $ either (const False) (all isRight) prepared
   where
     fnvHash i = foldl' (\h b -> (h `xor` b) * 16777619) (2166136261 :: Word32) [fromIntegral i, fromIntegral (i `shiftR` 8), fromIntegral (i `shiftR` 16)]
+
+unit_preparedPngAboveSixteenBytesPerPixel :: IO ()
+unit_preparedPngAboveSixteenBytesPerPixel = do
+  png <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (gradient (4400, 1200))
+  forM_ [128, 64] \mb ->
+    prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120]) png >>= \case
+      Right [Right Prepared {preparedFormat = PreparedPNG, preparedBytes}] ->
+        either assertFailure (\img -> assertBool (show mb <> " MiB: within 2200x600") $ JP.dynamicMap JP.imageWidth img <= 2200 && JP.dynamicMap JP.imageHeight img <= 600) $ JP.decodePng preparedBytes
+      other -> assertFailure $ show mb <> " MiB: " <> show (fmap (map $ fmap preparedFormat) other)
 
 unit_preparedMemory :: IO ()
 unit_preparedMemory = do
   progressive12 <- sampledJpeg (3, 2, 2) True $ photo (4032, 3024)
   baseline12 <- sampledJpeg (3, 2, 2) False $ photo (4032, 3024)
   progressive24 <- sampledJpeg (3, 2, 2) True $ photo (6000, 4000)
-  let outputs = [PrepareOutput PrepareAuto PrepareBytes 261120, PrepareOutput PrepareAuto PrepareDataUri 14000]
+  let outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
       cases =
         [ ("12 MP progressive JPEG", progressive12, FittedWithin 2000)
         , ("12 MP baseline JPEG", baseline12, FittedWithin 2000)
@@ -1457,6 +1486,13 @@ vp8x flags (w, h) = chunk "VP8X" $ B.pack [flags, 0, 0, 0] <> le 3 (w - 1) <> le
 
 chunk :: ByteString -> ByteString -> ByteString
 chunk fourcc payload = fourcc <> le 4 (B.length payload) <> payload <> B.replicate (B.length payload `mod` 2) 0
+
+bytesInput :: ByteString -> Input
+bytesInput bytes = Input {inputSize = fromIntegral $ B.length bytes, inputRead}
+  where
+    inputRead offset destination size
+      | toInteger offset + toInteger size > toInteger (B.length bytes) = pure False
+      | otherwise = True <$ BU.unsafeUseAsCString (B.drop (fromIntegral offset) bytes) \source -> copyBytes destination (castPtr source) size
 
 le :: Int -> Int -> ByteString
 le n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [0 .. n - 1]]

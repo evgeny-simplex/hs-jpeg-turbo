@@ -33,7 +33,7 @@ typedef struct {
   void (*close)(void *state);
 } Animation;
 
-int input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
+void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
 const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height);
 

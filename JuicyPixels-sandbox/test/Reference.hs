@@ -2,7 +2,8 @@
 {-# LANGUAGE TypeFamilies #-}
 
 module Reference
-  ( OutputKind(..)
+  ( JpegDecoder(..)
+  , OutputKind(..)
   , referencePrepare
   ) where
 
@@ -17,19 +18,24 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Base64.Lazy qualified as LB64
 import Data.ByteString.Lazy qualified as LB
+import Data.ByteString.Unsafe qualified as BU
 import Data.Int (Int32, Int64)
-import Data.List (find, maximumBy, minimumBy)
+import Data.List (find, maximumBy, minimumBy, sortOn)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as VM
 import Data.Word (Word8)
-import Foreign (Ptr, nullPtr)
-import Foreign.C.Types (CFloat(..), CInt(..))
+import Foreign (Ptr, alloca, allocaBytes, castPtr, nullPtr, peek)
+import Foreign.C.String (CString, peekCString)
+import Foreign.C.Types (CFloat(..), CInt(..), CUChar, CULong(..))
 import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
 import System.IO.Unsafe (unsafePerformIO)
+
+data JpegDecoder = MasterJpegDecoder | SandboxDecoder
+  deriving (Eq, Show)
 
 data OutputKind = OutputBytes (Maybe ImageFormat) | OutputDataUri
   deriving (Eq, Show)
@@ -39,9 +45,12 @@ data ImageOutput = ImageBytes | ImageDataUri
 data ColourProfile = CPNone | CPDisplayP3
   deriving (Eq)
 
-referencePrepare :: ByteString -> Limits -> Int -> PrepareBox -> Bool -> [(OutputKind, Int64)] -> ByteString -> IO (Either String [Either String LB.ByteString])
-referencePrepare displayP3 limits maxPixels box square outputs input = runExceptT do
-  (header, img, Metadata {iccProfile, exif}) <- ExceptT $ decodeImage options input
+referencePrepare :: JpegDecoder -> ByteString -> Limits -> Int -> PrepareBox -> Bool -> [(OutputKind, Int64)] -> ByteString -> IO (Either String [Either String LB.ByteString])
+referencePrepare decoder displayP3 limits maxPixels box square outputs input = runExceptT do
+  (header, img, Metadata {iccProfile, exif}) <-
+    if decoder == MasterJpegDecoder && "\xFF\xD8" `B.isPrefixOf` input
+      then masterJpeg
+      else ExceptT $ decodeImage options input
   (_, size) <- except $ decodeSizes box header
   let oriented = orientImage (exifOrientation exif) $ resizeToSize size img
       picture = if square then cropToSquare oriented else oriented
@@ -49,9 +58,71 @@ referencePrepare displayP3 limits maxPixels box square outputs input = runExcept
   lift $ mapM (\(kind, maxSize) -> fitOutput kind maxSize picture profile) outputs
   where
     options = DecodeOptions {limits, maxPixels, outputSize = fmap fst . decodeSizes box}
+    masterJpeg = do
+      (jpegWidth, jpegHeight) <- ExceptT $ readJpegSize input
+      let header = ImageHeader {format = JPEG, width = jpegWidth, height = jpegHeight, frameCount = 1, loopCount = 1}
+      (decodeSize, _) <- except $ decodeSizes box header
+      img <- ExceptT $ decodeJpeg maxPixels (memoryLimitMB limits) decodeSize input
+      let segments = jpegSegments $ B.drop 2 input
+      pure (header, img, Metadata {iccProfile = jpegIccProfile segments, exif = exifTiff segments})
     fitOutput kind maxSize picture profile = case kind of
       OutputBytes format -> fitImage displayP3 ImageBytes (fromMaybe (imageFormat picture) format) maxSize picture profile
       OutputDataUri -> fitImage displayP3 ImageDataUri (imageFormat picture) maxSize picture profile
+
+readJpegSize :: ByteString -> IO (Either String (Int, Int))
+readJpegSize jpeg = withJpegHeader jpeg \w h _ -> pure $ Right (w, h)
+
+decodeJpeg :: Int -> Int -> (Int, Int) -> ByteString -> IO (Either String DynamicImage)
+decodeJpeg maxPixels maxMemoryMB (w, h) jpeg = withJpegHeader jpeg \_ _ channels -> do
+  pixels <- VM.new (w * h * channels)
+  failure <- BU.unsafeUseAsCStringLen jpeg \(buf, len) -> VM.unsafeWith pixels \p -> allocaBytes referenceErrorSize \err -> do
+    status <- referenceJpegDecode (castPtr buf) (fromIntegral len) (fromIntegral maxPixels) (fromIntegral maxMemoryMB) (fromIntegral w) (fromIntegral h) p err
+    if status == 0 then pure Nothing else Just <$> peekCString err
+  samples <- V.unsafeFreeze pixels
+  pure $ case (failure, channels) of
+    (Just e, _) -> Left e
+    (_, 1) -> Right $ ImageY8 $ Image w h samples
+    (_, 4) -> Right $ ImageCMYK8 $ Image w h samples
+    _ -> Right $ ImageRGB8 $ Image w h samples
+
+withJpegHeader :: ByteString -> (Int -> Int -> Int -> IO (Either String a)) -> IO (Either String a)
+withJpegHeader jpeg action = do
+  header <- BU.unsafeUseAsCStringLen jpeg \(buf, len) -> alloca \w -> alloca \h -> alloca \c -> allocaBytes referenceErrorSize \err -> do
+    status <- referenceJpegHeader (castPtr buf) (fromIntegral len) w h c err
+    if status == 0
+      then Right <$> ((,,) <$> (fromIntegral <$> peek w) <*> (fromIntegral <$> peek h) <*> (fromIntegral <$> peek c))
+      else Left <$> peekCString err
+  either (pure . Left) (\(w, h, channels) -> action w h channels) header
+
+referenceErrorSize :: Int
+referenceErrorSize = 200
+
+foreign import ccall safe "reference_jpeg_header" referenceJpegHeader :: Ptr CUChar -> CULong -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
+
+foreign import ccall safe "reference_jpeg_decode" referenceJpegDecode :: Ptr CUChar -> CULong -> CInt -> CInt -> CInt -> CInt -> Ptr Word8 -> CString -> IO CInt
+
+jpegSegments :: ByteString -> [(Word8, ByteString)]
+jpegSegments s
+  | B.length s < 4 || B.index s 0 /= 0xFF || marker == 0xDA = []
+  | otherwise = (marker, B.take (len - 2) $ B.drop 4 s) : jpegSegments (B.drop (2 + len) s)
+  where
+    marker = B.index s 1
+    len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
+
+exifTiff :: [(Word8, ByteString)] -> Maybe ByteString
+exifTiff segments = listToMaybe [B.drop 6 segment | (0xE1, segment) <- segments, "Exif\0\0" `B.isPrefixOf` segment]
+
+jpegIccProfile :: [(Word8, ByteString)] -> Maybe ByteString
+jpegIccProfile segments = do
+  chunks <- sortOn (\(n, _, _) -> n) <$> mapM iccChunk iccSegments
+  let profile = B.concat [chunk | (_, _, chunk) <- chunks]
+  guard $ [n | (n, _, _) <- chunks] == [1 .. length chunks] && all (\(_, count, _) -> count == length chunks) chunks && not (B.null profile)
+  pure profile
+  where
+    iccSegments = [segment | (0xE2, segment) <- segments, "ICC_PROFILE\0" `B.isPrefixOf` segment]
+    iccChunk segment
+      | B.length segment < 14 = Nothing
+      | otherwise = Just (fromIntegral $ B.index segment 12, fromIntegral $ B.index segment 13, B.drop 14 segment)
 
 imageFormat :: DynamicImage -> ImageFormat
 imageFormat = \case

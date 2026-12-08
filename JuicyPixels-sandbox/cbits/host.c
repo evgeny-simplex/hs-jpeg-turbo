@@ -264,7 +264,7 @@ void w2c_env_copy(struct w2c_env *env, uint32_t destination, uint32_t source, ui
   }
 }
 
-u32 w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
+void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
 {
   sandbox *session = (sandbox *)env;
   uint8_t *d = bulk_range(env, destination, length);
@@ -275,7 +275,6 @@ u32 w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
   if (length && (!session->reader || session->reader(session->context, offset, d, length)))
     stop(env, SANDBOX_INPUT);
   check_deadline(env);
-  return 0;
 }
 
 #define WASI_EBADF 8

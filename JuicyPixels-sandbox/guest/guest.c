@@ -71,11 +71,11 @@ static uint8_t *whole;
 
 #define ADDRESS(p) ((uint32_t)(uintptr_t)(p))
 
-__attribute__((import_module("env"), import_name("read"))) uint32_t host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
+__attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
-int input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
+void input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
 {
-  return host_read(offset, bytes, size) != 0;
+  host_read(offset, bytes, size);
 }
 
 const char *guest_message(const char *text)
@@ -105,7 +105,9 @@ static const char *read_whole(size_t size)
 {
   if (!(whole = malloc(size ? size : 1)))
     return "image is too large";
-  return size && input_read(0, whole, (uint32_t)size) ? "input read error" : NULL;
+  if (size)
+    input_read(0, whole, (uint32_t)size);
+  return NULL;
 }
 
 __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
@@ -117,11 +119,10 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
   header.format = 0;
   header.width = header.height = 0;
   header.frames = header.loops = 1;
-  if (length && input_read(0, signature, length))
-    error = "input read error";
-  else
-    header.format = image_format(signature, length);
-  if (!error && header.format != FORMAT_JPEG && header.format != FORMAT_PNG)
+  if (length)
+    input_read(0, signature, length);
+  header.format = image_format(signature, length);
+  if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP || header.format == FORMAT_TIFF)
     error = read_whole(size);
   if (!error) {
     switch (header.format) {

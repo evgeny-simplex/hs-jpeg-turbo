@@ -174,10 +174,9 @@ const char *guest_message(const char *text)
   return message;
 }
 
-int input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
+void input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
 {
   memcpy(bytes, native_input + offset, size);
-  return 0;
 }
 
 static uint32_t image_format(const uint8_t *data, size_t size)

@@ -23,9 +23,7 @@ jpeg-turbo/cbits/mozjpeg/jctrans.c
 jpeg-turbo/cbits/mozjpeg/jdapimin.c
 jpeg-turbo/cbits/mozjpeg/jdapistd.c
 jpeg-turbo/cbits/mozjpeg/jdarith.c
-jpeg-turbo/cbits/mozjpeg/jdatadst-tj.c
 jpeg-turbo/cbits/mozjpeg/jdatadst.c
-jpeg-turbo/cbits/mozjpeg/jdatasrc-tj.c
 jpeg-turbo/cbits/mozjpeg/jdatasrc.c
 jpeg-turbo/cbits/mozjpeg/jdcoefct.c
 jpeg-turbo/cbits/mozjpeg/jdcolor.c
@@ -58,12 +56,6 @@ jpeg-turbo/cbits/mozjpeg/jpeg_nbits.c
 jpeg-turbo/cbits/mozjpeg/jquant1.c
 jpeg-turbo/cbits/mozjpeg/jquant2.c
 jpeg-turbo/cbits/mozjpeg/jutils.c
-jpeg-turbo/cbits/mozjpeg/rdbmp.c
-jpeg-turbo/cbits/mozjpeg/rdppm.c
-jpeg-turbo/cbits/mozjpeg/transupp.c
-jpeg-turbo/cbits/mozjpeg/turbojpeg.c
-jpeg-turbo/cbits/mozjpeg/wrbmp.c
-jpeg-turbo/cbits/mozjpeg/wrppm.c
 jpeg-turbo/cbits/wrapper/jcapistd-12.c
 jpeg-turbo/cbits/wrapper/jcapistd-16.c
 jpeg-turbo/cbits/wrapper/jccoefct-12.c
@@ -107,7 +99,3 @@ jpeg-turbo/cbits/wrapper/jquant1-12.c
 jpeg-turbo/cbits/wrapper/jquant2-12.c
 jpeg-turbo/cbits/wrapper/jutils-12.c
 jpeg-turbo/cbits/wrapper/jutils-16.c
-jpeg-turbo/cbits/wrapper/rdppm-12.c
-jpeg-turbo/cbits/wrapper/rdppm-16.c
-jpeg-turbo/cbits/wrapper/wrppm-12.c
-jpeg-turbo/cbits/wrapper/wrppm-16.c

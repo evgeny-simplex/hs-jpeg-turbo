@@ -8,7 +8,6 @@ module Codec.Picture.Sandbox
   , jpegExif
   , bmpFromDib
   , Input(..)
-  , bytesInput
   , handleInput
   , decodeImage
   , decodeImageFrom
@@ -26,10 +25,10 @@ module Codec.Picture.Sandbox
   , rewindFrames
   , closeFrames
   , PrepareFormat(..)
-  , PrepareEncoding(..)
   , PrepareOutput(..)
   , PrepareBox(..)
   , PrepareOptions(..)
+  , PreparedFormat(..)
   , Prepared(..)
   , prepareImage
   , prepareImageFrom
@@ -65,7 +64,7 @@ import Data.Maybe (listToMaybe)
 import Data.Vector.Storable qualified as V
 import Data.Vector.Storable.Mutable qualified as MV
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeHaskellFunPtr, newForeignPtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt(..), CSize(..))
 import System.IO (Handle, SeekMode(..), hFileSize, hGetBuf, hSeek)
@@ -113,13 +112,6 @@ data Input = Input
 
 data Source = Bytes ByteString | Reader Input
 
-bytesInput :: ByteString -> Input
-bytesInput bytes = Input {inputSize = fromIntegral $ B.length bytes, inputRead}
-  where
-    inputRead offset destination size
-      | toInteger offset + toInteger size > toInteger (B.length bytes) = pure False
-      | otherwise = True <$ BU.unsafeUseAsCString (B.drop (fromIntegral offset) bytes) \source -> copyBytes destination (castPtr source) size
-
 handleInput :: Handle -> IO Input
 handleInput h = do
   size <- hFileSize h
@@ -128,9 +120,12 @@ handleInput h = do
 withSource :: Source -> ((Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt) -> IO a) -> IO a
 withSource source action = case source of
   Bytes bytes -> BU.unsafeUseAsCStringLen bytes \(buf, len) -> action $ sandboxOpen (castPtr buf) (fromIntegral len)
-  Reader Input {inputSize, inputRead} -> bracket (sandboxReader readInput) freeHaskellFunPtr \reader -> action $ sandboxOpenReader reader nullPtr inputSize
-    where
-      readInput _ offset destination size = either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (inputRead offset destination $ fromIntegral size)
+  Reader input@Input {inputSize} -> bracket (newStablePtr input) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) inputSize
+
+readInput :: ReadInput
+readInput context offset destination size = do
+  Input {inputRead} <- deRefStablePtr $ castPtrToStablePtr context
+  either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (inputRead offset destination $ fromIntegral size)
 
 
 data Playback = Still | Animation
@@ -273,14 +268,10 @@ closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothi
 data PrepareFormat = PrepareAuto | PrepareJPEG | PreparePNG
   deriving (Eq, Show)
 
-data PrepareEncoding = PrepareBytes | PrepareDataUri
+data PrepareOutput = PrepareFile PrepareFormat Int | PrepareDataUri Int
   deriving (Eq, Show)
 
-data PrepareOutput = PrepareOutput
-  { prepareFormat :: PrepareFormat
-  , prepareEncoding :: PrepareEncoding
-  , prepareMaxSize :: Int
-  }
+data PreparedFormat = PreparedJPEG | PreparedPNG
   deriving (Eq, Show)
 
 data PrepareBox = HalvedWithin Int | FittedWithin Int
@@ -295,7 +286,7 @@ data PrepareOptions = PrepareOptions
   }
 
 data Prepared = Prepared
-  { preparedFormat :: ImageFormat
+  { preparedFormat :: PreparedFormat
   , preparedBytes :: ByteString
   }
   deriving (Eq, Show)
@@ -333,19 +324,19 @@ prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMax
       HalvedWithin side -> (side, 0)
       FittedWithin side -> (side, #{const PREPARE_FITTED})
     boxOptions = fitted .|. if prepareSquare then #{const PREPARE_SQUARE} else 0
-    invalidOutput PrepareOutput {prepareMaxSize} = prepareMaxSize < 1 || toInteger prepareMaxSize > toInteger (maxBound :: Word32)
-    pokeRequest p PrepareOutput {prepareFormat, prepareEncoding, prepareMaxSize} = do
-      #{poke sandbox_prepare_request, request} p (formatCode prepareFormat .|. encodingCode prepareEncoding)
-      #{poke sandbox_prepare_request, max_size} p (fromIntegral prepareMaxSize :: Word32)
-    formatCode :: PrepareFormat -> Word32
-    formatCode = \case
-      PrepareAuto -> #{const PREPARE_AUTO}
-      PrepareJPEG -> #{const PREPARE_JPEG}
-      PreparePNG -> #{const PREPARE_PNG}
-    encodingCode :: PrepareEncoding -> Word32
-    encodingCode = \case
-      PrepareBytes -> 0
-      PrepareDataUri -> #{const PREPARE_DATA_URI}
+    invalidOutput output = let maxSize = outputMaxSize output in maxSize < 1 || toInteger maxSize > toInteger (maxBound :: Word32)
+    pokeRequest p output = do
+      #{poke sandbox_prepare_request, request} p (requestCode output)
+      #{poke sandbox_prepare_request, max_size} p (fromIntegral (outputMaxSize output) :: Word32)
+    outputMaxSize = \case
+      PrepareFile _ maxSize -> maxSize
+      PrepareDataUri maxSize -> maxSize
+    requestCode :: PrepareOutput -> Word32
+    requestCode = \case
+      PrepareFile PrepareAuto _ -> #{const PREPARE_AUTO}
+      PrepareFile PrepareJPEG _ -> #{const PREPARE_JPEG}
+      PrepareFile PreparePNG _ -> #{const PREPARE_PNG}
+      PrepareDataUri _ -> #{const PREPARE_AUTO} .|. #{const PREPARE_DATA_URI}
     readPrepared :: Ptr () -> IO (Either String Prepared)
     readPrepared p = do
       bytes <- #{peek sandbox_prepared, bytes} p :: IO (Ptr Word8)
@@ -354,7 +345,7 @@ prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMax
         else do
           size <- #{peek sandbox_prepared, size} p :: IO Word32
           code <- #{peek sandbox_prepared, format} p :: IO Word32
-          Right . Prepared (if code == #{const FORMAT_PNG} then PNG else JPEG) <$> B.packCStringLen (castPtr bytes, fromIntegral size)
+          Right . Prepared (if code == #{const FORMAT_PNG} then PreparedPNG else PreparedJPEG) <$> B.packCStringLen (castPtr bytes, fromIntegral size)
 
 readHeader :: Ptr () -> IO (Either String ImageHeader)
 readHeader header = do
@@ -514,7 +505,9 @@ foreign import ccall safe "sandbox_open" sandboxOpen :: Ptr Word8 -> CSize -> Pt
 
 type ReadInput = Ptr () -> Word64 -> Ptr Word8 -> Word32 -> IO CInt
 
-foreign import ccall "wrapper" sandboxReader :: ReadInput -> IO (FunPtr ReadInput)
+foreign export ccall "juicypixels_sandbox_read_input" readInput :: ReadInput
+
+foreign import ccall "&juicypixels_sandbox_read_input" sandboxReadInput :: FunPtr ReadInput
 
 foreign import ccall safe "sandbox_open_reader" sandboxOpenReader :: FunPtr ReadInput -> Ptr () -> Word64 -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 

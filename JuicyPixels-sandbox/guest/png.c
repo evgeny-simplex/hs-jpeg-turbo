@@ -21,8 +21,7 @@ static int read_stream(spng_ctx *ctx, void *user, void *destination, size_t leng
   (void)ctx;
   if (stream->offset >= stream->size || length > stream->size - stream->offset)
     return SPNG_IO_EOF;
-  if (input_read(stream->offset, destination, (uint32_t)length))
-    return SPNG_IO_ERROR;
+  input_read(stream->offset, destination, (uint32_t)length);
   stream->offset += length;
   return 0;
 }

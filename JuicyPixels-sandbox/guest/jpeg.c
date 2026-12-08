@@ -79,8 +79,7 @@ static boolean fill_input_buffer(j_decompress_ptr cinfo)
     source->pub.bytes_in_buffer = 2;
     return TRUE;
   }
-  if (input_read(source->offset, source->buffer, n))
-    ERREXIT(cinfo, JERR_FILE_READ);
+  input_read(source->offset, source->buffer, n);
   source->offset += n;
   source->pub.next_input_byte = source->buffer;
   source->pub.bytes_in_buffer = n;
