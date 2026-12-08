@@ -3,6 +3,7 @@
 #include "jpeglib.h"
 #include "jsimd.h"
 #include "jdct.h"
+#include "jsimddct.h"
 
 #include <wasm_simd128.h>
 
@@ -114,7 +115,7 @@ static __attribute__((always_inline)) inline void transform(v128_t v[DCTSIZE], i
 }
 
 GLOBAL(void)
-jsimd_fdct_islow_wasm(DCTELEM *data)
+jsimd_fdct_islow(DCTELEM *data)
 {
   v128_t v[DCTSIZE];
   int i;
