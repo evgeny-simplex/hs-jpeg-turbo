@@ -772,15 +772,36 @@ unit_neverEnding = do
   (budget, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 0} 100000000
   budget @?= Left "budget exceeded"
   assertBool ("budget stop after " <> show t1) $ t1 < 10
-  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100} maxBound
+  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100, checkInterval = 2 ^ (30 :: Int)} maxBound
   deadline @?= Left "deadline exceeded"
-  assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
+  assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 0.35
   (recursion, t3) <- timed $ treeSandbox defaultLimits {timeoutMs = 0} 1000000 30
   recursion @?= Left "budget exceeded"
   assertBool ("recursion stop after " <> show t3) $ t3 < 1
-  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} maxBound 30
+  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100, checkInterval = 2 ^ (30 :: Int)} maxBound 30
   recursionDeadline @?= Left "deadline exceeded"
-  assertBool ("recursion deadline stop after " <> show t4) $ t4 >= 0.1 && t4 < 1
+  assertBool ("recursion deadline stop after " <> show t4) $ t4 >= 0.1 && t4 < 0.35
+
+unit_deadlinesOfConcurrentCalls :: IO ()
+unit_deadlinesOfConcurrentCalls = do
+  calls <- forM [1 .. 8] \i -> do
+    done <- newEmptyMVar
+    let timeout = 50 * i
+    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout, checkInterval = 2 ^ (30 :: Int)} maxBound)
+    pure done
+  forM_ calls \done -> do
+    (timeout, (status, t)) <- takeMVar done
+    let deadline = fromIntegral timeout / 1000
+    status @?= Left "deadline exceeded"
+    assertBool ("deadline of " <> show timeout <> " ms, stop after " <> show t <> " s") $ t >= deadline && t < deadline + 0.25
+
+unit_deadlineInReadCallback :: IO ()
+unit_deadlineInReadCallback = do
+  png <- B.readFile $ pngDir </> "basn2c08.png"
+  let slow = (bytesInput png) {inputRead = \offset p n -> threadDelay 300000 >> inputRead (bytesInput png) offset p n}
+  (result, t) <- timed $ decodeImageFrom (options defaultLimits {timeoutMs = 100} Right) slow
+  void result @?= Left "deadline exceeded"
+  assertBool ("stop at the return of the read callback, after " <> show t <> " s") $ t >= 0.3 && t < 0.55
 
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
