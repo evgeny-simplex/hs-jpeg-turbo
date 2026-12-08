@@ -46,7 +46,7 @@ jobs:
       - name: Time each module
         env:
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
-        run: bash .github/scripts/sandbox-steps.sh "$RUNNER_TEMP/steps" 957f961 858182c 356c4ee 10614f8
+        run: bash .github/scripts/sandbox-steps.sh "$RUNNER_TEMP/steps" 957f961 356c4ee 10614f8 92a1e98
 
       - uses: actions/upload-artifact@v4
         if: always()
