@@ -104,7 +104,11 @@ static int init_key(void)
 
 static sandbox *current(void)
 {
-  return TlsGetValue(key);
+  const DWORD error = GetLastError();
+  sandbox *session = TlsGetValue(key);
+
+  SetLastError(error);
+  return session;
 }
 
 static void set_current(sandbox *session)
@@ -658,13 +662,10 @@ static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
   const EXCEPTION_RECORD *record = exception->ExceptionRecord;
   const uint8_t *address;
   sandbox *session;
-  DWORD error;
 
   if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record->NumberParameters < 2)
     return EXCEPTION_CONTINUE_SEARCH;
-  error = GetLastError();
   session = current();
-  SetLastError(error);
   address = (const uint8_t *)record->ExceptionInformation[1];
   if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
