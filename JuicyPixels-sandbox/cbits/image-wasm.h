@@ -53,7 +53,7 @@ void w2c_env_fill(struct w2c_env*, u32, u32, u32);
 void wasm_tailcall_w2c_env_fill(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
 
 /* import: 'env' 'read' */
-u32 w2c_env_read(struct w2c_env*, u64, u32, u32);
+void w2c_env_read(struct w2c_env*, u64, u32, u32);
 void wasm_tailcall_w2c_env_read(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
 
 /* import: 'env' 'refuel' */
@@ -67,14 +67,6 @@ void wasm_tailcall_w2c_wasi__snapshot__preview1_clock_time_get(void **instance_p
 /* import: 'wasi_snapshot_preview1' 'fd_close' */
 u32 w2c_wasi__snapshot__preview1_fd_close(struct w2c_wasi__snapshot__preview1*, u32);
 void wasm_tailcall_w2c_wasi__snapshot__preview1_fd_close(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
-
-/* import: 'wasi_snapshot_preview1' 'fd_prestat_dir_name' */
-u32 w2c_wasi__snapshot__preview1_fd_prestat_dir_name(struct w2c_wasi__snapshot__preview1*, u32, u32, u32);
-void wasm_tailcall_w2c_wasi__snapshot__preview1_fd_prestat_dir_name(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
-
-/* import: 'wasi_snapshot_preview1' 'fd_prestat_get' */
-u32 w2c_wasi__snapshot__preview1_fd_prestat_get(struct w2c_wasi__snapshot__preview1*, u32, u32);
-void wasm_tailcall_w2c_wasi__snapshot__preview1_fd_prestat_get(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
 
 /* import: 'wasi_snapshot_preview1' 'fd_seek' */
 u32 w2c_wasi__snapshot__preview1_fd_seek(struct w2c_wasi__snapshot__preview1*, u32, u64, u32, u32);
