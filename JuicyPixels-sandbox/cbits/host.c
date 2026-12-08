@@ -12,6 +12,10 @@
 #include <sys/mman.h>
 #include <time.h>
 #endif
+#if defined(__ANDROID__) && !defined(__LP64__)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 #if defined(_WIN32) && !defined(_M_X64) && !defined(__x86_64__)
 #error "JuicyPixels-sandbox stops calls at the deadline on Windows only on x86-64"
@@ -76,6 +80,9 @@ struct sandbox {
 #ifdef _WIN32
   HANDLE thread;
   volatile sig_atomic_t stepping;
+#elif defined(__ANDROID__) && !defined(__LP64__)
+  pthread_t thread;
+  uint64_t mask;
 #else
   pthread_t thread;
   sigset_t mask;
@@ -630,6 +637,20 @@ static int run_watchdog(void)
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
 
+#if defined(__ANDROID__) && !defined(__LP64__)
+static int hold_thread(sandbox *session)
+{
+  const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
+
+  session->thread = pthread_self();
+  return syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, &session->mask, sizeof(signals)) == 0;
+}
+
+static void release_thread(sandbox *session)
+{
+  syscall(__NR_rt_sigprocmask, SIG_SETMASK, &session->mask, NULL, sizeof(session->mask));
+}
+#else
 static int hold_thread(sandbox *session)
 {
   sigset_t signals;
@@ -646,6 +667,7 @@ static void release_thread(sandbox *session)
 {
   pthread_sigmask(SIG_SETMASK, &session->mask, NULL);
 }
+#endif
 #endif
 
 #if !WASM_RT_MEMCHECK_GUARD_PAGES
