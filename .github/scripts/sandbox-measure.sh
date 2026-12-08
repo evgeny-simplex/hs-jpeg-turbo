@@ -159,7 +159,7 @@ check_jpeg_c_paths() {
 stops() {
   local sandbox=$out/sandbox-$1.exe file interval failure
   expect env SANDBOX_BUDGET_BASE=100000000 "$sandbox" spin 5
-  for interval in 4096 65536; do
+  for interval in 4096 1073741824; do
     expect env SANDBOX_DEADLINE_MS=20 SANDBOX_INTERVAL=$interval "$sandbox" spin 20
   done
   for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
