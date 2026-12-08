@@ -254,6 +254,13 @@ jobs:
             echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
           } >> "$GITHUB_ENV"
 
+      - name: Build wasm2c 1.0.42 with the memory base kept in a local also for memory grown by realloc
+        run: |
+          patch -d "$WABT_SRC" -p1 < .github/scripts/wasm2c-memory-base.patch
+          cmake -S "$WABT_SRC" -B "$RUNNER_TEMP/wabt-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DWITH_WASI=OFF
+          cmake --build "$RUNNER_TEMP/wabt-build" --target wasm2c --parallel
+          cp "$RUNNER_TEMP/wabt-build/wasm2c" "$WABT/bin/wasm2c"
+
       - name: Compile the decoders to WebAssembly, add budget checks and translate them to C
         run: bash .github/scripts/wasm-generate.sh
 
