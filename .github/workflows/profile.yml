@@ -1,0 +1,46 @@
+name: profile
+
+on:
+  push:
+    branches:
+      - ep/sandbox-profile
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  profile:
+    name: profile of a picture prepared in the sandbox on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64
+            os: ubuntu-24.04
+          - platform: Linux aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install clang, perf and gdb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang gdb linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          perf --version
+
+      - name: Profile
+        run: bash .github/scripts/sandbox-profile.sh "$RUNNER_TEMP/profile" "${{ matrix.platform }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ matrix.os }}
+          path: ${{ runner.temp }}/profile
