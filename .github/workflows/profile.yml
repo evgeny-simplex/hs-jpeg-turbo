@@ -6,6 +6,7 @@ on:
       - ep/sandbox-profile
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -44,3 +45,35 @@ jobs:
         with:
           name: profile-${{ matrix.os }}
           path: ${{ runner.temp }}/profile
+
+  sanitizers:
+    name: sandbox with sanitizers on the fixtures of run 48107589698
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48107589698
+          github-token: ${{ github.token }}
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libclang-rt-18-dev
+
+      - name: Sanitizers
+        env:
+          CC: clang-18
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: bash .github/scripts/sandbox-sanitize.sh
