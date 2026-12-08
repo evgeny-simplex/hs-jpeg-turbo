@@ -282,7 +282,7 @@ jobs:
             ghc: 8.10.7
           - os: ubuntu-22.04-arm
             ghc: 9.6.3
-          - os: macos-latest
+          - os: macos-26
             ghc: 9.6.3
           - os: macos-15-intel
             ghc: 9.6.3
@@ -397,7 +397,7 @@ jobs:
   sandbox-macos-tiffs:
     name: TIFF files that macOS writes for copied images, and the TIFF codecs that ImageIO decodes
     if: *sandbox-run
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -441,7 +441,7 @@ jobs:
               gcc-O3|gcc -O3
               clang-O3|clang -O3
           - platform: macOS aarch64
-            os: macos-latest
+            os: macos-26
             configs: |
               clang|cc -O2
               clang-O3|cc -O3
@@ -624,7 +624,7 @@ jobs:
   sandbox-ios:
     name: sandbox checks and measurements of the build by the compiler of the core's nix build for iOS
     needs: sandbox-fixtures
-    runs-on: macos-latest
+    runs-on: macos-26
     env:
       SIMPLEX_CHAT_REV: 9c502559140e62c888f4c6af9e2a3ecdf11963bb
     steps:
