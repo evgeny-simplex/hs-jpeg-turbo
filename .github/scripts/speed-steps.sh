@@ -35,16 +35,27 @@ module_file() {
   fi
 }
 
-for module in "$@"; do
-  mkdir -p "$out/m-$module"
-  cp .github/scripts/profile-module.c "$out/m-$module/module.c"
-  module_file "$module" image-wasm.c > "$out/m-$module/image-wasm.c"
-  module_file "$module" image-wasm.h > "$out/m-$module/image-wasm.h"
-  clang -O2 $flags -I "$out/m-$module" $sources "$out/m-$module/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$module-clang.exe" &
-  gcc -O2 $flags -I "$out/m-$module" $sources "$out/m-$module/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$module-gcc.exe" &
+build() {
+  local module=$1 name=${1:0:7}
+  mkdir -p "$out/m-$name"
+  cp .github/scripts/profile-module.c "$out/m-$name/module.c"
+  module_file "$module" image-wasm.c > "$out/m-$name/image-wasm.c"
+  module_file "$module" image-wasm.h > "$out/m-$name/image-wasm.h"
+  clang -O2 $flags -I "$out/m-$name" $sources "$out/m-$name/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$name-clang.exe" &
+  gcc -O2 $flags -I "$out/m-$name" $sources "$out/m-$name/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$name-gcc.exe" &
   wait
-  rm -rf "$out/m-$module"
+  rm -rf "$out/m-$name"
+}
+
+pending=0
+for module in "$@"; do
+  build "$module" &
+  pending=$((pending + 1))
+  if [ $((pending % 2)) = 0 ]; then
+    wait
+  fi
 done
+wait
 
 run() {
   local exe=$1
@@ -59,7 +70,7 @@ for exe in native-clang native-gcc; do
 done > "$out/steps.tsv"
 for module in "$@"; do
   for compiler in clang gcc; do
-    run "sandbox-$module-$compiler" | sed "s/^/sandbox-$module-$compiler\t1\t/"
+    run "sandbox-${module:0:7}-$compiler" | sed "s/^/sandbox-${module:0:7}-$compiler\t1\t/"
   done
 done >> "$out/steps.tsv"
 cat "$out/steps.tsv"
