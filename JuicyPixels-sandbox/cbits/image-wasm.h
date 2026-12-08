@@ -52,6 +52,10 @@ void wasm_tailcall_w2c_env_copy(void **instance_ptr, void *tail_call_stack, wasm
 void w2c_env_fill(struct w2c_env*, u32, u32, u32);
 void wasm_tailcall_w2c_env_fill(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
 
+/* import: 'env' 'read' */
+u32 w2c_env_read(struct w2c_env*, u64, u32, u32);
+void wasm_tailcall_w2c_env_read(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
+
 /* import: 'env' 'refuel' */
 u32 w2c_env_refuel(struct w2c_env*);
 void wasm_tailcall_w2c_env_refuel(void **instance_ptr, void *tail_call_stack, wasm_rt_tailcallee_t *next);
@@ -92,20 +96,17 @@ extern const u32 wasm2c_image_pagesize_env_memory;
 /* export: '_initialize' */
 void w2c_image_0x5Finitialize(w2c_image*);
 
-/* export: 'input' */
-u32 w2c_image_input(w2c_image*, u32);
-
 /* export: 'probe' */
-u32 w2c_image_probe(w2c_image*, u32, u32);
+u32 w2c_image_probe(w2c_image*, u32);
 
 /* export: 'decode' */
-u32 w2c_image_decode(w2c_image*, u32, u32, u32, u32, u32);
+u32 w2c_image_decode(w2c_image*, u32, u32, u32, u32);
 
 /* export: 'start' */
-u32 w2c_image_start(w2c_image*, u32, u32, u32, u32, u32, u32);
+u32 w2c_image_start(w2c_image*, u32, u32, u32, u32, u32);
 
 /* export: 'prepare' */
-u32 w2c_image_prepare(w2c_image*, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+u32 w2c_image_prepare(w2c_image*, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 
 /* export: 'next' */
 u32 w2c_image_next(w2c_image*, u32);
