@@ -215,7 +215,7 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
   case FORMAT_BMP:
     return bmp_header(data, size, width, height);
   case FORMAT_TIFF:
-    return tiff_header(size, width, height);
+    return tiff_header(data, size, width, height);
   default:
     return "unsupported image format";
   }
@@ -234,7 +234,7 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
   case FORMAT_BMP:
     return bmp_decode(data, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(size, width, height, four_channels, image);
+    return tiff_decode(data, size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }

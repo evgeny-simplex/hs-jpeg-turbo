@@ -121,7 +121,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
     error = "input read error";
   else
     header.format = image_format(signature, length);
-  if (!error && (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP))
+  if (!error && header.format != FORMAT_JPEG && header.format != FORMAT_PNG)
     error = read_whole(size);
   if (!error) {
     switch (header.format) {
@@ -141,7 +141,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
       error = bmp_header(whole, size, &header.width, &header.height);
       break;
     case FORMAT_TIFF:
-      error = tiff_header(size, &header.width, &header.height);
+      error = tiff_header(whole, size, &header.width, &header.height);
       break;
     default:
       error = "unsupported image format";
@@ -165,7 +165,7 @@ static const char *decode_image(size_t size, uint32_t width, uint32_t height, ui
   case FORMAT_BMP:
     return bmp_decode(whole, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(size, width, height, four_channels, image);
+    return tiff_decode(whole, size, width, height, four_channels, image);
   default:
     return "unsupported image format";
   }
@@ -197,8 +197,6 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
     error = decode_image(size, width, height, memory_mb, 1, &image);
     if (!error)
       frames_still(&image, width, height);
-  } else if (!whole) {
-    error = "unsupported animation";
   } else {
     error = frames_animate(whole, size, header.format, width, height, header.frames, &image);
   }

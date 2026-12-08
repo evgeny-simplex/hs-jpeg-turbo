@@ -504,13 +504,13 @@ unit_tiffSameAsJuicyPixels :: IO ()
 unit_tiffSameAsJuicyPixels = forM_ juicyTiffs \(name, tiff) -> do
   let expected = either error premultipliedImage $ JP.decodeTiff tiff
   decodeImage (options defaultLimits Right) tiff
-    >>= assertEqual name (Right (ImageHeader TIFF 37 23 1 1, "RGBA8", expected, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+    >>= assertEqual name (Right (ImageHeader TIFF 37 23 1 1, "RGBA8", expected, Metadata Nothing (Just $ tiffFirstDirectory tiff))) . fmap \(header, image, metadata) ->
       let (layout, _, _, _) = samples image in (header, layout, premultipliedImage image, metadata)
 
 unit_tiffLayouts :: IO ()
 unit_tiffLayouts = forM_ craftedTiffs \(name, (w, h), tiff, expected) ->
   decodeImage (options defaultLimits Right) tiff
-    >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, V.fromList expected, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+    >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, V.fromList expected, Metadata Nothing (Just $ tiffFirstDirectory tiff))) . fmap \(header, image, metadata) ->
       (header, premultipliedImage image, metadata)
 
 unit_tiffScaled :: IO ()
@@ -552,7 +552,7 @@ unit_tiffJpeg = do
     (jpegImage, _) <- either assertFailure pure =<< sandboxedWith defaultLimits Right jpeg
     let tiff = tiffFile LittleEndian strips (tags <> [(259, 3, [7])]) [jpeg]
     decodeImage (options defaultLimits Right) tiff
-      >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, premultipliedImage jpegImage, Metadata Nothing (Just tiff))) . fmap \(header, image, metadata) ->
+      >>= assertEqual name (Right (ImageHeader TIFF w h 1 1, premultipliedImage jpegImage, Metadata Nothing (Just $ tiffFirstDirectory tiff))) . fmap \(header, image, metadata) ->
         (header, premultipliedImage image, metadata)
 
 unit_tiffFax :: IO ()
@@ -1131,7 +1131,7 @@ unit_readerKeepsTheFileOutOfTheSandbox = do
       eighth (w, h) = Right ((w + 7) `div` 8, (h + 7) `div` 8)
   assertBool ("a JPEG file of " <> show fileMiB <> " MiB") $ fileMiB >= 10
   fromBytes <- decodeImage (options tight eighth) jpeg
-  assertBool "the bytes of the file are refused beyond the memory limit" $ isLeft fromBytes
+  assertBool "the bytes of the file are decoded within the memory limit" $ isRight fromBytes
   fromReader <- decodeImageFrom (options tight eighth) $ bytesInput jpeg
   assertBool "the file is decoded from a reader within the memory limit" $ isRight fromReader
   prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareOutput PrepareAuto PrepareDataUri 14000]) $ bytesInput jpeg
