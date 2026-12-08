@@ -333,7 +333,11 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
   if (!data)
     return 0;
 #else
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+  const size_t reserved = (size_t)0x200000000ull;
+#else
   const size_t reserved = (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
+#endif
   uint8_t *data;
 
 #ifdef _WIN32
