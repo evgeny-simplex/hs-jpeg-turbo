@@ -1,0 +1,82 @@
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index 32bd257..396cd42 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -620,6 +620,7 @@ quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
+   UDCTELEM recip, corr;
+   int shift;
+   UDCTELEM2 product;
++  DCTELEM sign;
+ 
+   for (i = 0; i < DCTSIZE2; i++) {
+     temp = workspace[i];
+@@ -627,17 +628,12 @@ quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
+     corr =  divisors[i + DCTSIZE2 * 1];
+     shift = divisors[i + DCTSIZE2 * 3];
+ 
+-    if (temp < 0) {
+-      temp = -temp;
+-      product = (UDCTELEM2)(temp + corr) * recip;
+-      product >>= shift + sizeof(DCTELEM) * 8;
+-      temp = (DCTELEM)product;
+-      temp = -temp;
+-    } else {
+-      product = (UDCTELEM2)(temp + corr) * recip;
+-      product >>= shift + sizeof(DCTELEM) * 8;
+-      temp = (DCTELEM)product;
+-    }
++    sign = temp < 0 ? -1 : 0;
++    temp = (temp ^ sign) - sign;
++    product = (UDCTELEM2)(temp + corr) * recip;
++    product >>= shift + sizeof(DCTELEM) * 8;
++    temp = (DCTELEM)product;
++    temp = (temp ^ sign) - sign;
+     output_ptr[i] = (JCOEF)temp;
+   }
+ 
+diff --git a/jcphuff.c b/jcphuff.c
+index e1a2f70..db74591 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -555,8 +555,6 @@ encode_mcu_DC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+ #define COMPUTE_ABSVALUES_AC_FIRST(Sl) { \
+   for (k = 0; k < Sl; k++) { \
+     temp = block[jpeg_natural_order_start[k]]; \
+-    if (temp == 0) \
+-      continue; \
+     /* We must apply the point transform by Al.  For AC coefficients this \
+      * is an integer division with rounding towards 0.  To do this portably \
+      * in C, we shift after obtaining the absolute value; so the code is \
+@@ -566,14 +564,11 @@ encode_mcu_DC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+     temp ^= temp2; \
+     temp -= temp2;              /* temp is abs value of input */ \
+     temp >>= Al;                /* apply the point transform */ \
+-    /* Watch out for case that nonzero coef is zero after point transform */ \
+-    if (temp == 0) \
+-      continue; \
+     /* For a negative coef, want temp2 = bitwise complement of abs(coef) */ \
+     temp2 ^= temp; \
+     values[k] = (UJCOEF)temp; \
+     values[k + DCTSIZE2] = (UJCOEF)temp2; \
+-    zerobits |= ((size_t)1U) << k; \
++    zerobits |= ((size_t)(temp != 0)) << k; \
+   } \
+ }
+ 
+@@ -804,13 +799,10 @@ encode_mcu_DC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+     temp ^= temp2; \
+     temp -= temp2;              /* temp is abs value of input */ \
+     temp >>= Al;                /* apply the point transform */ \
+-    if (temp != 0) { \
+-      zerobits |= ((size_t)1U) << k; \
+-      signbits |= ((size_t)(temp2 + 1)) << k; \
+-    } \
++    zerobits |= ((size_t)(temp != 0)) << k; \
++    signbits |= ((size_t)((temp2 + 1) & (temp != 0))) << k; \
+     absvalues[k] = (UJCOEF)temp; /* save abs value for main pass */ \
+-    if (temp == 1) \
+-      EOB = k + koffset;        /* EOB = index of last newly-nonzero coef */ \
++    EOB = temp == 1 ? k + koffset : EOB; /* EOB = index of last newly-nonzero coef */ \
+   } \
+ }
+ 
