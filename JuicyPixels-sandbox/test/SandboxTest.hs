@@ -1139,6 +1139,32 @@ unit_readerKeepsTheFileOutOfTheSandbox = do
   where
     fnvHash i = foldl' (\h b -> (h `xor` b) * 16777619) (2166136261 :: Word32) [fromIntegral i, fromIntegral (i `shiftR` 8), fromIntegral (i `shiftR` 16)]
 
+unit_preparedMemory :: IO ()
+unit_preparedMemory = do
+  progressive12 <- sampledJpeg (3, 2, 2) True $ photo (4032, 3024)
+  baseline12 <- sampledJpeg (3, 2, 2) False $ photo (4032, 3024)
+  progressive24 <- sampledJpeg (3, 2, 2) True $ photo (6000, 4000)
+  let outputs = [PrepareOutput PrepareAuto PrepareBytes 261120, PrepareOutput PrepareAuto PrepareDataUri 14000]
+      cases =
+        [ ("12 MP progressive JPEG", progressive12, FittedWithin 2000)
+        , ("12 MP baseline JPEG", baseline12, FittedWithin 2000)
+        , ("24 MP progressive JPEG", progressive24, FittedWithin 2000)
+        , ("12 MP progressive JPEG", progressive12, HalvedWithin 4320)
+        , ("12 MP baseline JPEG", baseline12, HalvedWithin 4320)
+        ]
+      prepared input box mb = either (const False) (all isRight) <$> prepareImageFrom (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels box False outputs) (bytesInput input)
+      least input box lo hi
+        | hi - lo <= 1 = pure hi
+        | otherwise = do
+            let mid = (lo + hi) `div` 2
+            ok <- prepared input box mid
+            if ok then least input box lo mid else least input box mid hi
+  forM_ cases \(name, input, box) -> do
+    fits <- prepared input box 512
+    assertBool (name <> ", " <> show box <> ", prepared within 512 MiB") fits
+    mb <- least input box 1 512
+    putStrLn $ name <> ", " <> show box <> ": prepared within " <> show mb <> " MiB of sandbox memory"
+
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
 pngDir = "../JuicyPixels-spng/cbits/libspng/tests/images"
