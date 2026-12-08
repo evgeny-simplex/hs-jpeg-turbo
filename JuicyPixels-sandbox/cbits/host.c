@@ -296,23 +296,6 @@ u32 w2c_wasi__snapshot__preview1_fd_close(struct w2c_wasi__snapshot__preview1 *w
   return WASI_EBADF;
 }
 
-u32 w2c_wasi__snapshot__preview1_fd_prestat_dir_name(struct w2c_wasi__snapshot__preview1 *wasi, u32 fd, u32 path, u32 length)
-{
-  (void)wasi;
-  (void)fd;
-  (void)path;
-  (void)length;
-  return WASI_EBADF;
-}
-
-u32 w2c_wasi__snapshot__preview1_fd_prestat_get(struct w2c_wasi__snapshot__preview1 *wasi, u32 fd, u32 prestat)
-{
-  (void)wasi;
-  (void)fd;
-  (void)prestat;
-  return WASI_EBADF;
-}
-
 u32 w2c_wasi__snapshot__preview1_fd_seek(struct w2c_wasi__snapshot__preview1 *wasi, u32 fd, u64 offset, u32 whence, u32 position)
 {
   (void)wasi;

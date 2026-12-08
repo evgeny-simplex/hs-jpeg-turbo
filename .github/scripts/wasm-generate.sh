@@ -87,8 +87,6 @@ env.read
 env.refuel
 wasi_snapshot_preview1.clock_time_get
 wasi_snapshot_preview1.fd_close
-wasi_snapshot_preview1.fd_prestat_dir_name
-wasi_snapshot_preview1.fd_prestat_get
 wasi_snapshot_preview1.fd_seek
 wasi_snapshot_preview1.fd_write
 wasi_snapshot_preview1.proc_exit
