@@ -1,0 +1,183 @@
+name: speed
+
+on:
+  push:
+    branches:
+      - ep/sandbox-speed-measure
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  generate:
+    name: the module with the budget counted in locals, in every function and in functions with loops
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
+          curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
+          for header in xmmintrin.h emmintrin.h; do
+            curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
+          done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
+          sha256sum --check <<EOF
+          b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b  $tools/wasi-libc/musl-COPYRIGHT
+          c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0  $tools/wasi-libc/cloudlibc-LICENSE
+          84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131  $tools/wabt.tar.gz
+          a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30  $tools/wabt-src.tar.xz
+          9d3ebd5ec58e07bc97a788cd0ef21559adcbbc5f11bb779eb1864f45f8d167b9  $tools/emscripten/xmmintrin.h
+          ca357b61aa173bd5e617bc0b149c0165b57d21210787eeff5367175dfe63c947  $tools/emscripten/emmintrin.h
+          620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86  $tools/emscripten/LICENSE
+          c56e1685d888f5edb92fe07f2750f387f8fe8e91b32ff8fb0b56bfbbb9458353  $tools/compact-icc-profiles/sRGB-v4.icc
+          cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d  $tools/compact-icc-profiles/DisplayP3-v4.icc
+          00c0f94e09127520a17dc0e1d9264b5702081d96dbdb1549ee88e3631ce42a9d  $tools/compact-icc-profiles/sGrey-v4.icc
+          469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9  $tools/compact-icc-profiles/license
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
+          tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
+            echo "WABT=$tools/wabt"
+            echo "WABT_SRC=$tools/wabt-src"
+            echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
+          } >> "$GITHUB_ENV"
+
+      - name: Generate the module with the budget in a local of every function
+        run: |
+          bash .github/scripts/wasm-generate.sh
+          mkdir -p "$RUNNER_TEMP/local"
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/local/"
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+      - name: Generate the module with the budget in a local of each function with loops
+        run: |
+          cp .github/scripts/speed-fuel-loops.py .github/scripts/wasm-fuel.py
+          bash .github/scripts/wasm-generate.sh
+          mkdir -p "$RUNNER_TEMP/loops"
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/loops/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-local
+          path: ${{ runner.temp }}/local
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-loops
+          path: ${{ runner.temp }}/loops
+
+  bench:
+    name: prepared pictures timed and profiled on ${{ matrix.platform }}
+    needs: generate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64
+            os: ubuntu-24.04
+          - platform: Linux aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-local
+          path: ${{ runner.temp }}/local
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-loops
+          path: ${{ runner.temp }}/loops
+
+      - name: Install GCC 11, clang and perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-11 g++-11 clang linux-tools-common "linux-tools-$(uname -r)"
+          perf --version
+
+      - name: Time and profile prepared pictures in each build of the module
+        run: bash .github/scripts/speed-bench.sh "$RUNNER_TEMP/speed" "${{ matrix.platform }}" "$RUNNER_TEMP/local" "$RUNNER_TEMP/loops"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-${{ matrix.os }}
+          path: ${{ runner.temp }}/speed
+
+  gate:
+    name: the byte gate and its times with each module and level on ${{ matrix.os }}
+    needs: generate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-local
+          path: ${{ runner.temp }}/local
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-loops
+          path: ${{ runner.temp }}/loops
+
+      - name: Run the byte gate alone with each module and level
+        run: |
+          bash .github/scripts/speed-gate.sh "$RUNNER_TEMP/gate" "stock|STOCK|O2" "local|$RUNNER_TEMP/local|O2" "loops|$RUNNER_TEMP/loops|O2" \
+            "stock-O3|STOCK|O3" "local-O3|$RUNNER_TEMP/local|O3" "loops-O3|$RUNNER_TEMP/loops|O3" "stock-again|STOCK|O2"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-${{ matrix.os }}
+          path: ${{ runner.temp }}/gate/*.log
