@@ -1049,6 +1049,9 @@ unit_prepareSameAsReference = do
              , ("PNG of 4400x1200 with alpha", wideAlpha, picked <> shared <> profilePicture)
              , ("WebP", webp, picked <> shared)
              , ("GIF", head generatedGifs, picked <> shared)
+             , ("GIF of 4x2", gifOf (4, 2) LoopingForever [gifFrame (0, 0) (4, 2) Nothing DisposalAny \_ _ -> 1], picked <> profilePicture)
+             , ("PNG of 1x1", BL.toStrict $ JP.encodePng $ photo (1, 1), picked <> forced <> profilePicture)
+             , ("JPEG of 2x2", BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 100 + y * 50) :: Pixel8) 2 2), picked <> forced)
              , ("BMP", snd $ head juicyBitmaps, picked)
              , ("TIFF", snd $ head juicyTiffs, picked)
              ]
