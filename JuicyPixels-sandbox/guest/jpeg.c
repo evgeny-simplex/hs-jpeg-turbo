@@ -1,3 +1,4 @@
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,8 +18,14 @@ typedef struct {
 } Source;
 
 typedef struct {
+  struct jpeg_error_mgr pub;
+  jmp_buf jump;
+  const char *message;
+} ErrorManager;
+
+typedef struct {
   struct jpeg_decompress_struct cinfo;
-  struct jpeg_error_mgr jerr;
+  ErrorManager jerr;
   struct jpeg_progress_mgr progress;
   Source source;
 } Decoder;
@@ -33,8 +40,8 @@ static void error_exit(j_common_ptr cinfo)
   char message[JMSG_LENGTH_MAX];
 
   (*cinfo->err->format_message)(cinfo, message);
-  guest_message(message);
-  __builtin_trap();
+  ((ErrorManager *)cinfo->err)->message = guest_message(message);
+  longjmp(((ErrorManager *)cinfo->err)->jump, 1);
 }
 
 static void emit_message(j_common_ptr cinfo, int level)
@@ -49,8 +56,8 @@ static void limit_scans(j_common_ptr cinfo)
 
   if (((j_decompress_ptr)cinfo)->input_scan_number > SCAN_LIMIT) {
     snprintf(message, sizeof(message), "Progressive JPEG image has more than %d scans", SCAN_LIMIT);
-    guest_message(message);
-    __builtin_trap();
+    ((ErrorManager *)cinfo->err)->message = guest_message(message);
+    longjmp(((ErrorManager *)cinfo->err)->jump, 1);
   }
 }
 
@@ -99,15 +106,11 @@ static void term_source(j_decompress_ptr cinfo)
   (void)cinfo;
 }
 
-static Decoder *open_decoder(size_t size)
+static void open_decoder(Decoder *d, size_t size)
 {
-  Decoder *d = calloc(1, sizeof(Decoder));
-
-  if (!d)
-    return NULL;
-  d->cinfo.err = jpeg_std_error(&d->jerr);
-  d->jerr.error_exit = error_exit;
-  d->jerr.emit_message = emit_message;
+  d->cinfo.err = jpeg_std_error(&d->jerr.pub);
+  d->jerr.pub.error_exit = error_exit;
+  d->jerr.pub.emit_message = emit_message;
   jpeg_create_decompress(&d->cinfo);
   if (size == 0)
     ERREXIT(&d->cinfo, JERR_INPUT_EMPTY);
@@ -118,7 +121,6 @@ static Decoder *open_decoder(size_t size)
   d->source.pub.resync_to_restart = jpeg_resync_to_restart;
   d->source.pub.term_source = term_source;
   d->cinfo.src = &d->source.pub;
-  return d;
 }
 
 static void close_decoder(Decoder *d)
@@ -152,11 +154,17 @@ static const char *read_header(Decoder *d, int require_image)
 
 const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height)
 {
-  Decoder *d = open_decoder(size);
+  Decoder *d = calloc(1, sizeof(Decoder));
   const char *error;
 
   if (!d)
     return "out of memory";
+  if (setjmp(d->jerr.jump)) {
+    error = d->jerr.message;
+    close_decoder(d);
+    return error;
+  }
+  open_decoder(d, size);
   error = read_header(d, FALSE);
   *width = d->cinfo.image_width;
   *height = d->cinfo.image_height;
@@ -221,7 +229,7 @@ static int scale_of(j_decompress_ptr cinfo, uint32_t width, uint32_t height, uns
 
 const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
 {
-  Decoder *d = open_decoder(size);
+  Decoder *d = calloc(1, sizeof(Decoder));
   j_decompress_ptr cinfo;
   jpeg_saved_marker_ptr last;
   JSAMPROW row;
@@ -232,6 +240,12 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
 
   if (!d)
     return "out of memory";
+  if (setjmp(d->jerr.jump)) {
+    error = d->jerr.message;
+    close_decoder(d);
+    return error;
+  }
+  open_decoder(d, size);
   cinfo = &d->cinfo;
   d->progress.progress_monitor = limit_scans;
   cinfo->progress = &d->progress;
