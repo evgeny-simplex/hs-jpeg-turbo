@@ -961,7 +961,7 @@ unit_moduleExports :: IO ()
 unit_moduleExports = do
   header <- BC.readFile "cbits/image-wasm.h"
   [BC.takeWhile (/= '\'') name | line <- BC.lines header, Just name <- [B.stripPrefix "/* export: '" line]]
-    @?= ["_initialize", "media", "buffer", "feed", "input", "probe", "decode", "start", "next", "error", "load", "spin", "tree", "grow", "fuel", "depth"]
+    @?= ["_initialize", "media", "buffer", "feed", "probe", "decode", "start", "prepare", "next", "error", "load", "spin", "tree", "grow", "fuel", "depth"]
 
 unit_mediaModuleOutputChecks :: IO ()
 unit_mediaModuleOutputChecks = do

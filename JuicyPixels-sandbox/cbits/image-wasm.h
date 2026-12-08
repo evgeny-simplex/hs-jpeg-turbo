@@ -88,6 +88,15 @@ extern const u32 wasm2c_image_pagesize_env_memory;
 /* export: '_initialize' */
 void w2c_image_0x5Finitialize(w2c_image*);
 
+/* export: 'media' */
+u32 w2c_image_media(w2c_image*, u64);
+
+/* export: 'buffer' */
+u32 w2c_image_buffer(w2c_image*);
+
+/* export: 'feed' */
+u32 w2c_image_feed(w2c_image*, u32);
+
 /* export: 'probe' */
 u32 w2c_image_probe(w2c_image*, u32);
 
