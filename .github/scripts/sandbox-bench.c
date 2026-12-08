@@ -13,7 +13,7 @@
 typedef struct {
   uint8_t *pixels, *icc, *exif;
   uint32_t format, image_width, image_height, width, height, channels, icc_size, exif_size, duration;
-  uint64_t iterations, memory;
+  uint64_t memory;
   int status;
   char message[SANDBOX_MESSAGE_SIZE];
 } Result;
@@ -23,7 +23,7 @@ typedef struct {
 } Request;
 
 static sandbox_limits limits;
-static uint64_t per_pixel, deadline_ms;
+static uint64_t deadline_ms;
 
 static uint64_t setting(const char *name, uint64_t fallback)
 {
@@ -35,10 +35,6 @@ static uint64_t setting(const char *name, uint64_t fallback)
 static void read_limits(void)
 {
   limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
-  limits.budget_base = setting("SANDBOX_BUDGET_BASE", UINT64_MAX);
-  limits.budget_per_byte = setting("SANDBOX_BUDGET_PER_BYTE", 0);
-  limits.check_interval = (uint32_t)setting("SANDBOX_INTERVAL", 4096);
-  per_pixel = setting("SANDBOX_BUDGET_PER_PIXEL", 0);
   deadline_ms = setting("SANDBOX_DEADLINE_MS", 0);
 }
 
@@ -138,7 +134,7 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, const Request 
     r->image_width = header.width;
     r->image_height = header.height;
     output_size(header.format, header.width, header.height, request, &w, &h);
-    r->status = sandbox_decode(session, w, h, per_pixel, &image);
+    r->status = sandbox_decode(session, w, h, &image);
     if (r->status == 0) {
       r->width = w;
       r->height = h;
@@ -153,7 +149,6 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, const Request 
   if (session) {
     if (r->status != 0)
       strncpy(r->message, sandbox_message(session), SANDBOX_MESSAGE_SIZE - 1);
-    r->iterations = sandbox_iterations(session);
     r->memory = sandbox_memory_bytes(session);
   }
   return session;
@@ -335,8 +330,8 @@ static void time_files(int repeat, const Request *request, int count, char **pat
       }
     }
     qsort(times, repeat, sizeof(double), compare_doubles);
-    printf("%s\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\n", base_name(paths[k]), r.image_width, r.image_height, r.width, r.height, r.channels,
-           size, times[0], times[repeat / 2], (unsigned long long)r.memory, (unsigned long long)r.iterations);
+    printf("%s\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\n", base_name(paths[k]), r.image_width, r.image_height, r.width, r.height, r.channels, size,
+           times[0], times[repeat / 2], (unsigned long long)r.memory);
     free(data);
   }
   free(times);
@@ -349,9 +344,8 @@ static void count_file(const char *dir, const char *name, const unsigned char *d
 
   (void)dir;
   decode(data, size, request, &r);
-  printf("%s\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%llu\t%s\n", name, r.format, request->max_side, size, (unsigned long long)r.image_width * r.image_height,
-         (unsigned long long)r.width * r.height, r.status, (unsigned long long)r.iterations, (unsigned long long)(sandbox_now_ns() - start),
-         r.message);
+  printf("%s\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%s\n", name, r.format, request->max_side, size, (unsigned long long)r.image_width * r.image_height,
+         (unsigned long long)r.width * r.height, r.status, (unsigned long long)(sandbox_now_ns() - start), r.message);
   release(&r);
 }
 
@@ -385,7 +379,6 @@ static void each_file(Visit visit, const char *dir, const Request *request, int 
 typedef struct {
 #ifdef SANDBOX
   sandbox *session;
-  uint64_t opened;
 #endif
   uint32_t frames;
   Result r;
@@ -422,13 +415,12 @@ static void open_frames(const uint8_t *data, size_t size, const Request *request
   memset(a, 0, sizeof(*a));
   r->status = sandbox_open(data, size, call_limits(sandbox_now_ns()), &a->session, &header);
   if (r->status == 0) {
-    a->opened = sandbox_iterations(a->session);
     a->frames = header.frames;
     r->format = header.format;
     r->image_width = header.width;
     r->image_height = header.height;
     output_size(header.format, header.width, header.height, request, &r->width, &r->height);
-    r->status = sandbox_start(a->session, r->width, r->height, header.frames > 1 ? PLAYBACK_ANIMATION : PLAYBACK_STILL, call_deadline(), per_pixel, &info);
+    r->status = sandbox_start(a->session, r->width, r->height, header.frames > 1 ? PLAYBACK_ANIMATION : PLAYBACK_STILL, call_deadline(), &info);
     if (r->status == 0)
       r->status = frame_result(r, info.icc, info.icc_size, info.exif, info.exif_size);
   }
@@ -437,7 +429,7 @@ static void open_frames(const uint8_t *data, size_t size, const Request *request
 
 static void read_frame(Animated *a)
 {
-  a->r.status = sandbox_next(a->session, call_deadline(), per_pixel, PIXELS_RGBA, a->r.pixels, (size_t)a->r.width * 4, &a->r.duration);
+  a->r.status = sandbox_next(a->session, call_deadline(), PIXELS_RGBA, a->r.pixels, (size_t)a->r.width * 4, &a->r.duration);
   session_status(a);
 }
 
@@ -570,7 +562,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
     r->format = header.format;
     r->image_width = header.width;
     r->image_height = header.height;
-    r->status = sandbox_prepare(session, p->max_side, p->options, 1, &request, call_deadline(), per_pixel, &prepared);
+    r->status = sandbox_prepare(session, p->max_side, p->options, 1, &request, call_deadline(), &prepared);
     if (r->status == 0 && !prepared.bytes) {
       r->status = SANDBOX_DECODER;
       strncpy(r->message, prepared.message, SANDBOX_MESSAGE_SIZE - 1);
@@ -581,7 +573,6 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
   if (session) {
     if (r->status != 0 && !r->message[0])
       strncpy(r->message, sandbox_message(session), SANDBOX_MESSAGE_SIZE - 1);
-    r->iterations = sandbox_iterations(session);
     r->memory = sandbox_memory_bytes(session);
   }
   sandbox_close(session);
@@ -633,9 +624,8 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
       times[i] = (double)(sandbox_now_ns() - start);
     }
     qsort(times, repeat, sizeof(double), compare_doubles);
-    printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
-           r.image_width, r.image_height, size, times[0], times[repeat / 2], (unsigned long long)r.memory, (unsigned long long)r.iterations, r.width, r.status,
-           r.message);
+    printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
+           r.image_width, r.image_height, size, times[0], times[repeat / 2], (unsigned long long)r.memory, r.width, r.status, r.message);
     free(data);
   }
   free(times);
@@ -644,22 +634,20 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
 #ifdef SANDBOX
 static void count_frames(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
 {
-  uint64_t before, start = sandbox_now_ns();
+  uint64_t start = sandbox_now_ns();
   uint32_t frame;
   Animated a;
 
   (void)dir;
   open_frames(data, size, request, &a);
-  printf("%s#start\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%llu\t%s\n", name, a.r.format, request->max_side, size,
-         (unsigned long long)a.r.image_width * a.r.image_height, (unsigned long long)a.r.width * a.r.height, a.r.status,
-         (unsigned long long)(a.session ? sandbox_iterations(a.session) - a.opened : 0), (unsigned long long)(sandbox_now_ns() - start), a.r.message);
+  printf("%s#start\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%s\n", name, a.r.format, request->max_side, size, (unsigned long long)a.r.image_width * a.r.image_height,
+         (unsigned long long)a.r.width * a.r.height, a.r.status, (unsigned long long)(sandbox_now_ns() - start), a.r.message);
   for (frame = 0; a.r.status == 0 && frame < a.frames; frame++) {
-    before = sandbox_iterations(a.session);
     start = sandbox_now_ns();
     read_frame(&a);
-    printf("%s#frame%u\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%llu\t%s\n", name, frame, a.r.format, request->max_side, size,
+    printf("%s#frame%u\t%u\t%u\t%zu\t%llu\t%llu\t%d\t%llu\t%s\n", name, frame, a.r.format, request->max_side, size,
            (unsigned long long)a.r.image_width * a.r.image_height, (unsigned long long)a.r.width * a.r.height, a.r.status,
-           (unsigned long long)(sandbox_iterations(a.session) - before), (unsigned long long)(sandbox_now_ns() - start), a.r.message);
+           (unsigned long long)(sandbox_now_ns() - start), a.r.message);
   }
   close_frames(&a);
 }
@@ -674,9 +662,8 @@ static int report_stops(const char *what, int repeat, double *elapsed, double *l
     unexpected += statuses[i] != expected;
   qsort(elapsed, repeat, sizeof(double), compare_doubles);
   qsort(late, repeat, sizeof(double), compare_doubles);
-  printf("%s\tinterval %u\tstatus %d\t%d of %d with another status\telapsed ms median %.3f max %.3f\tafter the deadline ms median %.3f max %.3f\n", what,
-         limits.check_interval, statuses[repeat - 1], unexpected, repeat, elapsed[repeat / 2] / 1e6, elapsed[repeat - 1] / 1e6, late[repeat / 2] / 1e6,
-         late[repeat - 1] / 1e6);
+  printf("%s\tstatus %d\t%d of %d with another status\telapsed ms median %.3f max %.3f\tafter the deadline ms median %.3f max %.3f\n", what,
+         statuses[repeat - 1], unexpected, repeat, elapsed[repeat / 2] / 1e6, elapsed[repeat - 1] / 1e6, late[repeat / 2] / 1e6, late[repeat - 1] / 1e6);
   return unexpected;
 }
 
@@ -706,7 +693,7 @@ static int stop(const char *what, int repeat, const char *path)
     elapsed[i] = (double)(end - start);
     late[i] = deadline_ms ? (double)end - (double)(start + deadline_ms * 1000000u) : 0;
   }
-  unexpected = report_stops(what, repeat, elapsed, late, statuses, deadline_ms ? SANDBOX_DEADLINE : SANDBOX_BUDGET);
+  unexpected = report_stops(what, repeat, elapsed, late, statuses, SANDBOX_DEADLINE);
   free(data);
   free(statuses);
   free(late);

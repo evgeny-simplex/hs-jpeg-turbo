@@ -157,16 +157,13 @@ check_jpeg_c_paths() {
 }
 
 stops() {
-  local sandbox=$out/sandbox-$1.exe file interval failure
-  expect env SANDBOX_BUDGET_BASE=100000000 "$sandbox" spin 5
-  for interval in 4096 1073741824; do
-    expect env SANDBOX_DEADLINE_MS=20 SANDBOX_INTERVAL=$interval "$sandbox" spin 20
-  done
+  local sandbox=$out/sandbox-$1.exe file failure
+  expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin 20
   for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
     "$FIXTURES"/workloads/tall-1024x4096.bmp "$FIXTURES"/workloads/tall-1024x4096-lzw.tiff; do
     expect env SANDBOX_DEADLINE_MS=5 "$sandbox" stop 20 "$file"
   done
-  expect env SANDBOX_BUDGET_BASE=1000000 "$sandbox" tree 24 "budget exceeded"
+  expect env SANDBOX_DEADLINE_MS=100 "$sandbox" tree 30 "deadline exceeded"
   expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
   expect "$sandbox" limit
   if [ "$(uname)" = Linux ]; then
@@ -177,17 +174,10 @@ stops() {
 }
 
 largest_statuses() {
-  local sandbox=$out/sandbox-$1.exe memory file format
+  local sandbox=$out/sandbox-$1.exe memory file
   for memory in 512 1024; do
     for file in $largest; do
-      case $file in
-        *.jpg) format=JPEG ;;
-        *.png) format=PNG ;;
-        *.webp) format=WebP ;;
-      esac
-      SANDBOX_MEMORY_MB=$memory SANDBOX_DEADLINE_MS=10000 SANDBOX_BUDGET_BASE=1048576 SANDBOX_BUDGET_PER_BYTE=16 \
-        SANDBOX_BUDGET_PER_PIXEL=$(sed -n "s/^  $format -> //p" $package/src/Codec/Picture/Sandbox.hsc) "$sandbox" count 4320 "$file" |
-        awk -F '\t' -v memory=$memory '{ print memory "\t" $1 "\t" $7 }'
+      SANDBOX_MEMORY_MB=$memory SANDBOX_DEADLINE_MS=10000 "$sandbox" count 4320 "$file" | awk -F '\t' -v memory=$memory '{ print memory "\t" $1 "\t" $7 }'
     done
   done
 }
@@ -244,7 +234,7 @@ for config in "$@"; do
     expect $python -I .github/scripts/sandbox-compare.py images "$out" "$name" "$FIXTURES/imageio-reference" "ImageIO of macOS"
     expect $python -I .github/scripts/sandbox-compare.py colours "$out" "$name" "$FIXTURES/colour-reference" "$FIXTURES/colour-profiles"
     echo
-    echo "### $platform, $name: loops and decodes stopped by the budget, the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
+    echo "### $platform, $name: loops, recursion and decodes stopped by the deadline and the call depth; memory limits above PTRDIFF_MAX refused; on Linux, decodes stopped by the memory limit and by the data limit of the process"
     echo
     echo '```'
     stops "$name"
@@ -271,8 +261,8 @@ for config in "$@"; do
       SANDBOX_MEMORY_MB=512 "$out/$variant-$name.exe" prepare-time 1 2000 2 0 261120 "$FIXTURES"/prepare/*
     } > "$out/prepare-$variant-$name.tsv"
   done
-  expect $python -I .github/scripts/sandbox-prepare-report.py "$platform, $name \`$command\`" "$out/prepare-native-$name.tsv" "$out/prepare-sandbox-$name.tsv" \
-    $package/src/Codec/Picture/Sandbox.hsc $package/cbits/host.c | tee -a "$summary"
+  expect $python -I .github/scripts/sandbox-prepare-report.py "$platform, $name \`$command\`" "$out/prepare-native-$name.tsv" "$out/prepare-sandbox-$name.tsv" |
+    tee -a "$summary"
 
   {
     echo "### $platform, $name: the largest picked images at the display size (4320), one decode each"
@@ -333,17 +323,9 @@ done
 
 if [ "${COUNT:-}" = 1 ]; then
   name=${1%%|*}
-  for side in 16384 4320 64; do
-    "$out/sandbox-$name.exe" count $side $corpus
-    "$out/sandbox-$name.exe" count-changed $side $(ls $jpeg/mozjpeg/testimages/*.jpg $spng/libspng/tests/images/*.png "$FIXTURES"/webp/*.webp | head -400)
-    SANDBOX_MEMORY_MB=1024 "$out/sandbox-$name.exe" count $side $calibration
-    "$out/sandbox-$name.exe" frames-count $side $animations
-  done > "$out/count.tsv"
-  rates=$(sed -n 's/^  \(JPEG\|PNG\|WebP\|GIF\|BMP\|TIFF\) -> \([0-9][0-9]*\)$/\1=\2/p' $package/src/Codec/Picture/Sandbox.hsc)
-  expect $python -I .github/scripts/sandbox-budget.py "$out/count.tsv" $rates | tee -a "$summary"
   largest_statuses "$name" > "$out/largest.tsv"
   {
-    echo "### $platform, $name: statuses of the largest picked images at the display size (4320) with 512 and 1024 MiB, the budget and the deadline of 10 s"
+    echo "### $platform, $name: statuses of the largest picked images at the display size (4320) with 512 and 1024 MiB and the deadline of 10 s"
     echo
     echo '```'
     cat "$out/largest.tsv"
