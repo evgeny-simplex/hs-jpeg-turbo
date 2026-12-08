@@ -23,7 +23,7 @@ for spec in "$@"; do
   started=$(date +%s)
   cabal build --enable-tests JuicyPixels-sandbox
   echo "$name: built in $(($(date +%s) - started)) s" | tee -a "$out/builds.txt"
-  exe=$(cabal list-bin --enable-tests JuicyPixels-sandbox:test:JuicyPixels-sandbox-test)
+  exe=$(find dist-newstyle/build -type f -perm -u+x -name JuicyPixels-sandbox-test | head -1)
   if env $environment /usr/bin/time -o "$out/rss-$name.txt" -f "%M" "$exe" -p '/prepareSameAsReference/' > "$out/gate-$name.log" 2>&1; then
     echo "$name: passed" | tee -a "$out/builds.txt"
   else

@@ -147,7 +147,7 @@ for variant in "${variants[@]}"; do
     checked+=("$variant")
   else
     echo "$variant failed with status $?" | tee -a "$summary"
-    $run check "$out/check-$variant" 16384 $(ls "$FIXTURES"/workloads/* | head -1) 2>&1 | tail -5 || true
+    LFI_VERBOSE=1 $run check "$out/check-$variant" 16384 $(ls "$FIXTURES"/workloads/* | head -1) 2>&1 | grep -i -E "verif|error|fail|invalid|unknown" | head -40 || true
     head -c 300 "$out/check-$variant"/* 2>/dev/null | head -20 || true
   fi
 done
