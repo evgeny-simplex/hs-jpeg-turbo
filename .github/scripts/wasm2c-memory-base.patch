@@ -1,0 +1,66 @@
+From a254fa3fc2a54a1f32ee4421d085c31637d19ed8 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 18:52:25 +0000
+Subject: [PATCH] wasm2c: keep the memory base in a local also for memories
+ that move
+
+The base and size of a single unshared 32-bit memory were held in locals only with WASM_RT_USE_MMAP, as a memory grown by realloc can move. The base is now reloaded with the size after each call, memory.grow and catch, where the memory can have been grown, so that builds without mmap, such as 32-bit targets, also address the memory through the locals instead of loading the memory's data and size at each access.
+---
+ src/c-writer.cc                            | 5 ++++-
+ src/prebuilt/wasm2c_source_declarations.cc | 2 +-
+ src/template/wasm2c.declarations.c         | 2 +-
+ 3 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/src/c-writer.cc b/src/c-writer.cc
+index ef4a2bd..93386a1 100644
+--- a/src/c-writer.cc
++++ b/src/c-writer.cc
+@@ -2623,7 +2623,7 @@ bool CWriter::IsSingleUnsharedDefault32Memory() {
+ }
+ 
+ void CWriter::WriteLocalMemoryBaseSizeDeclaration() {
+-  Write("uint8_t* const wasm_rt_local_memory_base = ");
++  Write("uint8_t* wasm_rt_local_memory_base = ");
+   if (IsSingleUnsharedDefault32Memory()) {
+     const Memory* memory = module_->memories[0];
+     Write("(", ExternalInstancePtr(ModuleFieldType::Memory, memory->name),
+@@ -2646,6 +2646,9 @@ void CWriter::WriteLocalMemoryBaseSizeDeclaration() {
+ void CWriter::RefreshLocalMemorySize() {
+   if (IsSingleUnsharedDefault32Memory()) {
+     const Memory* memory = module_->memories[0];
++    Write("wasm_rt_local_memory_base = (",
++          ExternalInstancePtr(ModuleFieldType::Memory, memory->name),
++          ")->data;", Newline());
+     Write("wasm_rt_local_memory_size = (",
+           ExternalInstancePtr(ModuleFieldType::Memory, memory->name),
+           ")->size;", Newline());
+diff --git a/src/prebuilt/wasm2c_source_declarations.cc b/src/prebuilt/wasm2c_source_declarations.cc
+index 1da5d1d..16f97e9 100644
+--- a/src/prebuilt/wasm2c_source_declarations.cc
++++ b/src/prebuilt/wasm2c_source_declarations.cc
+@@ -62,7 +62,7 @@ R"w2c_template(#define WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE 1
+ R"w2c_template(#endif
+ )w2c_template"
+ R"w2c_template(
+-#if WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE && WASM_RT_USE_MMAP && \
++#if WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE && \
+ )w2c_template"
+ R"w2c_template(    IS_SINGLE_UNSHARED_DEFAULT32_MEMORY && !WABT_BIG_ENDIAN
+ )w2c_template"
+diff --git a/src/template/wasm2c.declarations.c b/src/template/wasm2c.declarations.c
+index 19a8e85..17e96b1 100644
+--- a/src/template/wasm2c.declarations.c
++++ b/src/template/wasm2c.declarations.c
+@@ -32,7 +32,7 @@
+ #define WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE 1
+ #endif
+ 
+-#if WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE && WASM_RT_USE_MMAP && \
++#if WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE && \
+     IS_SINGLE_UNSHARED_DEFAULT32_MEMORY && !WABT_BIG_ENDIAN
+ #define WASM_RT_USE_LOCAL_MEMORY_BASE_SIZE_FOR_THIS_MODULE 1
+ #else
+-- 
+2.43.0
+
