@@ -1,2 +1,2 @@
-jobs: generate
-commits:
+jobs: generate test steps
+commits: dba817f bf81050 7f861cf
