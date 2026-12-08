@@ -10,6 +10,7 @@ webp=$package/guest/libwebp
 spng=JuicyPixels-spng/cbits
 jpeg=jpeg-turbo/cbits
 patched=$work/jpeg-turbo
+stb=$work/stb
 tiff=$package/guest/libtiff
 zlib=$package/guest/zlib
 skcms=$package/guest/skcms
@@ -46,6 +47,15 @@ patch_mozjpeg() {
   done
 }
 
+patch_stb() {
+  local file
+  mkdir -p "$stb"
+  cp $package/guest/stb/stb_image_resize.h "$stb/"
+  for file in $package/guest/stb/*.patch; do
+    patch -s -F 0 -p1 -d "$stb" < "$file"
+  done
+}
+
 tiff_sources() {
   cat $package/guest/libtiff.txt
   echo $package/guest/tiff.c
@@ -68,6 +78,7 @@ mkdir -p "$work" "$gen/wasm2c/simde/wasm"
 "$WABT/bin/wasm2c" --version
 python3 -I .github/scripts/profiles-header.py "$COMPACT_ICC_PROFILES" > $package/guest/profiles.h
 patch_mozjpeg
+patch_stb
 {
   compile "$webp_flags" $(webp_sources)
   compile "$spng_flags" $(spng_sources)
@@ -76,8 +87,8 @@ patch_mozjpeg
   compile "-DNO_GZIP" $(cat $package/guest/zlib.txt)
   compile "$skcms_flags" $(cat $package/guest/skcms.txt)
   compile "-I $skcms" $package/guest/colour.c
-  compile "-I $package/guest/stb" $package/guest/stbir.c
-  compile "$spng_flags $jpeg_flags -I $package/guest/stb" $package/guest/prepare.c
+  compile "-I $stb" $package/guest/stbir.c
+  compile "$spng_flags $jpeg_flags -I $stb" $package/guest/prepare.c
   compile "" $package/guest/wuffs.c $package/guest/gif.c $package/guest/bmp.c $package/guest/guest.c
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
