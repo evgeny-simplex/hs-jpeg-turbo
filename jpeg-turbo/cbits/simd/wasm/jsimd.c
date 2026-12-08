@@ -5,6 +5,9 @@
 #include "jdct.h"
 #include "jsimddct.h"
 
+EXTERN(void) jsimd_convsamp_wasm(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace);
+EXTERN(void) jsimd_fdct_islow_wasm(DCTELEM *data);
+EXTERN(void) jsimd_quantize_wasm(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace);
 EXTERN(void) jsimd_encode_mcu_AC_first_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al,
                                                     UJCOEF *values, size_t *zerobits);
 EXTERN(int) jsimd_encode_mcu_AC_refine_prepare_wasm(const JCOEF *block, const int *jpeg_natural_order_start, int Sl, int Al,
@@ -156,7 +159,7 @@ jsimd_h2v1_merged_upsample(j_decompress_ptr cinfo, JSAMPIMAGE input_buf, JDIMENS
 GLOBAL(int)
 jsimd_can_convsamp(void)
 {
-  return 0;
+  return DCTSIZE == 8 && BITS_IN_JSAMPLE == 8 && sizeof(DCTELEM) == 2;
 }
 
 GLOBAL(int)
@@ -168,6 +171,7 @@ jsimd_can_convsamp_float(void)
 GLOBAL(void)
 jsimd_convsamp(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace)
 {
+  jsimd_convsamp_wasm(sample_data, start_col, workspace);
 }
 
 GLOBAL(void)
@@ -178,7 +182,7 @@ jsimd_convsamp_float(JSAMPARRAY sample_data, JDIMENSION start_col, FAST_FLOAT *w
 GLOBAL(int)
 jsimd_can_fdct_islow(void)
 {
-  return 0;
+  return DCTSIZE == 8 && sizeof(DCTELEM) == 2;
 }
 
 GLOBAL(int)
@@ -196,6 +200,7 @@ jsimd_can_fdct_float(void)
 GLOBAL(void)
 jsimd_fdct_islow(DCTELEM *data)
 {
+  jsimd_fdct_islow_wasm(data);
 }
 
 GLOBAL(void)
@@ -211,7 +216,7 @@ jsimd_fdct_float(FAST_FLOAT *data)
 GLOBAL(int)
 jsimd_can_quantize(void)
 {
-  return 0;
+  return DCTSIZE == 8 && sizeof(JCOEF) == 2 && sizeof(DCTELEM) == 2;
 }
 
 GLOBAL(int)
@@ -223,6 +228,7 @@ jsimd_can_quantize_float(void)
 GLOBAL(void)
 jsimd_quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
 {
+  jsimd_quantize_wasm(coef_block, divisors, workspace);
 }
 
 GLOBAL(void)
