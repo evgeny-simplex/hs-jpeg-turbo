@@ -122,10 +122,10 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
-const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   uint32_t canvas_width, canvas_height;
-  const char *error = tiff_pixels(data, size, image, &canvas_width, &canvas_height);
+  const char *error = tiff_pixels(size, image, &canvas_width, &canvas_height);
 
   if (!error)
     error = check_size(width, height, canvas_width, canvas_height);

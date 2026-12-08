@@ -132,10 +132,6 @@ withSource source action = case source of
     where
       readInput _ offset destination size = either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (inputRead offset destination $ fromIntegral size)
 
-sourceBytes :: Source -> Maybe ByteString
-sourceBytes = \case
-  Bytes bytes -> Just bytes
-  Reader _ -> Nothing
 
 data Playback = Still | Animation
   deriving (Eq, Show)
@@ -200,7 +196,7 @@ decodeSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSi
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
             checkStatus session decodeStatus
-            ExceptT $ readImage imageHeader (width', height') (sourceBytes source) image
+            ExceptT $ readImage imageHeader (width', height') image
         counted <- if session == nullPtr then pure 0 else sandboxIterations session
         pure Counted {decoded = result, iterations = counted}
 
@@ -245,7 +241,7 @@ openFramesSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outp
           Frames
             { framesHeader = imageHeader
             , framesAlpha = alpha /= 0
-            , framesMetadata = imageMetadata format (sourceBytes source) icc tiff
+            , framesMetadata = imageMetadata icc tiff
             , framesPlayback
             , framesSize
             , framesSession
@@ -377,8 +373,8 @@ readHeader header = do
     #{const FORMAT_TIFF} -> Right $ imageHeader TIFF
     _ -> Left "invalid sandbox output"
 
-readImage :: ImageHeader -> (Int, Int) -> Maybe ByteString -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
-readImage header@ImageHeader {format} (width, height) input image = do
+readImage :: ImageHeader -> (Int, Int) -> Ptr () -> IO (Either String (ImageHeader, DynamicImage, Metadata))
+readImage header (width, height) image = do
   pixels <- #{peek sandbox_image, pixels} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
   icc <- peekBytes image #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
@@ -389,7 +385,7 @@ readImage header@ImageHeader {format} (width, height) input image = do
         #{const LAYOUT_RGBA8} -> Right (4, ImageRGBA8 . Image width height)
         #{const LAYOUT_CMYK8} -> Right (4, ImageCMYK8 . Image width height)
         _ -> Left "invalid sandbox output"
-      metadata = imageMetadata format input icc tiff
+      metadata = imageMetadata icc tiff
   forM pixelLayout \(channels, dynamic) -> do
     let pixelBytes = width * height * channels
     samples <- MV.unsafeNew pixelBytes
@@ -404,13 +400,8 @@ peekBytes record peekAddress peekSize = do
     then pure Nothing
     else Just <$> B.packCStringLen (castPtr address, fromIntegral size)
 
-imageMetadata :: ImageFormat -> Maybe ByteString -> Maybe ByteString -> Maybe ByteString -> Metadata
-imageMetadata format input icc tiff = Metadata {iccProfile = icc, exif}
-  where
-    exif = case format of
-      JPEG -> jpegExif =<< input
-      TIFF -> input
-      _ -> tiff
+imageMetadata :: Maybe ByteString -> Maybe ByteString -> Metadata
+imageMetadata icc tiff = Metadata {iccProfile = icc, exif = tiff}
 
 jpegExif :: ByteString -> Maybe ByteString
 jpegExif input = listToMaybe [B.drop 6 segment | (0xE1, segment) <- jpegSegments $ B.drop 2 input, "Exif\0\0" `B.isPrefixOf` segment]

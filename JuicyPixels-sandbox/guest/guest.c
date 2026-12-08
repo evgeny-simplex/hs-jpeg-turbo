@@ -67,7 +67,16 @@ static char message[256];
 
 static volatile uint32_t sink;
 
+static uint8_t *whole;
+
 #define ADDRESS(p) ((uint32_t)(uintptr_t)(p))
+
+__attribute__((import_module("env"), import_name("read"))) uint32_t host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
+
+int input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
+{
+  return host_read(offset, bytes, size) != 0;
+}
 
 const char *guest_message(const char *text)
 {
@@ -92,69 +101,80 @@ static uint32_t image_format(const uint8_t *data, size_t size)
   return 0;
 }
 
-__attribute__((export_name("input"))) uint32_t guest_input(uint32_t size)
+static const char *read_whole(size_t size)
 {
-  return ADDRESS(malloc(size ? size : 1));
+  if (!(whole = malloc(size ? size : 1)))
+    return "image is too large";
+  return size && input_read(0, whole, (uint32_t)size) ? "input read error" : NULL;
 }
 
-__attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t data, uint32_t size)
+__attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
 {
-  const uint8_t *bytes = (const uint8_t *)(uintptr_t)data;
-  const char *error;
+  uint8_t signature[12] = {0};
+  const uint32_t length = size < sizeof(signature) ? size : sizeof(signature);
+  const char *error = NULL;
 
-  header.format = image_format(bytes, size);
+  header.format = 0;
   header.width = header.height = 0;
   header.frames = header.loops = 1;
-  switch (header.format) {
-  case FORMAT_JPEG:
-    error = jpeg_header(bytes, size, &header.width, &header.height);
-    break;
-  case FORMAT_PNG:
-    error = png_header(bytes, size, &header.width, &header.height);
-    break;
-  case FORMAT_WEBP:
-    error = webp_header(bytes, size, &header.width, &header.height, &header.frames, &header.loops);
-    break;
-  case FORMAT_GIF:
-    error = gif_header(bytes, size, &header.width, &header.height, &header.frames, &header.loops);
-    break;
-  case FORMAT_BMP:
-    error = bmp_header(bytes, size, &header.width, &header.height);
-    break;
-  case FORMAT_TIFF:
-    error = tiff_header(bytes, size, &header.width, &header.height);
-    break;
-  default:
-    error = "unsupported image format";
+  if (length && input_read(0, signature, length))
+    error = "input read error";
+  else
+    header.format = image_format(signature, length);
+  if (!error && (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP))
+    error = read_whole(size);
+  if (!error) {
+    switch (header.format) {
+    case FORMAT_JPEG:
+      error = jpeg_header(size, &header.width, &header.height);
+      break;
+    case FORMAT_PNG:
+      error = png_header(size, &header.width, &header.height);
+      break;
+    case FORMAT_WEBP:
+      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
+      break;
+    case FORMAT_GIF:
+      error = gif_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
+      break;
+    case FORMAT_BMP:
+      error = bmp_header(whole, size, &header.width, &header.height);
+      break;
+    case FORMAT_TIFF:
+      error = tiff_header(size, &header.width, &header.height);
+      break;
+    default:
+      error = "unsupported image format";
+    }
   }
   header.message = ADDRESS(error);
   return ADDRESS(&header);
 }
 
-static const char *decode_image(const uint8_t *bytes, size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
+static const char *decode_image(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
 {
-  switch (image_format(bytes, size)) {
+  switch (header.format) {
   case FORMAT_JPEG:
-    return jpeg_decode(bytes, size, width, height, memory_mb, four_channels, image);
+    return jpeg_decode(size, width, height, memory_mb, four_channels, image);
   case FORMAT_PNG:
-    return png_decode(bytes, size, width, height, four_channels, image);
+    return png_decode(size, width, height, four_channels, image);
   case FORMAT_WEBP:
-    return webp_decode(bytes, size, width, height, four_channels, image);
+    return webp_decode(whole, size, width, height, four_channels, image);
   case FORMAT_GIF:
-    return gif_decode(bytes, size, width, height, four_channels, image);
+    return gif_decode(whole, size, width, height, four_channels, image);
   case FORMAT_BMP:
-    return bmp_decode(bytes, size, width, height, four_channels, image);
+    return bmp_decode(whole, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(bytes, size, width, height, four_channels, image);
+    return tiff_decode(size, width, height, four_channels, image);
   default:
     return "unsupported image format";
   }
 }
 
-__attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t data, uint32_t size, uint32_t width, uint32_t height, uint32_t memory_mb)
+__attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t size, uint32_t width, uint32_t height, uint32_t memory_mb)
 {
   Image image = {0};
-  const char *error = decode_image((const uint8_t *)(uintptr_t)data, size, width, height, memory_mb, 0, &image);
+  const char *error = decode_image(size, width, height, memory_mb, 0, &image);
 
   output.message = ADDRESS(error);
   output.width = width;
@@ -168,19 +188,19 @@ __attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t data, uint
   return ADDRESS(&output);
 }
 
-__attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32_t size, uint32_t width, uint32_t height, uint32_t memory_mb,
-                                                           uint32_t playback)
+__attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32_t width, uint32_t height, uint32_t memory_mb, uint32_t playback)
 {
-  const uint8_t *bytes = (const uint8_t *)(uintptr_t)data;
   Image image = {0};
   const char *error;
 
   if (playback == PLAYBACK_STILL) {
-    error = decode_image(bytes, size, width, height, memory_mb, 1, &image);
+    error = decode_image(size, width, height, memory_mb, 1, &image);
     if (!error)
       frames_still(&image, width, height);
+  } else if (!whole) {
+    error = "unsupported animation";
   } else {
-    error = frames_animate(bytes, size, image_format(bytes, size), width, height, header.frames, &image);
+    error = frames_animate(whole, size, header.format, width, height, header.frames, &image);
   }
   start.message = ADDRESS(error);
   start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
@@ -193,10 +213,9 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t data, uint32
   return ADDRESS(&start);
 }
 
-__attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, uint32_t size, uint32_t max_side, uint32_t options, uint32_t memory_mb,
-                                                               uint32_t count, uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
+__attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, uint32_t max_side, uint32_t options, uint32_t memory_mb, uint32_t count,
+                                                               uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
 {
-  const uint8_t *bytes = (const uint8_t *)(uintptr_t)data;
   const uint32_t requests[SANDBOX_MAX_PREPARED] = {request0, request1}, max_sizes[SANDBOX_MAX_PREPARED] = {max_size0, max_size1};
   PreparedImage images[SANDBOX_MAX_PREPARED] = {{0}};
   const char *errors[SANDBOX_MAX_PREPARED] = {NULL};
@@ -209,9 +228,9 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t data, ui
     error = "invalid prepare options";
   else if (!(error = prepare_size(header.format, header.width, header.height, max_side, (options & PREPARE_FITTED) != 0, memory_mb, &decode_width,
                                   &decode_height, &display_width, &display_height)) &&
-           !(error = decode_image(bytes, size, decode_width, decode_height, memory_mb, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.format, bytes, size, (options & PREPARE_SQUARE) != 0,
-                          count, requests, max_sizes, images, errors);
+           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image)))
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (options & PREPARE_SQUARE) != 0, count, requests, max_sizes,
+                          images, errors);
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {

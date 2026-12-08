@@ -164,12 +164,20 @@ static void decode(const uint8_t *data, size_t size, const Request *request, Res
   sandbox_close(open_and_decode(data, size, request, call_limits(sandbox_now_ns()), r));
 }
 #else
+static const uint8_t *native_input;
+
 const char *guest_message(const char *text)
 {
   static char message[SANDBOX_MESSAGE_SIZE];
 
   strncpy(message, text, sizeof(message) - 1);
   return message;
+}
+
+int input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
+{
+  memcpy(bytes, native_input + offset, size);
+  return 0;
 }
 
 static uint32_t image_format(const uint8_t *data, size_t size)
@@ -194,11 +202,12 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
   uint32_t loops;
 
   *frames = 1;
+  native_input = data;
   switch (format) {
   case FORMAT_JPEG:
-    return jpeg_header(data, size, width, height);
+    return jpeg_header(size, width, height);
   case FORMAT_PNG:
-    return png_header(data, size, width, height);
+    return png_header(size, width, height);
   case FORMAT_WEBP:
     return webp_header(data, size, width, height, frames, &loops);
   case FORMAT_GIF:
@@ -206,7 +215,7 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
   case FORMAT_BMP:
     return bmp_header(data, size, width, height);
   case FORMAT_TIFF:
-    return tiff_header(data, size, width, height);
+    return tiff_header(size, width, height);
   default:
     return "unsupported image format";
   }
@@ -214,17 +223,18 @@ static const char *native_header(uint32_t format, const uint8_t *data, size_t si
 
 static const char *native_decode(uint32_t format, const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
+  native_input = data;
   switch (format) {
   case FORMAT_JPEG:
-    return jpeg_decode(data, size, width, height, (uint32_t)(limits.memory_limit >> 20), four_channels, image);
+    return jpeg_decode(size, width, height, (uint32_t)(limits.memory_limit >> 20), four_channels, image);
   case FORMAT_PNG:
-    return png_decode(data, size, width, height, four_channels, image);
+    return png_decode(size, width, height, four_channels, image);
   case FORMAT_GIF:
     return gif_decode(data, size, width, height, four_channels, image);
   case FORMAT_BMP:
     return bmp_decode(data, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(data, size, width, height, four_channels, image);
+    return tiff_decode(size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }
@@ -582,8 +592,8 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
       !(error = prepare_size(r->format, r->image_width, r->image_height, p->max_side, (p->options & PREPARE_FITTED) != 0, (uint32_t)(limits.memory_limit >> 20),
                              &decode_width, &decode_height, &display_width, &display_height)) &&
       !(error = native_decode(r->format, data, size, decode_width, decode_height, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, r->format, data, size, (p->options & PREPARE_SQUARE) != 0, 1,
-                          &p->request, &p->max_size, &prepared, &output_error);
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (p->options & PREPARE_SQUARE) != 0, 1, &p->request,
+                          &p->max_size, &prepared, &output_error);
   if (!error)
     error = output_error;
   if (error) {

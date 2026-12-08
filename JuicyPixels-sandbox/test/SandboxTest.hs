@@ -527,7 +527,7 @@ unit_tiffMetadata = do
       integers = tiffFile LittleEndian strips (rgbTags <> [profileTag profile]) [B.pack rgbSamples]
       floats = tiffFile LittleEndian strips (floatTags (3, 2) [32, 32, 32] 2 <> [profileTag profile]) [float32Samples LittleEndian $ map ((/ 255) . fromIntegral) rgbSamples]
   forM_ [integers, floats] \tiff -> do
-    let expected = Metadata (Just profile) (Just tiff)
+    let expected = Metadata (Just profile) (Just $ tiffFirstDirectory tiff)
     sandboxedWith defaultLimits Right tiff >>= (@?= Right expected) . fmap snd
     frames <- either assertFailure pure =<< openFrames (options defaultLimits Right) (const Still) tiff
     framesMetadata frames @?= expected
@@ -1711,6 +1711,14 @@ craftedTiffs =
     aligned n codes = let stream = concat codes in msbFirst $ map (== '1') $ stream <> replicate (negate (length stream) `mod` n) '0'
     group3 = foldl' (\stream (tag, codes) -> stream <> replicate ((4 - length stream) `mod` 8) '0' <> endOfLine <> tag <> concat codes) "" $ zip ["1", "0", "0"] $ take 1 faxRuns <> drop 1 faxModes
     group4 = concatMap concat (faxModes <> replicate 13 [vertical, vertical, vertical]) <> endOfLine <> endOfLine
+
+tiffFirstDirectory :: ByteString -> ByteString
+tiffFirstDirectory tiff = B.take 4 tiff <> offset 4 8 <> B.take (2 + 12 * field 2 directory) (B.drop directory tiff) <> B.replicate 4 0
+  where
+    littleEndian = B.take 2 tiff == "II"
+    offset = if littleEndian then le else be
+    directory = field 4 4
+    field n at = foldl' (\a b -> a * 256 + fromIntegral b) 0 $ B.unpack $ (if littleEndian then B.reverse else id) $ B.take n $ B.drop at tiff
 
 tiffFile :: ByteOrder -> (Int, Int) -> [(Int, Int, [Int])] -> [ByteString] -> ByteString
 tiffFile order (offsetsTag, countsTag) entries chunks = header <> B.concat chunks <> field 2 (length tags) <> foldMap fst ifd <> field 4 0 <> foldMap snd ifd

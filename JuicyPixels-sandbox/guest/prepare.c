@@ -251,31 +251,6 @@ static int exif_orientation(const uint8_t *tiff, size_t size)
   return 1;
 }
 
-static void jpeg_exif(const uint8_t *data, size_t size, const uint8_t **exif, size_t *exif_size)
-{
-  size_t at = 2, len;
-  uint8_t marker;
-
-  *exif = NULL;
-  *exif_size = 0;
-  while (at <= size && size - at >= 4 && data[at] == 0xFF && (marker = data[at + 1]) != 0xDA) {
-    len = (size_t)data[at + 2] * 256 + data[at + 3];
-    if (marker == 0xE1) {
-      size_t start = at + 4, available = size - start, n = len >= 2 ? len - 2 : 0;
-      if (n > available)
-        n = available;
-      if (n >= 6 && !memcmp(data + start, "Exif\0\0", 6)) {
-        *exif = data + start + 6;
-        *exif_size = n - 6;
-        return;
-      }
-    }
-    if (size - at < 2 + len)
-      return;
-    at += 2 + len;
-  }
-}
-
 static uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation)
 {
   const int64_t w = *width, h = *height;
@@ -862,12 +837,10 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   return NULL;
 }
 
-const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t format,
-                          const uint8_t *data, size_t size, int square, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes,
-                          PreparedImage *prepared, const char **errors)
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, uint32_t count,
+                          const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
 {
-  const uint8_t *exif = NULL;
-  size_t exif_size = 0, n;
+  size_t n;
   int orientation, p3;
   uint8_t *pixels;
   const char *error;
@@ -875,13 +848,7 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 
   if ((error = resize_to_size(image, &width, &height, display_width, display_height)))
     return error;
-  if (format == FORMAT_JPEG)
-    jpeg_exif(data, size, &exif, &exif_size);
-  else if (format == FORMAT_TIFF)
-    exif = data, exif_size = size;
-  else
-    exif = image->exif, exif_size = image->exif_size;
-  orientation = exif_orientation(exif, exif_size);
+  orientation = exif_orientation(image->exif, image->exif_size);
   n = channels(image->layout);
   if (orientation >= 2 && orientation <= 8) {
     if (!(pixels = orient(image->pixels, &width, &height, n, orientation)))

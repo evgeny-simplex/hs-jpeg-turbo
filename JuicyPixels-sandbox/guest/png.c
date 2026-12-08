@@ -10,23 +10,41 @@ static const char *spng_error(int rc)
   return guest_message(spng_strerror(rc));
 }
 
-static const char *open_decoder(const uint8_t *data, size_t size, spng_ctx **ctx, struct spng_ihdr *ihdr)
+typedef struct {
+  uint64_t offset, size;
+} Stream;
+
+static int read_stream(spng_ctx *ctx, void *user, void *destination, size_t length)
+{
+  Stream *stream = user;
+
+  (void)ctx;
+  if (stream->offset >= stream->size || length > stream->size - stream->offset)
+    return SPNG_IO_EOF;
+  if (input_read(stream->offset, destination, (uint32_t)length))
+    return SPNG_IO_ERROR;
+  stream->offset += length;
+  return 0;
+}
+
+static const char *open_decoder(Stream *stream, spng_ctx **ctx, struct spng_ihdr *ihdr)
 {
   int rc;
 
   if (!(*ctx = spng_ctx_new(0)))
     return "out of memory";
-  if ((rc = spng_set_png_buffer(*ctx, data, size)) || (rc = spng_set_image_limits(*ctx, SANDBOX_MAX_SIDE, SANDBOX_MAX_SIDE)) ||
+  if ((rc = spng_set_png_stream(*ctx, read_stream, stream)) || (rc = spng_set_image_limits(*ctx, SANDBOX_MAX_SIDE, SANDBOX_MAX_SIDE)) ||
       (rc = spng_set_chunk_limits(*ctx, 64 * 1048576, 64 * 1048576)) || (rc = spng_get_ihdr(*ctx, ihdr)))
     return spng_error(rc);
   return NULL;
 }
 
-const char *png_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height)
+const char *png_header(size_t size, uint32_t *width, uint32_t *height)
 {
+  Stream stream = {0, size};
   spng_ctx *ctx;
   struct spng_ihdr ihdr;
-  const char *error = open_decoder(data, size, &ctx, &ihdr);
+  const char *error = open_decoder(&stream, &ctx, &ihdr);
 
   if (!error) {
     *width = ihdr.width;
@@ -47,15 +65,16 @@ static void read_icc_profile(const struct spng_iccp *iccp, Image *image)
   image->icc_size = iccp->profile_len;
 }
 
-const char *png_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
+  Stream stream = {0, size};
   spng_ctx *ctx;
   struct spng_ihdr ihdr;
   struct spng_trns trns;
   struct spng_iccp iccp = {0};
   int rc, alpha, format;
   size_t channels;
-  const char *error = open_decoder(data, size, &ctx, &ihdr);
+  const char *error = open_decoder(&stream, &ctx, &ihdr);
 
   if (!error && (width < 1 || width > ihdr.width || height < 1 || height > ihdr.height))
     error = "invalid decode options";

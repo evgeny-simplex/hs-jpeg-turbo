@@ -9,7 +9,6 @@
 #include "zlib.h"
 
 typedef struct {
-  const uint8_t *data;
   uint64_t size;
   uint64_t offset;
 } Input;
@@ -217,8 +216,8 @@ static tmsize_t read_input(thandle_t handle, void *buffer, tmsize_t size)
 
   if (count > (uint64_t)size)
     count = (uint64_t)size;
-  if (count)
-    memcpy(buffer, input->data + input->offset, (size_t)count);
+  if (count > UINT32_MAX || (count && input_read(input->offset, buffer, (uint32_t)count)))
+    return -1;
   input->offset += count;
   return (tmsize_t)count;
 }
@@ -252,11 +251,48 @@ static toff_t input_size(thandle_t handle)
 
 static int map_input(thandle_t handle, void **base, toff_t *size)
 {
-  Input *input = handle;
+  (void)handle;
+  (void)base;
+  (void)size;
+  return 0;
+}
 
-  *base = (void *)input->data;
-  *size = input->size;
-  return 1;
+static uint64_t unsigned_at(const uint8_t *bytes, int n, int little_endian)
+{
+  uint64_t value = 0;
+  int i;
+
+  for (i = 0; i < n; i++)
+    value = value << 8 | bytes[little_endian ? n - 1 - i : i];
+  return value;
+}
+
+static void read_first_directory(uint64_t size, Image *image)
+{
+  uint8_t header[8], count[2], *exif;
+  uint64_t directory, length;
+  int little_endian;
+
+  if (size < 8 || input_read(0, header, 8))
+    return;
+  little_endian = header[0] == 'I';
+  directory = unsigned_at(header + 4, 4, little_endian);
+  if (directory > size || size - directory < 2 || input_read(directory, count, 2))
+    return;
+  length = 2 + 12 * unsigned_at(count, 2, little_endian);
+  if (length > size - directory || !(exif = malloc(8 + length + 4)))
+    return;
+  memcpy(exif, header, 4);
+  exif[4] = little_endian ? 8 : 0;
+  exif[5] = exif[6] = 0;
+  exif[7] = little_endian ? 0 : 8;
+  if (input_read(directory, exif + 8, (uint32_t)length)) {
+    free(exif);
+    return;
+  }
+  memset(exif + 8 + length, 0, 4);
+  image->exif = exif;
+  image->exif_size = 8 + length + 4;
 }
 
 static const char *failure(void)
@@ -323,9 +359,9 @@ static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t
   return NULL;
 }
 
-const char *tiff_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height)
+const char *tiff_header(size_t size, uint32_t *width, uint32_t *height)
 {
-  Input input = {data, size, 0};
+  Input input = {size, 0};
   TIFF *tif;
   const char *error = open_tiff(&input, &tif, width, height);
 
@@ -574,9 +610,9 @@ static const char *float_pixels(TIFF *tif, Image *image, uint32_t width, uint32_
   return NULL;
 }
 
-const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height)
+const char *tiff_pixels(size_t size, Image *image, uint32_t *width, uint32_t *height)
 {
-  Input input = {data, size, 0};
+  Input input = {size, 0};
   TIFF *tif;
   const char *error = open_tiff(&input, &tif, width, height);
 
@@ -584,7 +620,9 @@ const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t
     error = has_float_samples(tif) ? float_pixels(tif, image, *width, *height) : rgba_pixels(tif, image, *width, *height);
   if (tif)
     TIFFClose(tif);
-  if (!error)
+  if (!error) {
+    read_first_directory(size, image);
     colour_convert(image, (size_t)*width * *height);
+  }
   return error;
 }

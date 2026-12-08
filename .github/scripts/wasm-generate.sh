@@ -83,6 +83,7 @@ sort > "$work/expected-imports.txt" <<EOF
 env.copy
 env.fill
 env.memory
+env.read
 env.refuel
 wasi_snapshot_preview1.clock_time_get
 wasi_snapshot_preview1.fd_close
