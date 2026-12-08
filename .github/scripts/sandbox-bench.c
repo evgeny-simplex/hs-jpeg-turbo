@@ -13,10 +13,20 @@
 typedef struct {
   uint8_t *pixels, *icc, *exif;
   uint32_t format, image_width, image_height, width, height, channels, icc_size, exif_size, duration;
-  uint64_t iterations, memory;
+  uint64_t iterations, memory, hash;
   int status;
   char message[SANDBOX_MESSAGE_SIZE];
 } Result;
+
+static uint64_t fnv1a(const uint8_t *bytes, size_t size)
+{
+  uint64_t h = 14695981039346656037ull;
+  size_t i;
+
+  for (i = 0; i < size; i++)
+    h = (h ^ bytes[i]) * 1099511628211ull;
+  return h;
+}
 
 typedef struct {
   uint32_t max_side, width, height;
@@ -567,6 +577,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
       strncpy(r->message, prepared.message, SANDBOX_MESSAGE_SIZE - 1);
     } else if (r->status == 0) {
       r->width = prepared.size;
+      r->hash = fnv1a(prepared.bytes, prepared.size);
     }
   }
   if (session) {
@@ -600,6 +611,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
     strncpy(r->message, error, SANDBOX_MESSAGE_SIZE - 1);
   } else {
     r->width = (uint32_t)prepared.size;
+    r->hash = fnv1a(prepared.bytes, prepared.size);
   }
   free(prepared.bytes);
   free(image.pixels);
@@ -623,9 +635,9 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
       times[i] = (double)(sandbox_now_ns() - start);
     }
     qsort(times, repeat, sizeof(double), compare_doubles);
-    printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
-           r.image_width, r.image_height, size, times[0], times[repeat / 2], (unsigned long long)r.memory, (unsigned long long)r.iterations, r.width, r.status,
-           r.message);
+    printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\t%u\t%d\t%s\t%016llx\n", base_name(paths[k]), p->max_side, p->options, p->max_size,
+           r.format, r.image_width, r.image_height, size, times[0], times[repeat / 2], (unsigned long long)r.memory, (unsigned long long)r.iterations, r.width,
+           r.status, r.message, (unsigned long long)r.hash);
     free(data);
   }
   free(times);

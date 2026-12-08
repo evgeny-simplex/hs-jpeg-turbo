@@ -1,0 +1,99 @@
+name: speed-simd
+
+on:
+  push:
+    branches:
+      - ep/speed-simd-measure
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  steps:
+    name: modules of each step on one runner and a profile of the last, ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64
+            os: ubuntu-24.04
+          - platform: Linux aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48107589698
+          github-token: ${{ github.token }}
+
+      - name: Install clang and perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+
+      - name: Time each module
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: bash .github/scripts/speed-steps.sh "$RUNNER_TEMP/steps" $(cat .github/speed-simd-commits.txt)
+
+      - name: Profile the last module
+        run: bash .github/scripts/speed-profile.sh "$RUNNER_TEMP/profile" "$(tail -1 .github/speed-simd-commits.txt)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: steps-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/steps/*.txt
+            ${{ runner.temp }}/steps/*.tsv
+            ${{ runner.temp }}/profile
+
+  gate:
+    name: gate, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+          - os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - run: cabal build --enable-tests JuicyPixels-sandbox:test:JuicyPixels-sandbox-test
+
+      - name: Compare the prepared pictures with master's pipeline and time them, with no other test running
+        run: cabal test --enable-tests --test-show-details=direct --test-options='-p prepareSameAsReference -j 1' JuicyPixels-sandbox
