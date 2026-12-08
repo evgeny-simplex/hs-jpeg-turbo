@@ -265,7 +265,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/wabt-build" --target wasm2c --parallel
           cp "$RUNNER_TEMP/wabt-build/wasm2c" "$WABT/bin/wasm2c"
 
-      - name: Compile the decoders to WebAssembly, add budget checks and translate them to C
+      - name: Compile the decoders to WebAssembly, add the call depth counter and translate them to C
         run: bash .github/scripts/wasm-generate.sh
 
       - uses: actions/upload-artifact@v4
@@ -359,7 +359,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-18 libclang-rt-18-dev
 
-      - name: Decode truncated and changed images and animations, and stop decodes and loops by the deadline, the budget and the call depth, in the sandbox with address and undefined behaviour sanitizers
+      - name: Decode truncated and changed images and animations, and stop decodes, loops and recursion by the deadline and the call depth, in the sandbox with address and undefined behaviour sanitizers
         env:
           CC: clang-18
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures

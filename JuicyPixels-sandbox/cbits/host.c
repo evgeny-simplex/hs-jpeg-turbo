@@ -23,17 +23,11 @@
 #define FRAME_SIZE 20
 #define PREPARED_OUTPUT_SIZE 16
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
-#define MAX_PREPARED_SIDE 4320
-#define PREPARE_RATE (1ull << 15)
-#define PREPARE_BASE (1ull << 26)
-#define MAX_RATE (1ull << 32)
 #define MAX_METADATA (64u << 20)
 #define MAX_SIDE 65535
 #define MAX_OUTPUT_PIXELS ((1u << 30) - 1)
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
-#define BULK_CHUNK (1u << 16)
-#define BULK_BYTES_PER_ITERATION_BITS 8
 #define INTERRUPT_INTERVAL_NS 50000000u
 #ifdef __APPLE__
 #define DEADLINE_SIGNAL SIGUSR1
@@ -43,12 +37,7 @@
 
 struct w2c_env {
   wasm_rt_memory_t memory;
-  uint64_t remaining;
-  uint64_t granted;
-  uint64_t charged;
   uint64_t deadline_ns;
-  uint32_t interval;
-  uint32_t refuels;
   int stopped;
 };
 
@@ -71,8 +60,6 @@ struct sandbox {
   void *context;
   uint32_t size;
   uint32_t memory_mb;
-  uint64_t budget_base;
-  uint64_t budget_per_byte;
   sandbox_header header;
   uint32_t frame_width;
   uint32_t frame_height;
@@ -180,17 +167,12 @@ static void stop(struct w2c_env *env, int reason)
   wasm_rt_trap(WASM_RT_TRAP_UNREACHABLE);
 }
 
-static void stop_if_expired(sandbox *session)
-{
-  if (session->expired)
-    stop(&session->env, SANDBOX_DEADLINE);
-}
-
 static void enter_module(sandbox *session)
 {
   session->in_module = 1;
   atomic_signal_fence(memory_order_seq_cst);
-  stop_if_expired(session);
+  if (session->expired)
+    stop(&session->env, SANDBOX_DEADLINE);
 }
 
 void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements)
@@ -224,112 +206,14 @@ uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
   return pages;
 }
 
-uint32_t w2c_env_refuel(struct w2c_env *env)
-{
-  sandbox *session = (sandbox *)env;
-  uint64_t grant = env->interval;
-
-  leave_module(session);
-  if (env->remaining == 0)
-    stop(env, SANDBOX_BUDGET);
-  if (grant > env->remaining)
-    grant = env->remaining;
-  env->remaining -= grant;
-  env->granted += grant;
-  env->refuels++;
-  enter_module(session);
-  return (uint32_t)grant;
-}
-
-static uint8_t *bulk_range(struct w2c_env *env, uint32_t offset, uint32_t length)
-{
-  if ((uint64_t)offset + length > env->memory.size)
-    wasm_rt_trap(WASM_RT_TRAP_OOB);
-  return env->memory.data + offset;
-}
-
-static void reclaim_grant(struct w2c_env *env)
-{
-  uint32_t *counter = w2c_image_fuel(&((sandbox *)env)->instance);
-  const int64_t unspent = (int32_t)*counter;
-
-  if (unspent > 0) {
-    env->remaining += (uint64_t)unspent;
-    env->granted -= (uint64_t)unspent;
-    *counter = 0;
-  }
-}
-
-static void charge_bulk(struct w2c_env *env, uint32_t length)
-{
-  const uint64_t iterations = length >> BULK_BYTES_PER_ITERATION_BITS;
-
-  if (env->remaining < iterations)
-    reclaim_grant(env);
-  if (env->remaining < iterations)
-    stop(env, SANDBOX_BUDGET);
-  env->remaining -= iterations;
-  env->charged += iterations;
-}
-
-void w2c_env_fill(struct w2c_env *env, uint32_t destination, uint32_t value, uint32_t length)
-{
-  sandbox *session = (sandbox *)env;
-  uint8_t *d;
-
-  leave_module(session);
-  d = bulk_range(env, destination, length);
-  charge_bulk(env, length);
-  while (length > BULK_CHUNK) {
-    memset(d, (int)value, BULK_CHUNK);
-    d += BULK_CHUNK;
-    length -= BULK_CHUNK;
-    stop_if_expired(session);
-  }
-  memset(d, (int)value, length);
-  enter_module(session);
-}
-
-void w2c_env_copy(struct w2c_env *env, uint32_t destination, uint32_t source, uint32_t length)
-{
-  sandbox *session = (sandbox *)env;
-  uint8_t *d, *s;
-
-  leave_module(session);
-  d = bulk_range(env, destination, length);
-  s = bulk_range(env, source, length);
-  charge_bulk(env, length);
-  if (d <= s) {
-    while (length > BULK_CHUNK) {
-      memmove(d, s, BULK_CHUNK);
-      d += BULK_CHUNK;
-      s += BULK_CHUNK;
-      length -= BULK_CHUNK;
-      stop_if_expired(session);
-    }
-    memmove(d, s, length);
-  } else {
-    while (length > BULK_CHUNK) {
-      length -= BULK_CHUNK;
-      memmove(d + length, s + length, BULK_CHUNK);
-      stop_if_expired(session);
-    }
-    memmove(d, s, length);
-  }
-  enter_module(session);
-}
-
 void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
 {
   sandbox *session = (sandbox *)env;
-  uint8_t *d;
 
   leave_module(session);
-  d = bulk_range(env, destination, length);
-  if (offset > session->size || length > session->size - offset)
+  if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
-  charge_bulk(env, length);
-  if (length && (!session->reader || session->reader(session->context, offset, d, length)))
+  if (length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length)))
     stop(env, SANDBOX_INPUT);
   enter_module(session);
 }
@@ -458,9 +342,6 @@ static int copy_guest_message(sandbox *session, uint32_t address)
 static int failure(sandbox *session, int status)
 {
   switch (status) {
-  case SANDBOX_BUDGET:
-    set_message(session, "budget exceeded");
-    break;
   case SANDBOX_DEADLINE:
     set_message(session, "deadline exceeded");
     break;
@@ -824,13 +705,6 @@ static int guarded(sandbox *session, Call call, void *argument)
   return status;
 }
 
-static uint64_t add_product(uint64_t sum, uint64_t rate, uint64_t count)
-{
-  const uint64_t product = rate && count > UINT64_MAX / rate ? UINT64_MAX : rate * count;
-
-  return product > UINT64_MAX - sum ? UINT64_MAX : sum + product;
-}
-
 static void instantiate(sandbox *session, void *argument)
 {
   (void)argument;
@@ -846,17 +720,12 @@ static int start(const sandbox_limits *limits, size_t size, sandbox **result)
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages < wasm2c_image_min_env_memory || max_pages > wasm2c_image_max_env_memory || limits->check_interval < 1 ||
-      limits->check_interval > SANDBOX_MAX_INTERVAL || limits->budget_per_byte > MAX_RATE || limits->memory_limit > PTRDIFF_MAX)
+  if (size > UINT32_MAX || max_pages < wasm2c_image_min_env_memory || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX)
     return SANDBOX_INVALID_ARGUMENT;
   if (!init_key() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
-  session->budget_base = limits->budget_base;
-  session->budget_per_byte = limits->budget_per_byte;
-  session->env.remaining = add_product(limits->budget_base, limits->budget_per_byte, size);
   session->env.deadline_ns = limits->deadline_ns;
-  session->env.interval = limits->check_interval;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
   session->size = (uint32_t)size;
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
@@ -990,18 +859,16 @@ static int read_output(sandbox *session, uint32_t address, uint32_t width, uint3
   return 0;
 }
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t budget_per_pixel, sandbox_image *image)
+int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, sandbox_image *image)
 {
   Decode call = {width, height, 0};
-  const uint64_t pixels = (uint64_t)session->header.width * session->header.height + (uint64_t)width * height;
   int status;
 
   memset(image, 0, sizeof(*image));
-  if (!session->probed || width < 1 || width > session->header.width || height < 1 || height > session->header.height || budget_per_pixel > MAX_RATE)
+  if (!session->probed || width < 1 || width > session->header.width || height < 1 || height > session->header.height)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
     return failure(session, SANDBOX_MEMORY_LIMIT);
-  session->env.remaining = add_product(session->env.remaining, budget_per_pixel, pixels);
   if ((status = guarded(session, decode, &call)) != 0)
     return status;
   return read_output(session, call.output, width, height, image);
@@ -1054,39 +921,20 @@ static int read_prepared(sandbox *session, uint32_t address, const Prepare *call
 }
 
 int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t deadline_ns,
-                    uint64_t budget_per_pixel, sandbox_prepared *prepared)
+                    sandbox_prepared *prepared)
 {
   Prepare call = {max_side, options, count, requests, 0};
-  const uint64_t pixels = (uint64_t)session->header.width * session->header.height;
-  const uint64_t fitted = session->header.format == FORMAT_PNG || pixels < (uint64_t)MAX_PREPARED_SIDE * MAX_PREPARED_SIDE
-                              ? pixels
-                              : (uint64_t)MAX_PREPARED_SIDE * MAX_PREPARED_SIDE;
   int status;
 
   if (count < 1 || count > SANDBOX_MAX_PREPARED)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   memset(prepared, 0, sizeof(*prepared) * count);
-  if (!session->probed || max_side < 1 || max_side > MAX_SIDE || (options & ~(uint32_t)(PREPARE_SQUARE | PREPARE_FITTED)) ||
-      budget_per_pixel > MAX_RATE)
+  if (!session->probed || max_side < 1 || max_side > MAX_SIDE || (options & ~(uint32_t)(PREPARE_SQUARE | PREPARE_FITTED)))
     return failure(session, SANDBOX_INVALID_ARGUMENT);
-  reclaim_grant(&session->env);
   session->env.deadline_ns = deadline_ns;
-  session->env.remaining = add_product(
-      add_product(add_product(add_product(session->budget_base, session->budget_per_byte, session->size), budget_per_pixel, 2 * pixels), PREPARE_RATE * count,
-                  fitted),
-      PREPARE_BASE, count);
   if ((status = guarded(session, prepare, &call)) != 0)
     return status;
   return read_prepared(session, call.record, &call, prepared);
-}
-
-static void limit_call(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t width, uint32_t height)
-{
-  const uint64_t pixels = (uint64_t)session->header.width * session->header.height + (uint64_t)width * height;
-
-  reclaim_grant(&session->env);
-  session->env.deadline_ns = deadline_ns;
-  session->env.remaining = add_product(add_product(session->budget_base, session->budget_per_byte, session->size), budget_per_pixel, pixels);
 }
 
 static int stop_frames(sandbox *session, int status)
@@ -1129,8 +977,7 @@ static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames
   return 0;
 }
 
-int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, uint64_t budget_per_pixel,
-                  sandbox_frames *frames)
+int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames)
 {
   Start call = {width, height, playback, 0};
   int status;
@@ -1139,11 +986,11 @@ int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t pl
   if (session->frames_failure)
     return session->frames_failure;
   if (!session->probed || session->frame_width != 0 || width < 1 || width > session->header.width || height < 1 || height > session->header.height ||
-      playback > PLAYBACK_ANIMATION || budget_per_pixel > MAX_RATE)
+      playback > PLAYBACK_ANIMATION)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
     return stop_frames(session, failure(session, SANDBOX_MEMORY_LIMIT));
-  limit_call(session, deadline_ns, budget_per_pixel, width, height);
+  session->env.deadline_ns = deadline_ns;
   status = guarded(session, start_frames, &call);
   session->reader = NULL;
   if (status != 0 || (status = read_start(session, call.record, frames)) != 0)
@@ -1202,8 +1049,7 @@ static int read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_
   return 0;
 }
 
-int sandbox_next(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t order, uint8_t *pixels, size_t row_bytes,
-                 uint32_t *duration)
+int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration)
 {
   Next call = {session->restart, 0};
   int status;
@@ -1212,9 +1058,9 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pix
   if (session->frames_failure)
     return session->frames_failure;
   if (session->frame_width == 0 || order > PIXELS_BGRA || !pixels || row_bytes < (size_t)session->frame_width * 4 ||
-      row_bytes > SIZE_MAX / session->frame_height || budget_per_pixel > MAX_RATE)
+      row_bytes > SIZE_MAX / session->frame_height)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
-  limit_call(session, deadline_ns, budget_per_pixel, session->frame_width, session->frame_height);
+  session->env.deadline_ns = deadline_ns;
   if ((status = guarded(session, next_frame, &call)) != 0 || (status = read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
     return stop_frames(session, status);
   session->restart = 0;
@@ -1240,13 +1086,6 @@ void sandbox_close(sandbox *session)
 const char *sandbox_message(const sandbox *session)
 {
   return session->message;
-}
-
-uint64_t sandbox_iterations(const sandbox *session)
-{
-  const int64_t counter = session->instantiated ? (int32_t)*w2c_image_fuel((w2c_image *)&session->instance) : 0;
-
-  return (uint64_t)((int64_t)(session->env.granted + session->env.refuels + session->env.charged) - counter);
 }
 
 uint64_t sandbox_memory_bytes(const sandbox *session)

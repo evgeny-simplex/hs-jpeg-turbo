@@ -299,7 +299,7 @@ unit_pngChunks = do
       invalidText size = ("zTXt", "Comment\0\0" <> flipLastByte (text size))
       text size = BL.toStrict $ Z.compress $ BL.replicate size 0
       flipLastByte input = flipByte (B.length input - 1) input
-      decodeUnlimited input = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {timeoutMs = 0} Right) input
+      decodeUnlimited = decodeImage (options defaultLimits {timeoutMs = 0} Right)
       pixelsAndProfile = fmap \(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)
   sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, pixels, iend]) >>= (@?= Right decodedPixels) . fmap (samples . fst)
   sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, iccp profile, pixels, iend]) >>= (@?= Right (Just profile)) . fmap (iccProfile . snd)
@@ -314,7 +314,7 @@ unit_pngProfileBeyondMemoryLimit = do
   let profile = B.replicate (4 * 1048576 - 4096) 0
       png chunks = pngFile $ [ihdr 2 2 8 0] <> chunks <> [idat (B.pack [0, 10, 20, 0, 30, 40]), iend]
       withProfile = png [iccp profile]
-      decode memory input = fmap (\(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)) . decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {memoryLimitMB = memory, timeoutMs = 0} Right) input
+      decode memory input = fmap (\(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)) <$> decodeImage (options defaultLimits {memoryLimitMB = memory, timeoutMs = 0} Right) input
   (pixels, _) <- decode 256 (png []) >>= either assertFailure pure
   outcomes <- forM [2 .. 32] \memory -> fmap (bimap (== pixels) (fmap (== profile))) <$> decode memory withProfile
   map NE.head (NE.group outcomes) @?= [Left "image is too large", Right (True, Nothing), Right (True, Just True)]
@@ -446,7 +446,7 @@ unit_webpMemory :: IO ()
 unit_webpMemory = do
   small <- webpTestFile "small_1x1.webp"
   let chunks = riff $ [vp8x 0 (1, 1)] <> replicate 1000000 (chunk "ABCD" "") <> [B.drop 12 small]
-      decode memoryMB webp = decoded <$> decodeImageCounted unlimitedBudget (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = 0} Right) webp
+      decode memoryMB = decodeImage (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = 0} Right)
       cases =
         [ (huffmanGroups 65536, "65536 Huffman groups", 256, 1024)
         , (chunks, "1000000 chunks", 16, 256)
@@ -501,8 +501,6 @@ unit_bmpLimits = do
   sandboxedWith defaultLimits Right bmp >>= assertBool "4096x2048 BMP refused within 256 MiB" . isRight
   decodeImage (options defaultLimits Right) {maxPixels = 4096 * 2048 - 1} bmp >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits {timeoutMs = 1} Right bmp >>= (@?= Left "deadline exceeded") . void
-  counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) bmp
-  void (decoded counted) @?= Left "budget exceeded"
 
 unit_tiffSameAsJuicyPixels :: IO ()
 unit_tiffSameAsJuicyPixels = forM_ juicyTiffs \(name, tiff) -> do
@@ -597,8 +595,6 @@ unit_tiffLimits = do
   sandboxedWith defaultLimits Right tiff >>= assertBool "4096x2048 TIFF refused within 256 MiB" . isRight
   decodeImage (options defaultLimits Right) {maxPixels = 4096 * 2048 - 1} tiff >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits {timeoutMs = 1} Right tiff >>= (@?= Left "deadline exceeded") . void
-  counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) tiff
-  void (decoded counted) @?= Left "budget exceeded"
 
 unit_colourProfiles :: IO ()
 unit_colourProfiles = do
@@ -666,22 +662,18 @@ unit_limits = do
   sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right progressive >>= assertBool "progressive JPEG decoded within 256 MiB" . not . isLeft
   sandboxedWith defaultLimits {timeoutMs = 1} Right png >>= (@?= Left "deadline exceeded") . void
-  counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) png
-  void (decoded counted) @?= Left "budget exceeded"
   sandboxedWith defaultLimits (\(w, h) -> Right (w + 1, h)) png >>= (@?= Left "invalid decode options") . void
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   sandboxedWith defaultLimits (\(w, h) -> Right (w - 1, h)) jpeg >>= (@?= Left "invalid decode options") . void
   decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) >>= (@?= Left "image is too large") . void
   sandboxedWith defaultLimits Right "\0\0\1\0" >>= (@?= Left "unsupported image format") . void
-  ok <- decodeImageCounted defaultBudget (options defaultLimits Right) jpeg
-  assertBool "iterations counted" $ iterations ok > 0
-  (\(header, _, _) -> header) <$> decoded ok @?= Right (ImageHeader JPEG 227 149 1 1)
+  decodeImage (options defaultLimits Right) jpeg >>= (@?= Right (ImageHeader JPEG 227 149 1 1)) . fmap (\(header, _, _) -> header)
 
 unit_traps :: IO ()
 unit_traps = do
   loadSandboxByte defaultLimits {memoryLimitMB = 16} 0 >>= (@?= Right 0)
   loadSandboxByte defaultLimits {memoryLimitMB = 16} maxBound >>= (@?= Left "sandbox trap 1")
-  treeSandbox defaultLimits {memoryLimitMB = 16} maxBound 200 >>= (@?= Left "sandbox trap 10")
+  treeSandbox defaultLimits {memoryLimitMB = 16} 200 >>= (@?= Left "sandbox trap 10")
   trapAfterFailures defaultLimits {memoryLimitMB = 16} (flipByte 32 $ pngFile [ihdr 16 16 8 0, idat (B.replicate (16 * 17) 0), iend]) >>= (@?= Left "sandbox trap 1")
 
 unit_moduleOutputChecks :: IO ()
@@ -769,25 +761,19 @@ unit_moduleOutputChecks = do
 
 unit_neverEnding :: IO ()
 unit_neverEnding = do
-  (budget, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 0} 100000000
-  budget @?= Left "budget exceeded"
-  assertBool ("budget stop after " <> show t1) $ t1 < 10
-  (deadline, t2) <- timed $ spinSandbox defaultLimits {timeoutMs = 100, checkInterval = 2 ^ (30 :: Int)} maxBound
+  (deadline, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 100}
   deadline @?= Left "deadline exceeded"
-  assertBool ("deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 0.35
-  (recursion, t3) <- timed $ treeSandbox defaultLimits {timeoutMs = 0} 1000000 30
-  recursion @?= Left "budget exceeded"
-  assertBool ("recursion stop after " <> show t3) $ t3 < 1
-  (recursionDeadline, t4) <- timed $ treeSandbox defaultLimits {timeoutMs = 100, checkInterval = 2 ^ (30 :: Int)} maxBound 30
+  assertBool ("deadline stop after " <> show t1) $ t1 >= 0.1 && t1 < 0.35
+  (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 30
   recursionDeadline @?= Left "deadline exceeded"
-  assertBool ("recursion deadline stop after " <> show t4) $ t4 >= 0.1 && t4 < 0.35
+  assertBool ("recursion deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 0.35
 
 unit_deadlinesOfConcurrentCalls :: IO ()
 unit_deadlinesOfConcurrentCalls = do
   calls <- forM [1 .. 8] \i -> do
     done <- newEmptyMVar
     let timeout = 50 * i
-    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout, checkInterval = 2 ^ (30 :: Int)} maxBound)
+    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout})
     pure done
   forM_ calls \done -> do
     (timeout, (status, t)) <- takeMVar done
@@ -806,7 +792,7 @@ unit_deadlineInReadCallback = do
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
   growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 0} 0 >>= assertBool "memory grown to 16 MiB without a deadline" . isRight
-  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 20, checkInterval = 2 ^ (30 :: Int)} (2 ^ (29 :: Int)) >>= (@?= Left "deadline exceeded")
+  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 20} (2 ^ (29 :: Int)) >>= (@?= Left "deadline exceeded")
 
 unit_concurrent :: IO ()
 unit_concurrent = do
@@ -956,13 +942,8 @@ unit_gifConformance = do
 
 unit_frameLimits :: IO ()
 unit_frameLimits = do
-  let dots = gifOf (1024, 1024) LoopingForever $ replicate 100 (gifFrame (0, 0) (1, 1) Nothing DisposalAny \_ _ -> 7) <> [gifFrame (0, 0) (1024, 1024) Nothing DisposalAny gifNoise]
-  budgeted <- either assertFailure pure =<< openFramesWithBudget unlimitedBudget {base = 500000} (options defaultLimits {timeoutMs = 0} Right) (const Animation) dots
-  small <- replicateM 100 $ readFrame budgeted PremultipliedRGBA (1024, 1024)
-  assertBool "each 1x1 frame decoded within its own budget" $ all isRight small
-  replicateM 2 (void <$> readFrame budgeted PremultipliedRGBA (1024, 1024)) >>= (@?= replicate 2 (Left "budget exceeded"))
   wide <- evaluate $ gifWiderThanCanvas 1000000
-  deadlined <- either assertFailure pure =<< openFramesWithBudget unlimitedBudget (options defaultLimits {timeoutMs = 100} Right) (const Animation) wide
+  deadlined <- either assertFailure pure =<< openFrames (options defaultLimits {timeoutMs = 100} Right) (const Animation) wide
   threadDelay 200000
   (firstFrame, t1) <- timedFrame deadlined (16, 16)
   assertBool ("the 1x1 frame decoded within its own deadline after the session's, " <> show t1 <> " s") $ isRight firstFrame
