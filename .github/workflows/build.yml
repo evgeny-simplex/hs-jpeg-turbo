@@ -671,6 +671,19 @@ jobs:
           diff <(sed -n '/^jobs:$/,$ s/^  \([a-z0-9-]*\):$/\1/p' .github/workflows/build.yml | grep -vx all-ok | sort) \
             <(python3 -I -c 'import json, os; print("\n".join(json.loads(os.environ["NEEDS"])))' | sort)
 
-      - name: Fail when a job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Fail unless every job that the run is meant to run passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          FULL: *full-run
+          SANDBOX: *sandbox-run
+        run: |
+          python3 -I - <<'PY'
+          import json, os
+          full, sandbox = os.environ["FULL"] == "true", os.environ["SANDBOX"] == "true"
+          meant = {"build-full": full, "armv7": full, "sandbox-sanitizers": full, "sandbox-fixtures": sandbox, "sandbox-macos-tiffs": sandbox, "sandbox-measure": sandbox,
+                   "sandbox-android-build": sandbox, "sandbox-android-run": sandbox, "sandbox-ios": sandbox}
+          failed = [f"{job}: {need['result']}" for job, need in json.loads(os.environ["NEEDS"]).items()
+                    if need["result"] != "success" and (meant.get(job, True) or need["result"] != "skipped")]
+          print("\n".join(failed))
+          raise SystemExit(1 if failed else 0)
+          PY
