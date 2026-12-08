@@ -6,10 +6,10 @@ import sys
 out, platform, frequency = sys.argv[1], sys.argv[2], float(sys.argv[3])
 ms_per_sample = 1000 / frequency
 
-COLUMNS = ["native", "native-c", "native-clang", "checked", "checked-O3", "checked-clang", "checked-clang-O3", "local", "local-O3", "local-clang",
-           "local-clang-O3", "loops", "loops-O3", "loops-clang", "nofuel", "guard", "local-guard", "nodepth", "bare", "grow", "local-grow",
-           "grow-clang-O3", "local-grow-clang-O3"]
-PERF = ["checked", "local", "loops", "nofuel", "guard", "nodepth", "bare"]
+COLUMNS = ["native", "native-c", "native-clang", "native-trellis", "checked", "checked-O3", "checked-clang", "checked-clang-O3", "local", "local-O3",
+           "local-clang", "local-clang-O3", "loops", "loops-O3", "loops-clang", "local-trellis", "nofuel", "guard", "local-guard", "nodepth", "bare", "grow",
+           "local-grow", "grow-clang-O3", "local-grow-clang-O3", "wabt", "wabt-grow", "wabt-grow-clang-O3", "guest-O3", "guest-O3-clang", "bitbuf"]
+PERF = ["checked", "local", "loops", "local-trellis", "bitbuf", "nofuel", "guard", "nodepth", "bare"]
 LINE = re.compile(r"^\s+([\d.]+)%\s+(?:([\d.]+)%\s+)?(\d+)\s+\[(.)\]\s+(.+?)\s*$")
 
 
@@ -48,7 +48,10 @@ print()
 for sandbox, native in [("checked", "native"), ("local", "native"), ("loops", "native"), ("checked-O3", "native"), ("local-O3", "native"),
                         ("loops-O3", "native"), ("checked", "native-c"), ("local", "native-c"), ("checked-clang", "native-clang"),
                         ("local-clang", "native-clang"), ("loops-clang", "native-clang"), ("local-clang-O3", "native-clang"),
-                        ("grow-clang-O3", "native-clang"), ("local-grow-clang-O3", "native-clang")]:
+                        ("grow-clang-O3", "native-clang"), ("local-grow-clang-O3", "native-clang"), ("native-trellis", "native"),
+                        ("local-trellis", "local"), ("local-trellis", "native"), ("local-grow", "local"), ("wabt-grow", "local-grow"),
+                        ("wabt", "local"), ("local-grow-clang-O3", "local-clang-O3"), ("wabt-grow-clang-O3", "local-grow-clang-O3"),
+                        ("guest-O3", "local"), ("guest-O3-clang", "local-clang"), ("bitbuf", "local")]:
     ratios = [times[(case, sandbox)] / times[(case, native)] for case in cases if (case, sandbox) in times and (case, native) in times]
     print(f"- {sandbox} ÷ {native}: {geomean(ratios):.3f}")
 print()
@@ -80,24 +83,33 @@ def profile(exe, group, kind):
 
 for group in ["photo-fitted", "progressive-halved", "png-halved"]:
     selfs = {variant: {name: samples for name, _, samples in profile(f"sandbox-perf-{variant}", group, "self")} for variant in PERF}
+    selfs = {variant: rows for variant, rows in selfs.items() if rows}
     native = {name: samples for name, _, samples in profile("native-perf-checked", group, "self")}
+    natives = {variant: {name: samples for name, _, samples in profile(variant, group, "self")} for variant in ["native-perf-checked", "native-perf-trellis"]}
     totals = {variant: sum(rows.values()) * ms_per_sample for variant, rows in selfs.items()}
     print(f"### {platform}, {group}: sampled time by function, ms (perf, cpu-clock at {frequency:.0f} Hz, gcc-11 -O2 with frame pointers)")
     print()
-    print("Totals: " + ", ".join(f"{v} {totals[v]:.0f}" for v in PERF) + f", native {sum(native.values()) * ms_per_sample:.0f}")
-    if totals["checked"]:
+    print("Totals: " + ", ".join(f"{v} {totals[v]:.0f}" for v in selfs) + ", " + ", ".join(f"{v} {sum(rows.values()) * ms_per_sample:.0f}" for v, rows in natives.items()))
+    if all(v in totals for v in ["checked", "nofuel", "local", "loops", "guard", "nodepth", "bare"]):
         print()
         print(f"Shares of `checked`: budget {(totals['checked'] - totals['nofuel']) / totals['checked']:.1%}, budget with locals in every function "
               f"{(totals['local'] - totals['nofuel']) / totals['checked']:.1%}, in functions with loops {(totals['loops'] - totals['nofuel']) / totals['checked']:.1%}, "
               f"bounds checks {(totals['checked'] - totals['guard']) / totals['checked']:.1%}, "
               f"call depth {(totals['checked'] - totals['nodepth']) / totals['checked']:.1%}, all three {(totals['checked'] - totals['bare']) / totals['checked']:.1%}")
     print()
-    print("| function | " + " | ".join(PERF) + " | native |")
-    print("|---|" + "---|" * (len(PERF) + 1))
-    for name, samples in sorted(selfs["checked"].items(), key=lambda item: -item[1])[:30]:
+    print("| function | " + " | ".join(selfs) + " | native | native-trellis |")
+    print("|---|" + "---|" * (len(selfs) + 2))
+    for name, samples in sorted(selfs.get("checked", {}).items(), key=lambda item: -item[1])[:30]:
         plain = name[len("w2c_image_"):] if name.startswith("w2c_image_") else None
-        cells = [f"{selfs[v].get(name, 0) * ms_per_sample:.0f}" for v in PERF]
-        print(f"| `{name}` | " + " | ".join(cells) + f" | {native.get(plain, 0) * ms_per_sample:.0f} |")
+        cells = [f"{selfs[v].get(name, 0) * ms_per_sample:.0f}" for v in selfs]
+        print(f"| `{name}` | " + " | ".join(cells) + " | " + " | ".join(f"{rows.get(plain, 0) * ms_per_sample:.0f}" for rows in natives.values()) + " |")
+    print()
+    print("Native, top functions by self time, ms:")
+    print()
+    print("```")
+    for name, samples in sorted(native.items(), key=lambda item: -item[1])[:20]:
+        print(f"{samples * ms_per_sample:8.0f}  {name}")
+    print("```")
     print()
     print(f"Inclusive time in `checked`, top entries:")
     print()

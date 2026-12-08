@@ -6,6 +6,10 @@ out=$1
 platform=$2
 local_dir=$3
 loops_dir=$4
+trellis_dir=$5
+wabt_dir=$6
+guest_dir=$7
+bitbuf_dir=$8
 package=JuicyPixels-sandbox
 jpeg=jpeg-turbo/cbits
 measure=dist-newstyle/sandbox-measure
@@ -38,9 +42,12 @@ python3 -I .github/scripts/speed-png.py "$inputs/photo-900x700.rgb" 900 700 "$in
 rm "$inputs/photo-900x700.rgb" "$out/inputs.exe"
 md5sum "$inputs"/* | tee "$out/inputs.md5"
 
-BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh "$platform" "checked|gcc-11 -O2" "checked-O3|gcc-11 -O3" "checked-clang|clang -O2" \
-  "checked-clang-O3|clang -O3" "perf-checked|gcc-11 -O2 $perf_flags"
+BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh "$platform" "checked|gcc-11 -O2" "checked-clang|clang -O2" "perf-checked|gcc-11 -O2 $perf_flags"
 mv "$measure"/*.exe "$out/"
+git -C $jpeg/mozjpeg apply "$PWD/.github/scripts/speed-trellis.patch"
+BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh "$platform" "trellis|gcc-11 -O2" "perf-trellis|gcc-11 -O2 $perf_flags"
+git -C $jpeg/mozjpeg apply -R "$PWD/.github/scripts/speed-trellis.patch"
+mv "$measure"/native-trellis.exe "$measure"/native-perf-trellis.exe "$out/"
 
 python3 -I .github/scripts/speed-strip-fuel.py $package/cbits/image-wasm.c "$out/nofuel/image-wasm.c" | tee "$out/nofuel.txt"
 cp $package/cbits/image-wasm.h "$out/nofuel/"
@@ -66,27 +73,19 @@ variant() {
 
 {
   echo "local|gcc-11 -O2|$local_dir|$checked"
-  echo "local-O3|gcc-11 -O3|$local_dir|$checked"
   echo "local-clang|clang -O2|$local_dir|$checked"
-  echo "local-clang-O3|clang -O3|$local_dir|$checked"
-  echo "loops|gcc-11 -O2|$loops_dir|$checked"
-  echo "loops-O3|gcc-11 -O3|$loops_dir|$checked"
-  echo "loops-clang|clang -O2|$loops_dir|$checked"
-  echo "nofuel|gcc-11 -O2|$out/nofuel|$checked"
-  echo "guard|gcc-11 -O2|$package/cbits|$guard"
-  echo "local-guard|gcc-11 -O2|$local_dir|$guard"
-  echo "nodepth|gcc-11 -O2|$package/cbits|$nodepth"
-  echo "bare|gcc-11 -O2|$out/nofuel|$bare"
-  echo "grow|gcc-11 -O2|$package/cbits|$checked -DWASM_RT_USE_MMAP=0"
+  echo "local-trellis|gcc-11 -O2|$trellis_dir|$checked"
+  echo "perf-local-trellis|gcc-11 -O2 $perf_flags|$trellis_dir|$checked"
   echo "local-grow|gcc-11 -O2|$local_dir|$checked -DWASM_RT_USE_MMAP=0"
-  echo "grow-clang-O3|clang -O3|$package/cbits|$checked -DWASM_RT_USE_MMAP=0"
   echo "local-grow-clang-O3|clang -O3|$local_dir|$checked -DWASM_RT_USE_MMAP=0"
+  echo "wabt|gcc-11 -O2|$wabt_dir|$checked"
+  echo "wabt-grow|gcc-11 -O2|$wabt_dir|$checked -DWASM_RT_USE_MMAP=0"
+  echo "wabt-grow-clang-O3|clang -O3|$wabt_dir|$checked -DWASM_RT_USE_MMAP=0"
+  echo "guest-O3|gcc-11 -O2|$guest_dir|$checked"
+  echo "guest-O3-clang|clang -O2|$guest_dir|$checked"
+  echo "bitbuf|gcc-11 -O2|$bitbuf_dir|$checked"
+  echo "perf-bitbuf|gcc-11 -O2 $perf_flags|$bitbuf_dir|$checked"
   echo "perf-local|gcc-11 -O2 $perf_flags|$local_dir|$checked"
-  echo "perf-loops|gcc-11 -O2 $perf_flags|$loops_dir|$checked"
-  echo "perf-nofuel|gcc-11 -O2 $perf_flags|$out/nofuel|$checked"
-  echo "perf-guard|gcc-11 -O2 $perf_flags|$package/cbits|$guard"
-  echo "perf-nodepth|gcc-11 -O2 $perf_flags|$package/cbits|$nodepth"
-  echo "perf-bare|gcc-11 -O2 $perf_flags|$out/nofuel|$bare"
 } > "$out/variants.txt"
 export -f variant
 export out package
@@ -117,8 +116,9 @@ timed() {
   timed native-checked native
   timed native-checked native-c JSIMD_FORCENONE=1
   timed native-checked-clang native-clang
-  for variant in checked checked-O3 checked-clang checked-clang-O3 local local-O3 local-clang local-clang-O3 loops loops-O3 loops-clang nofuel guard \
-    local-guard nodepth bare grow local-grow grow-clang-O3 local-grow-clang-O3; do
+  timed native-trellis native-trellis
+  for variant in checked checked-clang local local-clang local-trellis local-grow local-grow-clang-O3 wabt wabt-grow wabt-grow-clang-O3 guest-O3 \
+    guest-O3-clang bitbuf; do
     timed "sandbox-$variant" "$variant"
   done
 } | tee "$out/times.tsv"
@@ -129,8 +129,7 @@ groups=(
   "progressive-halved|4320 0 0 261120|4320 0 4 14000|progressive-1600x1200.jpg"
   "png-halved|4320 0 0 261120|4320 0 4 14000|photo-900x700.png"
 )
-for exe in native-perf-checked sandbox-perf-checked sandbox-perf-local sandbox-perf-loops sandbox-perf-nofuel sandbox-perf-guard sandbox-perf-nodepth \
-  sandbox-perf-bare; do
+for exe in native-perf-checked native-perf-trellis sandbox-perf-checked sandbox-perf-local sandbox-perf-local-trellis sandbox-perf-bitbuf; do
   for group in "${groups[@]}"; do
     IFS="|" read -r name first second file <<< "$group"
     data=$out/$exe-$name.data

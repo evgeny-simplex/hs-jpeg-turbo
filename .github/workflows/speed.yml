@@ -71,6 +71,49 @@ jobs:
           git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
           git diff --stat -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
 
+      - name: Generate the module with the budget in a local of every function, on mozjpeg with the trellis patch
+        run: |
+          git -C jpeg-turbo/cbits/mozjpeg apply "$GITHUB_WORKSPACE/.github/scripts/speed-trellis.patch"
+          bash .github/scripts/wasm-generate.sh
+          mkdir -p "$RUNNER_TEMP/trellis"
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/trellis/"
+          git -C jpeg-turbo/cbits/mozjpeg apply -R "$GITHUB_WORKSPACE/.github/scripts/speed-trellis.patch"
+
+      - name: Generate the module with the budget in a local of every function, on mozjpeg with 64-bit Huffman bit buffers
+        run: |
+          git -C jpeg-turbo/cbits/mozjpeg apply "$GITHUB_WORKSPACE/.github/scripts/speed-bitbuf.patch"
+          bash .github/scripts/wasm-generate.sh
+          mkdir -p "$RUNNER_TEMP/bitbuf"
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/bitbuf/"
+          git -C jpeg-turbo/cbits/mozjpeg apply -R "$GITHUB_WORKSPACE/.github/scripts/speed-bitbuf.patch"
+
+      - name: Generate the module with the budget in a local of every function, from WebAssembly compiled at -O3
+        run: |
+          python3 -I - .github/scripts/wasm-generate.sh "$RUNNER_TEMP/wasm-generate-O3.sh" <<'PY'
+          import sys
+          source, target = sys.argv[1:]
+          text = open(source).read()
+          old = "-O2 -msimd128"
+          if text.count(old) != 1:
+              sys.exit("wasm-generate.sh has no single -O2 -msimd128")
+          open(target, "w").write(text.replace(old, "-O3 -msimd128"))
+          PY
+          bash "$RUNNER_TEMP/wasm-generate-O3.sh"
+          mkdir -p "$RUNNER_TEMP/guest-O3"
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/guest-O3/"
+
+      - name: Generate the module with the budget in a local of every function, by wasm2c with the memory base kept in a local for moving memories
+        run: |
+          patch -d "$WABT_SRC" -p1 < .github/scripts/speed-wabt.patch
+          cmake -S "$WABT_SRC" -B "$RUNNER_TEMP/wabt-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DWITH_WASI=OFF
+          cmake --build "$RUNNER_TEMP/wabt-build" --target wasm2c --parallel
+          mkdir -p "$RUNNER_TEMP/wabt-patched/bin" "$RUNNER_TEMP/wabt"
+          cp "$RUNNER_TEMP/wabt-build/wasm2c" "$RUNNER_TEMP/wabt-patched/bin/"
+          ln -s "$WABT/bin/wasm2wat" "$WABT/bin/wat2wasm" "$WABT/bin/wasm-objdump" "$RUNNER_TEMP/wabt-patched/bin/"
+          WABT=$RUNNER_TEMP/wabt-patched bash .github/scripts/wasm-generate.sh
+          cp JuicyPixels-sandbox/cbits/image-wasm.c JuicyPixels-sandbox/cbits/image-wasm.h "$RUNNER_TEMP/wabt/"
+          grep -c "wasm_rt_local_memory_base = (instance->w2c_env_memory)->data;" "$RUNNER_TEMP/wabt/image-wasm.c"
+
       - name: Generate the module with the budget in a local of each function with loops
         run: |
           cp .github/scripts/speed-fuel-loops.py .github/scripts/wasm-fuel.py
@@ -87,6 +130,26 @@ jobs:
         with:
           name: fuel-loops
           path: ${{ runner.temp }}/loops
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-trellis
+          path: ${{ runner.temp }}/trellis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-wabt
+          path: ${{ runner.temp }}/wabt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-guest-O3
+          path: ${{ runner.temp }}/guest-O3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-bitbuf
+          path: ${{ runner.temp }}/bitbuf
 
   bench:
     name: prepared pictures timed and profiled on ${{ matrix.platform }}
@@ -115,6 +178,26 @@ jobs:
           name: fuel-loops
           path: ${{ runner.temp }}/loops
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-trellis
+          path: ${{ runner.temp }}/trellis
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-wabt
+          path: ${{ runner.temp }}/wabt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-guest-O3
+          path: ${{ runner.temp }}/guest-O3
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-bitbuf
+          path: ${{ runner.temp }}/bitbuf
+
       - name: Install GCC 11, clang and perf
         run: |
           sudo apt-get update
@@ -122,7 +205,7 @@ jobs:
           perf --version
 
       - name: Time and profile prepared pictures in each build of the module
-        run: bash .github/scripts/speed-bench.sh "$RUNNER_TEMP/speed" "${{ matrix.platform }}" "$RUNNER_TEMP/local" "$RUNNER_TEMP/loops"
+        run: bash .github/scripts/speed-bench.sh "$RUNNER_TEMP/speed" "${{ matrix.platform }}" "$RUNNER_TEMP/local" "$RUNNER_TEMP/loops" "$RUNNER_TEMP/trellis" "$RUNNER_TEMP/wabt" "$RUNNER_TEMP/guest-O3" "$RUNNER_TEMP/bitbuf"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -171,10 +254,31 @@ jobs:
           name: fuel-loops
           path: ${{ runner.temp }}/loops
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-trellis
+          path: ${{ runner.temp }}/trellis
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-wabt
+          path: ${{ runner.temp }}/wabt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-guest-O3
+          path: ${{ runner.temp }}/guest-O3
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuel-bitbuf
+          path: ${{ runner.temp }}/bitbuf
+
       - name: Run the byte gate alone with each module and level
         run: |
-          bash .github/scripts/speed-gate.sh "$RUNNER_TEMP/gate" "stock|STOCK|O2" "local|$RUNNER_TEMP/local|O2" "loops|$RUNNER_TEMP/loops|O2" \
-            "stock-O3|STOCK|O3" "local-O3|$RUNNER_TEMP/local|O3" "loops-O3|$RUNNER_TEMP/loops|O3" "stock-again|STOCK|O2"
+          bash .github/scripts/speed-gate.sh "$RUNNER_TEMP/gate" "stock|STOCK|O2" "local|$RUNNER_TEMP/local|O2" \
+            "local-trellis|$RUNNER_TEMP/trellis|O2" "guest-O3|$RUNNER_TEMP/guest-O3|O2" "bitbuf|$RUNNER_TEMP/bitbuf|O2" \
+            "local-grow|$RUNNER_TEMP/local|O2 -DWASM_RT_USE_MMAP=0" "wabt-grow|$RUNNER_TEMP/wabt|O2 -DWASM_RT_USE_MMAP=0" "stock-again|STOCK|O2"
 
       - uses: actions/upload-artifact@v4
         if: always()

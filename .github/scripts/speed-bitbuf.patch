@@ -1,0 +1,65 @@
+From c1cc56b34796e432790405f7d95a4e8913d7590c Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 18:56:44 +0000
+Subject: [PATCH] Use 64-bit Huffman bit buffers on WebAssembly, as on x32
+
+wasm32 has 32-bit pointers and size_t but native 64-bit integer operations, as the x32 ABI has, so the Huffman decoder and the sequential Huffman encoder hold 64 bits and refill half as often, as they do on x32.
+---
+ jchuff.c | 4 ++--
+ jdhuff.c | 3 ++-
+ jdhuff.h | 2 +-
+ 3 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/jchuff.c b/jchuff.c
+index 0b63c09..b6cfc64 100644
+--- a/jchuff.c
++++ b/jchuff.c
+@@ -44,7 +44,7 @@
+  * but must not be updated permanently until we complete the MCU.
+  */
+ 
+-#if defined(__x86_64__) && defined(__ILP32__)
++#if (defined(__x86_64__) && defined(__ILP32__)) || defined(__wasm__)
+ typedef unsigned long long bit_buf_type;
+ #else
+ typedef size_t bit_buf_type;
+@@ -62,7 +62,7 @@ typedef bit_buf_type simd_bit_buf_type;
+ #endif
+ 
+ #if (defined(SIZEOF_SIZE_T) && SIZEOF_SIZE_T == 8) || defined(_WIN64) || \
+-    (defined(__x86_64__) && defined(__ILP32__))
++    (defined(__x86_64__) && defined(__ILP32__)) || defined(__wasm__)
+ #define BIT_BUF_SIZE  64
+ #elif (defined(SIZEOF_SIZE_T) && SIZEOF_SIZE_T == 4) || defined(_WIN32)
+ #define BIT_BUF_SIZE  32
+diff --git a/jdhuff.c b/jdhuff.c
+index cd8c084..0828929 100644
+--- a/jdhuff.c
++++ b/jdhuff.c
+@@ -408,7 +408,8 @@ no_more_bytes:
+   } \
+ }
+ 
+-#if SIZEOF_SIZE_T == 8 || defined(_WIN64) || (defined(__x86_64__) && defined(__ILP32__))
++#if SIZEOF_SIZE_T == 8 || defined(_WIN64) || (defined(__x86_64__) && defined(__ILP32__)) || \
++    defined(__wasm__)
+ 
+ /* Pre-fetch 48 bytes, because the holding register is 64-bit */
+ #define FILL_BIT_BUFFER_FAST \
+diff --git a/jdhuff.h b/jdhuff.h
+index 3eee002..3d98fd0 100644
+--- a/jdhuff.h
++++ b/jdhuff.h
+@@ -82,7 +82,7 @@ EXTERN(void) jpeg_make_d_derived_tbl(j_decompress_ptr cinfo, boolean isDC,
+ typedef size_t bit_buf_type;            /* type of bit-extraction buffer */
+ #define BIT_BUF_SIZE  64                /* size of buffer in bits */
+ 
+-#elif defined(__x86_64__) && defined(__ILP32__)
++#elif (defined(__x86_64__) && defined(__ILP32__)) || defined(__wasm__)
+ 
+ typedef unsigned long long bit_buf_type; /* type of bit-extraction buffer */
+ #define BIT_BUF_SIZE  64                 /* size of buffer in bits */
+-- 
+2.43.0
+
