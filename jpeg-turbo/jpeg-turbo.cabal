@@ -1,4 +1,4 @@
-cabal-version: 2.2
+cabal-version: 3.0
 
 name:           jpeg-turbo
 version:        0.1.0.0
@@ -168,6 +168,81 @@ library neon
   default-language: Haskell2010
   if !arch(arm)
     buildable: False
+
+library reference
+  visibility: public
+  cc-options: -DBMP_SUPPORTED -DPPM_SUPPORTED -ffp-contract=off
+  include-dirs:
+      cbits
+      cbits/mozjpeg
+  c-sources:
+      cbits/reference/decode.c
+      cbits/mozjpeg/jaricom.c
+      cbits/mozjpeg/jdapimin.c
+      cbits/mozjpeg/jdapistd.c
+      cbits/mozjpeg/jdarith.c
+      cbits/mozjpeg/jdatadst-tj.c
+      cbits/mozjpeg/jdatasrc-tj.c
+      cbits/mozjpeg/jdatasrc.c
+      cbits/mozjpeg/jdcoefct.c
+      cbits/mozjpeg/jdcolor.c
+      cbits/mozjpeg/jddctmgr.c
+      cbits/mozjpeg/jddiffct.c
+      cbits/mozjpeg/jdhuff.c
+      cbits/mozjpeg/jdicc.c
+      cbits/mozjpeg/jdinput.c
+      cbits/mozjpeg/jdlhuff.c
+      cbits/mozjpeg/jdlossls.c
+      cbits/mozjpeg/jdmainct.c
+      cbits/mozjpeg/jdmarker.c
+      cbits/mozjpeg/jdmaster.c
+      cbits/mozjpeg/jdmerge.c
+      cbits/mozjpeg/jdphuff.c
+      cbits/mozjpeg/jdpostct.c
+      cbits/mozjpeg/jdsample.c
+      cbits/mozjpeg/jdtrans.c
+      cbits/mozjpeg/jidctflt.c
+      cbits/mozjpeg/jidctfst.c
+      cbits/mozjpeg/jidctint.c
+      cbits/mozjpeg/jidctred.c
+      cbits/mozjpeg/jquant1.c
+      cbits/mozjpeg/jquant2.c
+      cbits/mozjpeg/rdbmp.c
+      cbits/mozjpeg/rdppm.c
+      cbits/mozjpeg/transupp.c
+      cbits/mozjpeg/turbojpeg.c
+      cbits/mozjpeg/wrbmp.c
+      cbits/mozjpeg/wrppm.c
+      cbits/wrapper/jdapistd-12.c
+      cbits/wrapper/jdapistd-16.c
+      cbits/wrapper/jdcoefct-12.c
+      cbits/wrapper/jdcolor-12.c
+      cbits/wrapper/jdcolor-16.c
+      cbits/wrapper/jddctmgr-12.c
+      cbits/wrapper/jddiffct-12.c
+      cbits/wrapper/jddiffct-16.c
+      cbits/wrapper/jdlossls-12.c
+      cbits/wrapper/jdlossls-16.c
+      cbits/wrapper/jdmainct-12.c
+      cbits/wrapper/jdmainct-16.c
+      cbits/wrapper/jdmerge-12.c
+      cbits/wrapper/jdpostct-12.c
+      cbits/wrapper/jdpostct-16.c
+      cbits/wrapper/jdsample-12.c
+      cbits/wrapper/jdsample-16.c
+      cbits/wrapper/jidctflt-12.c
+      cbits/wrapper/jidctfst-12.c
+      cbits/wrapper/jidctint-12.c
+      cbits/wrapper/jidctred-12.c
+      cbits/wrapper/jquant1-12.c
+      cbits/wrapper/jquant2-12.c
+      cbits/wrapper/rdppm-12.c
+      cbits/wrapper/rdppm-16.c
+      cbits/wrapper/wrppm-12.c
+      cbits/wrapper/wrppm-16.c
+  build-depends:
+      jpeg-turbo
+  default-language: Haskell2010
 
 test-suite jpeg-turbo-test
   type: exitcode-stdio-1.0
