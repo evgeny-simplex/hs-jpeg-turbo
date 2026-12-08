@@ -8,13 +8,10 @@
 #define SANDBOX_INVALID_OUTPUT (-2)
 #define SANDBOX_OUT_OF_MEMORY (-3)
 #define SANDBOX_INVALID_ARGUMENT (-4)
-#define SANDBOX_BUDGET (-5)
 #define SANDBOX_DEADLINE (-6)
 #define SANDBOX_DECODER (-7)
 #define SANDBOX_MEMORY_LIMIT (-8)
 #define SANDBOX_INPUT (-9)
-
-#define SANDBOX_MAX_INTERVAL (1u << 30)
 
 #define SANDBOX_MESSAGE_SIZE 256
 
@@ -35,9 +32,6 @@ enum { PREPARE_SQUARE = 1, PREPARE_FITTED = 2 };
 typedef struct {
   uint64_t memory_limit;
   uint64_t deadline_ns;
-  uint64_t budget_base;
-  uint64_t budget_per_byte;
-  uint32_t check_interval;
 } sandbox_limits;
 
 typedef struct {
@@ -87,24 +81,20 @@ int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits,
 
 int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t budget_per_pixel, sandbox_image *image);
+int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, sandbox_image *image);
 
-int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, uint64_t budget_per_pixel,
-                  sandbox_frames *frames);
+int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
 
-int sandbox_next(sandbox *session, uint64_t deadline_ns, uint64_t budget_per_pixel, uint32_t order, uint8_t *pixels, size_t row_bytes,
-                 uint32_t *duration);
+int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
 int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t deadline_ns,
-                    uint64_t budget_per_pixel, sandbox_prepared *prepared);
+                    sandbox_prepared *prepared);
 
 void sandbox_rewind(sandbox *session);
 
 void sandbox_close(sandbox *session);
 
 const char *sandbox_message(const sandbox *session);
-
-uint64_t sandbox_iterations(const sandbox *session);
 
 uint64_t sandbox_memory_bytes(const sandbox *session);
 

@@ -32,13 +32,6 @@ module Codec.Picture.Sandbox
   , Prepared(..)
   , prepareImage
   , prepareImageFrom
-  , prepareImageCounted
-  , Budget(..)
-  , defaultBudget
-  , unlimitedBudget
-  , Counted(..)
-  , decodeImageCounted
-  , openFramesWithBudget
   , loadSandboxByte
   , spinSandbox
   , treeSandbox
@@ -86,12 +79,11 @@ data ImageHeader = ImageHeader
 data Limits = Limits
   { memoryLimitMB :: Int
   , timeoutMs :: Int
-  , checkInterval :: Word32
   }
   deriving (Eq, Show)
 
 defaultLimits :: Limits
-defaultLimits = Limits {memoryLimitMB = 256, timeoutMs = 10000, checkInterval = 4096}
+defaultLimits = Limits {memoryLimitMB = 256, timeoutMs = 10000}
 
 data DecodeOptions = DecodeOptions
   { limits :: Limits
@@ -142,58 +134,26 @@ data Frames = Frames
   , framesSize :: (Int, Int)
   , framesSession :: MVar (Maybe (ForeignPtr Sandbox))
   , framesTimeoutMs :: Int
-  , framesRate :: Word64
-  }
-
-data Budget = Budget
-  { base :: Word64
-  , perByte :: Word64
-  , perPixel :: ImageFormat -> Word64
-  }
-
-defaultBudget :: Budget
-defaultBudget = Budget {base = 1048576, perByte = 16, perPixel = defaultPerPixel}
-
-defaultPerPixel :: ImageFormat -> Word64
-defaultPerPixel = \case
-  JPEG -> 256
-  PNG -> 64
-  WebP -> 64
-  GIF -> 64
-  BMP -> 64
-  TIFF -> 256
-
-unlimitedBudget :: Budget
-unlimitedBudget = Budget {base = maxBound, perByte = 0, perPixel = const 0}
-
-data Counted = Counted
-  { decoded :: Either String (ImageHeader, DynamicImage, Metadata)
-  , iterations :: Word64
   }
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
-decodeImage options input = decoded <$> decodeImageCounted defaultBudget options input
+decodeImage options = decodeSource options . Bytes
 
 decodeImageFrom :: DecodeOptions -> Input -> IO (Either String (ImageHeader, DynamicImage, Metadata))
-decodeImageFrom options input = decoded <$> decodeSource defaultBudget options (Reader input)
+decodeImageFrom options = decodeSource options . Reader
 
-decodeImageCounted :: Budget -> DecodeOptions -> ByteString -> IO Counted
-decodeImageCounted budget options = decodeSource budget options . Bytes
-
-decodeSource :: Budget -> DecodeOptions -> Source -> IO Counted
-decodeSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} source =
-  withSource source \open -> withLimits limits budget \l ->
+decodeSource :: DecodeOptions -> Source -> IO (Either String (ImageHeader, DynamicImage, Metadata))
+decodeSource DecodeOptions {limits, maxPixels, outputSize} source =
+  withSource source \open -> withLimits limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
         session <- peek sessionPtr
-        result <- runExceptT do
-          (imageHeader@ImageHeader {format}, (width', height')) <- checkedHeader maxPixels outputSize session status header
+        runExceptT do
+          (imageHeader, (width', height')) <- checkedHeader maxPixels outputSize session status header
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
-            decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') (perPixel format) image
+            decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') image
             checkStatus session decodeStatus
             ExceptT $ readImage imageHeader (width', height') image
-        counted <- if session == nullPtr then pure 0 else sandboxIterations session
-        pure Counted {decoded = result, iterations = counted}
 
 checkedHeader :: Int -> (ImageHeader -> Either String (Int, Int)) -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT String IO (ImageHeader, (Int, Int))
 checkedHeader maxPixels outputSize session status header = do
@@ -205,28 +165,25 @@ checkedHeader maxPixels outputSize session status header = do
   pure (imageHeader, size)
 
 openFrames :: DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either String Frames)
-openFrames = openFramesWithBudget defaultBudget
+openFrames options playback = openFramesSource options playback . Bytes
 
 openFramesFrom :: DecodeOptions -> (ImageHeader -> Playback) -> Input -> IO (Either String Frames)
-openFramesFrom options playback = openFramesSource defaultBudget options playback . Reader
+openFramesFrom options playback = openFramesSource options playback . Reader
 
-openFramesWithBudget :: Budget -> DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either String Frames)
-openFramesWithBudget budget options playback = openFramesSource budget options playback . Bytes
-
-openFramesSource :: Budget -> DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either String Frames)
-openFramesSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outputSize} playback source =
-  withSource source \openSession -> withLimits limits budget \l ->
+openFramesSource :: DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either String Frames)
+openFramesSource DecodeOptions {limits, maxPixels, outputSize} playback source =
+  withSource source \openSession -> withLimits limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (open sessionPtr =<< openSession l sessionPtr header) (finalizeForeignPtr . snd) \(status, session) ->
         withForeignPtr session (runExceptT . start session status header) >>= either (\e -> Left e <$ finalizeForeignPtr session) (pure . Right)
   where
     open sessionPtr status = (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)
     start session status header s = do
-      (imageHeader@ImageHeader {format}, framesSize@(width', height')) <- checkedHeader maxPixels outputSize s status header
+      (imageHeader, framesSize@(width', height')) <- checkedHeader maxPixels outputSize s status header
       let framesPlayback = playback imageHeader
       ExceptT $ allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter (timeoutMs limits)
-        startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode framesPlayback) deadline (perPixel format) frames
+        startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode framesPlayback) deadline frames
         checkStatus s startStatus
         alpha <- liftIO (#{peek sandbox_frames, alpha} frames :: IO Word32)
         icc <- liftIO $ peekBytes frames #{peek sandbox_frames, icc} #{peek sandbox_frames, icc_size}
@@ -241,18 +198,17 @@ openFramesSource budget@Budget {perPixel} DecodeOptions {limits, maxPixels, outp
             , framesSize
             , framesSession
             , framesTimeoutMs = timeoutMs limits
-            , framesRate = perPixel format
             }
     playbackCode = \case
       Still -> #{const PLAYBACK_STILL}
       Animation -> #{const PLAYBACK_ANIMATION}
 
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int)
-nextFrame Frames {framesSession, framesTimeoutMs, framesRate} pixelFormat pixels rowBytes = withMVar framesSession \case
+nextFrame Frames {framesSession, framesTimeoutMs} pixelFormat pixels rowBytes = withMVar framesSession \case
   Nothing -> pure $ Left "image is closed"
   Just session -> withForeignPtr session \s -> with 0 \duration -> do
     deadline <- deadlineAfter framesTimeoutMs
-    status <- sandboxNext s deadline framesRate (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
+    status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
     if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
   where
     pixelCode = \case
@@ -292,32 +248,27 @@ data Prepared = Prepared
   deriving (Eq, Show)
 
 prepareImage :: PrepareOptions -> ByteString -> IO (Either String [Either String Prepared])
-prepareImage options input = fst <$> prepareImageCounted defaultBudget options input
+prepareImage options = prepareSource options . Bytes
 
 prepareImageFrom :: PrepareOptions -> Input -> IO (Either String [Either String Prepared])
-prepareImageFrom options input = fst <$> prepareSource defaultBudget options (Reader input)
+prepareImageFrom options = prepareSource options . Reader
 
-prepareImageCounted :: Budget -> PrepareOptions -> ByteString -> IO (Either String [Either String Prepared], Word64)
-prepareImageCounted budget options = prepareSource budget options . Bytes
-
-prepareSource :: Budget -> PrepareOptions -> Source -> IO (Either String [Either String Prepared], Word64)
-prepareSource budget@Budget {perPixel} PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} source =
-  withSource source \open -> withLimits prepareLimits budget \l ->
+prepareSource :: PrepareOptions -> Source -> IO (Either String [Either String Prepared])
+prepareSource PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} source =
+  withSource source \open -> withLimits prepareLimits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
         allocaBytes (#{size sandbox_prepared} * #{const SANDBOX_MAX_PREPARED}) \prepared ->
           bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
             session <- peek sessionPtr
-            result <- runExceptT do
+            runExceptT do
               when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || maxSide < 1 || toInteger maxSide > toInteger (maxBound :: Word32) || any invalidOutput prepareOutputs) $ throwE "invalid prepare options"
-              (ImageHeader {format}, _) <- checkedHeader prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
+              _ <- checkedHeader prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
               liftIO $ forM_ (zip [0 ..] prepareOutputs) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
               deadline <- liftIO $ deadlineAfter (timeoutMs prepareLimits)
-              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline (perPixel format) prepared
+              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline prepared
               checkStatus session prepareStatus
               liftIO $ forM [0 .. count - 1] \i -> readPrepared (prepared `plusPtr` (i * #{size sandbox_prepared}))
-            counted <- if session == nullPtr then pure 0 else sandboxIterations session
-            pure (result, counted)
   where
     count = length prepareOutputs
     (maxSide, fitted) = case prepareBox of
@@ -438,14 +389,11 @@ statusMessage session status
       #{const SANDBOX_INPUT} -> "input read error"
       _ -> "out of memory"
 
-withLimits :: Limits -> Budget -> (Ptr () -> IO a) -> IO a
-withLimits Limits {memoryLimitMB, timeoutMs, checkInterval} Budget {base, perByte} action =
+withLimits :: Limits -> (Ptr () -> IO a) -> IO a
+withLimits Limits {memoryLimitMB, timeoutMs} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryLimitMB * 1048576 :: Word64)
     deadlineAfter timeoutMs >>= #{poke sandbox_limits, deadline_ns} limits
-    #{poke sandbox_limits, budget_base} limits base
-    #{poke sandbox_limits, budget_per_byte} limits perByte
-    #{poke sandbox_limits, check_interval} limits checkInterval
     action limits
 
 deadlineAfter :: Int -> IO Word64
@@ -453,49 +401,49 @@ deadlineAfter timeoutMs
   | timeoutMs > 0 = (+ fromIntegral timeoutMs * 1000000) <$> sandboxNowNs
   | otherwise = pure 0
 
-testCall :: Limits -> Word64 -> (Ptr () -> CString -> IO CInt) -> IO (Either String ())
-testCall limits budget call = withLimits limits unlimitedBudget {base = budget} \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
+testCall :: Limits -> (Ptr () -> CString -> IO CInt) -> IO (Either String ())
+testCall limits call = withLimits limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
   status <- call l message
   if status == 0 then pure (Right ()) else Left <$> peekCAString message
 
 loadSandboxByte :: Limits -> Word32 -> IO (Either String Word32)
 loadSandboxByte limits address = with 0 \value -> do
-  r <- testCall limits maxBound \l message -> sandboxLoad l address value message
+  r <- testCall limits \l message -> sandboxLoad l address value message
   traverse (const $ peek value) r
 
-spinSandbox :: Limits -> Word64 -> IO (Either String ())
-spinSandbox limits budget = testCall limits budget sandboxSpin
+spinSandbox :: Limits -> IO (Either String ())
+spinSandbox limits = testCall limits sandboxSpin
 
-treeSandbox :: Limits -> Word64 -> Word32 -> IO (Either String Word32)
-treeSandbox limits budget depth = with 0 \value -> do
-  r <- testCall limits budget \l message -> sandboxTree l depth value message
+treeSandbox :: Limits -> Word32 -> IO (Either String Word32)
+treeSandbox limits depth = with 0 \value -> do
+  r <- testCall limits \l message -> sandboxTree l depth value message
   traverse (const $ peek value) r
 
 growSandbox :: Limits -> Word32 -> IO (Either String Word32)
 growSandbox limits iterations = with 0 \pages -> do
-  r <- testCall limits maxBound \l message -> sandboxGrow l iterations pages message
+  r <- testCall limits \l message -> sandboxGrow l iterations pages message
   traverse (const $ peek pages) r
 
 trapAfterFailures :: Limits -> ByteString -> IO (Either String ())
 trapAfterFailures limits bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits maxBound \l message -> sandboxTrapAfterFailures l (castPtr buf) (fromIntegral len) message
+  testCall limits \l message -> sandboxTrapAfterFailures l (castPtr buf) (fromIntegral len) message
 
 readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either String ImageHeader)
 readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
-  r <- testCall limits maxBound \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
+  r <- testCall limits \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
   either (pure . Left) (const $ readHeader header) r
 
 readSandboxOutput :: Limits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxOutput limits size format (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits maxBound \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
+  testCall limits \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
 
 readSandboxStart :: Limits -> Word32 -> Word32 -> ByteString -> IO (Either String ())
 readSandboxStart limits size address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits maxBound \l message -> sandboxReadStart l size address (castPtr buf) (fromIntegral len) message
+  testCall limits \l message -> sandboxReadStart l size address (castPtr buf) (fromIntegral len) message
 
 readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either String ())
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits maxBound \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
+  testCall limits \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
 
 data Sandbox
 
@@ -511,13 +459,13 @@ foreign import ccall "&juicypixels_sandbox_read_input" sandboxReadInput :: FunPt
 
 foreign import ccall safe "sandbox_open_reader" sandboxOpenReader :: FunPtr ReadInput -> Ptr () -> Word64 -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_decode" sandboxDecode :: Ptr Sandbox -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
+foreign import ccall safe "sandbox_decode" sandboxDecode :: Ptr Sandbox -> Word32 -> Word32 -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Ptr () -> Word64 -> Word64 -> Ptr () -> IO CInt
+foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Ptr () -> Word64 -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Word64 -> Ptr () -> IO CInt
+foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Ptr Word32 -> IO CInt
+foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Ptr Word32 -> IO CInt
 
 foreign import ccall unsafe "sandbox_rewind" sandboxRewind :: Ptr Sandbox -> IO ()
 
@@ -526,8 +474,6 @@ foreign import ccall safe "sandbox_close" sandboxClose :: Ptr Sandbox -> IO ()
 foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sandbox
 
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
-
-foreign import ccall unsafe "sandbox_iterations" sandboxIterations :: Ptr Sandbox -> IO Word64
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
