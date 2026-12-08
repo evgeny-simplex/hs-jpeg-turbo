@@ -29,6 +29,9 @@
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+#define GUARDED_BYTES ((size_t)1 << 33)
+#endif
 #ifdef __APPLE__
 #define DEADLINE_SIGNAL SIGUSR1
 #elif !defined(_WIN32)
@@ -274,7 +277,11 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
   if (!data)
     return 0;
 #else
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+  const size_t reserved = GUARDED_BYTES;
+#else
   const size_t reserved = (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
+#endif
   uint8_t *data;
 
 #ifdef _WIN32
@@ -301,6 +308,17 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
   memory->size = initial;
   memory->is64 = false;
   return 1;
+}
+
+static void free_memory(wasm_rt_memory_t *memory)
+{
+#if !WASM_RT_USE_MMAP
+  free(memory->data);
+#elif defined(_WIN32)
+  VirtualFree(memory->data, 0, MEM_RELEASE);
+#else
+  munmap(memory->data, (size_t)(memory->data_end - memory->data));
+#endif
 }
 
 static int in_memory(const sandbox *session, uint64_t address, uint64_t length)
@@ -610,17 +628,107 @@ static int run_watchdog(void)
 
 static int hold_thread(sandbox *session)
 {
-  sigset_t deadline;
+  sigset_t signals;
 
   session->thread = pthread_self();
-  sigemptyset(&deadline);
-  sigaddset(&deadline, DEADLINE_SIGNAL);
-  return pthread_sigmask(SIG_UNBLOCK, &deadline, &session->mask) == 0;
+  sigemptyset(&signals);
+  sigaddset(&signals, DEADLINE_SIGNAL);
+  sigaddset(&signals, SIGSEGV);
+  sigaddset(&signals, SIGBUS);
+  return pthread_sigmask(SIG_UNBLOCK, &signals, &session->mask) == 0;
 }
 
 static void release_thread(sandbox *session)
 {
   pthread_sigmask(SIG_SETMASK, &session->mask, NULL);
+}
+#endif
+
+#if !WASM_RT_MEMCHECK_GUARD_PAGES
+static int handle_faults(void)
+{
+  return 1;
+}
+#elif defined(_WIN32)
+static INIT_ONCE faults_once = INIT_ONCE_STATIC_INIT;
+static int faults_handled;
+
+static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
+{
+  const EXCEPTION_RECORD *record = exception->ExceptionRecord;
+  const uint8_t *address;
+  sandbox *session;
+  DWORD error;
+
+  if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record->NumberParameters < 2)
+    return EXCEPTION_CONTINUE_SEARCH;
+  error = GetLastError();
+  session = current();
+  SetLastError(error);
+  address = (const uint8_t *)record->ExceptionInformation[1];
+  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
+    wasm_rt_trap(WASM_RT_TRAP_OOB);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static BOOL CALLBACK install_fault_handler(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+  (void)once;
+  (void)parameter;
+  (void)context;
+  faults_handled = AddVectoredExceptionHandler(1, fault_exception) != NULL;
+  return TRUE;
+}
+
+static int handle_faults(void)
+{
+  return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL) && faults_handled;
+}
+#else
+static pthread_once_t faults_once = PTHREAD_ONCE_INIT;
+static struct sigaction previous_segv, previous_bus;
+static int faults_handled;
+
+static void fault_signal(int signal, siginfo_t *info, void *context)
+{
+  const struct sigaction *previous = signal == SIGBUS ? &previous_bus : &previous_segv;
+  const uint8_t *address = info->si_addr;
+  sandbox *session = current();
+  struct sigaction fallback;
+
+  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
+    wasm_rt_trap(WASM_RT_TRAP_OOB);
+  if (previous->sa_handler != SIG_DFL && previous->sa_handler != SIG_IGN) {
+    chain(previous, signal, info, context);
+    return;
+  }
+  memset(&fallback, 0, sizeof(fallback));
+  fallback.sa_handler = SIG_DFL;
+  sigemptyset(&fallback.sa_mask);
+  sigaction(signal, &fallback, NULL);
+}
+
+static int install_fault_signal(int signal, struct sigaction *previous)
+{
+  struct sigaction action;
+
+  if (sigaction(signal, NULL, previous) != 0)
+    return 0;
+  memset(&action, 0, sizeof(action));
+  action.sa_sigaction = fault_signal;
+  action.sa_flags = SA_SIGINFO | (previous->sa_flags & SA_ONSTACK);
+  sigemptyset(&action.sa_mask);
+  return sigaction(signal, &action, NULL) == 0;
+}
+
+static void install_fault_handlers(void)
+{
+  faults_handled = install_fault_signal(SIGSEGV, &previous_segv) && install_fault_signal(SIGBUS, &previous_bus);
+}
+
+static int handle_faults(void)
+{
+  return pthread_once(&faults_once, install_fault_handlers) == 0 && faults_handled;
 }
 #endif
 
@@ -650,10 +758,14 @@ static void watch_deadlines(void)
 static int arm(sandbox *session)
 {
   session->expired = 0;
+  if (!hold_thread(session))
+    return 0;
   if (!session->env.deadline_ns)
     return 1;
-  if (!run_watchdog() || !hold_thread(session))
+  if (!run_watchdog()) {
+    release_thread(session);
     return 0;
+  }
   session->interrupt_ns = session->env.deadline_ns;
   lock_watchdog();
   session->next_armed = watchdog.armed;
@@ -668,13 +780,13 @@ static void disarm(sandbox *session)
 {
   sandbox **armed;
 
-  if (!session->env.deadline_ns)
-    return;
-  lock_watchdog();
-  for (armed = &watchdog.armed; *armed != session; armed = &(*armed)->next_armed)
-    ;
-  *armed = session->next_armed;
-  unlock_watchdog();
+  if (session->env.deadline_ns) {
+    lock_watchdog();
+    for (armed = &watchdog.armed; *armed != session; armed = &(*armed)->next_armed)
+      ;
+    *armed = session->next_armed;
+    unlock_watchdog();
+  }
   release_thread(session);
 }
 
@@ -722,7 +834,7 @@ static int start(const sandbox_limits *limits, size_t size, sandbox **result)
   *result = NULL;
   if (size > UINT32_MAX || max_pages < wasm2c_image_min_env_memory || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX)
     return SANDBOX_INVALID_ARGUMENT;
-  if (!init_key() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !handle_faults() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
@@ -1079,7 +1191,7 @@ void sandbox_close(sandbox *session)
   if (session->instantiated)
     wasm2c_image_free(&session->instance);
   if (session->memory_allocated)
-    wasm_rt_free_memory(&session->env.memory);
+    free_memory(&session->env.memory);
   free(session);
 }
 
