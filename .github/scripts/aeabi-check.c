@@ -8,6 +8,10 @@ HELPER float tested_l2f(int64_t value);
 HELPER float tested_ul2f(uint64_t value);
 HELPER double tested_l2d(int64_t value);
 HELPER double tested_ul2d(uint64_t value);
+HELPER int64_t tested_f2lz(float value);
+HELPER uint64_t tested_f2ulz(float value);
+HELPER int64_t tested_d2lz(double value);
+HELPER uint64_t tested_d2ulz(double value);
 
 static uint64_t state, checks, failures;
 
@@ -49,6 +53,60 @@ static void check_both_signs(uint64_t value)
   check(0 - value);
 }
 
+static void check_truncation(uint64_t bits)
+{
+  uint32_t float_bits = (uint32_t)bits;
+  float f;
+  double d;
+  int64_t signed_value, tested_signed;
+  uint64_t unsigned_value, tested_unsigned;
+
+  memcpy(&f, &float_bits, sizeof(f));
+  memcpy(&d, &bits, sizeof(d));
+  if (f > -9223372036854775808.0f && f < 9223372036854775808.0f) {
+    signed_value = (int64_t)f;
+    tested_signed = tested_f2lz(f);
+    compare("__aeabi_f2lz", float_bits, &signed_value, &tested_signed, sizeof(int64_t));
+  }
+  if (f > -1.0f && f < 18446744073709551616.0f) {
+    unsigned_value = (uint64_t)f;
+    tested_unsigned = tested_f2ulz(f);
+    compare("__aeabi_f2ulz", float_bits, &unsigned_value, &tested_unsigned, sizeof(uint64_t));
+  }
+  if (d > -9223372036854775808.0 && d < 9223372036854775808.0) {
+    signed_value = (int64_t)d;
+    tested_signed = tested_d2lz(d);
+    compare("__aeabi_d2lz", bits, &signed_value, &tested_signed, sizeof(int64_t));
+  }
+  if (d > -1.0 && d < 18446744073709551616.0) {
+    unsigned_value = (uint64_t)d;
+    tested_unsigned = tested_d2ulz(d);
+    compare("__aeabi_d2ulz", bits, &unsigned_value, &tested_unsigned, sizeof(uint64_t));
+  }
+}
+
+static void check_truncations(void)
+{
+  uint64_t i, exponent;
+
+  for (exponent = 0; exponent < 2048; exponent++) {
+    check_truncation(exponent << 52);
+    check_truncation((exponent << 52) | 1);
+    check_truncation((exponent << 52) | (((uint64_t)1 << 52) - 1));
+    check_truncation((exponent | 2048) << 52);
+    if (exponent < 256) {
+      check_truncation(exponent << 23);
+      check_truncation((exponent << 23) | 1);
+      check_truncation((exponent << 23) | ((1u << 23) - 1));
+      check_truncation((exponent | 256) << 23);
+    }
+  }
+  for (i = 0; i < ((uint64_t)1 << 22); i++) {
+    check_truncation(random_value());
+    check_truncation(random_value() & 0xFFFFFFFFu);
+  }
+}
+
 static void check_rounding(uint32_t digits)
 {
   const uint64_t kept[] = {(uint64_t)1 << (digits - 1), ((uint64_t)1 << (digits - 1)) + 1, ((uint64_t)1 << digits) - 2, ((uint64_t)1 << digits) - 1};
@@ -84,6 +142,7 @@ int main(void)
   check(UINT64_MAX);
   for (i = 0; i < ((uint64_t)1 << 22); i++)
     check_both_signs(random_value() >> (random_value() & 63));
+  check_truncations();
   printf("%llu conversions compared with the compiler's, %llu differ\n", (unsigned long long)checks, (unsigned long long)failures);
   return failures != 0;
 }

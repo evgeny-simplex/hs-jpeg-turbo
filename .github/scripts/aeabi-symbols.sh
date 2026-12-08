@@ -9,4 +9,4 @@ helpers() {
 
 undefined=$(comm -23 <(helpers -u) <(helpers --defined-only))
 echo "ARM EABI helpers that the objects in $objects call and do not define: $(echo $undefined)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-! printf '%s\n' $undefined | grep -E '^__aeabi_u?l2[fd]$'
+! printf '%s\n' $undefined | grep -E '^__aeabi_(u?l2[fd]|[fd]2u?lz)$'

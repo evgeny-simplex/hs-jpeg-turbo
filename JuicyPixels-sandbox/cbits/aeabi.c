@@ -74,4 +74,79 @@ HELPER double __aeabi_l2d(int64_t value)
 {
   return double_of_bits(rounded_bits(magnitude_of(value), 53, 1023) | (value < 0 ? (uint64_t)1 << 63 : 0));
 }
+
+static uint64_t truncated(uint64_t significand, int32_t exponent, uint32_t digits, uint32_t width, int *overflow)
+{
+  *overflow = exponent >= (int32_t)width;
+  if (exponent < 0 || *overflow)
+    return 0;
+  return exponent >= (int32_t)digits - 1 ? significand << (exponent - ((int32_t)digits - 1)) : significand >> (((int32_t)digits - 1) - exponent);
+}
+
+static int64_t signed_of(uint64_t bits, uint32_t digits, uint32_t exponent_bits)
+{
+  const uint32_t fraction = digits - 1, maximum = (1u << exponent_bits) - 1, bias = maximum >> 1;
+  const uint32_t biased = (uint32_t)(bits >> fraction) & maximum;
+  const int negative = (int)(bits >> (fraction + exponent_bits)) & 1;
+  const uint64_t significand = (bits & (((uint64_t)1 << fraction) - 1)) | ((uint64_t)1 << fraction);
+  int overflow;
+  uint64_t magnitude;
+
+  if (biased == maximum && (bits & (((uint64_t)1 << fraction) - 1)))
+    return 0;
+  magnitude = truncated(significand, (int32_t)biased - (int32_t)bias, digits, 64, &overflow);
+  if (overflow || magnitude > ((uint64_t)1 << 63) - (negative ? 0 : 1))
+    return negative ? INT64_MIN : INT64_MAX;
+  return negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude;
+}
+
+static uint64_t unsigned_of(uint64_t bits, uint32_t digits, uint32_t exponent_bits)
+{
+  const uint32_t fraction = digits - 1, maximum = (1u << exponent_bits) - 1, bias = maximum >> 1;
+  const uint32_t biased = (uint32_t)(bits >> fraction) & maximum;
+  const uint64_t significand = (bits & (((uint64_t)1 << fraction) - 1)) | ((uint64_t)1 << fraction);
+  int overflow;
+  uint64_t magnitude;
+
+  if ((bits >> (fraction + exponent_bits)) & 1 || (biased == maximum && (bits & (((uint64_t)1 << fraction) - 1))))
+    return 0;
+  magnitude = truncated(significand, (int32_t)biased - (int32_t)bias, digits, 64, &overflow);
+  return overflow ? UINT64_MAX : magnitude;
+}
+
+static uint32_t bits_of_float(float value)
+{
+  uint32_t bits;
+
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+static uint64_t bits_of_double(double value)
+{
+  uint64_t bits;
+
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+HELPER int64_t __aeabi_f2lz(float value)
+{
+  return signed_of(bits_of_float(value), 24, 8);
+}
+
+HELPER uint64_t __aeabi_f2ulz(float value)
+{
+  return unsigned_of(bits_of_float(value), 24, 8);
+}
+
+HELPER int64_t __aeabi_d2lz(double value)
+{
+  return signed_of(bits_of_double(value), 53, 11);
+}
+
+HELPER uint64_t __aeabi_d2ulz(double value)
+{
+  return unsigned_of(bits_of_double(value), 53, 11);
+}
 #endif
