@@ -8,7 +8,7 @@
 GLOBAL(int)
 jsimd_can_rgb_ycc(void)
 {
-  return 0;
+  return BITS_IN_JSAMPLE == 8 && (RGB_PIXELSIZE == 3 || RGB_PIXELSIZE == 4);
 }
 
 GLOBAL(int)
@@ -27,11 +27,6 @@ GLOBAL(int)
 jsimd_can_ycc_rgb565(void)
 {
   return 0;
-}
-
-GLOBAL(void)
-jsimd_rgb_ycc_convert(j_compress_ptr cinfo, JSAMPARRAY input_buf, JSAMPIMAGE output_buf, JDIMENSION output_row, int num_rows)
-{
 }
 
 GLOBAL(void)
