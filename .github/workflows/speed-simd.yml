@@ -104,7 +104,7 @@ jobs:
   steps:
     name: modules of each step on one runner and a profile of the last, ${{ matrix.platform }}
     needs: [setup, generate]
-    if: always() && needs.setup.result == 'success' && needs.generate.result != 'failure'
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.generate.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
