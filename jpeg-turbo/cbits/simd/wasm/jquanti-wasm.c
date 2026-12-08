@@ -3,11 +3,12 @@
 #include "jpeglib.h"
 #include "jsimd.h"
 #include "jdct.h"
+#include "jsimddct.h"
 
 #include <wasm_simd128.h>
 
 GLOBAL(void)
-jsimd_convsamp_wasm(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace)
+jsimd_convsamp(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace)
 {
   const v128_t center = wasm_i16x8_splat(CENTERJSAMPLE);
   int row;
@@ -22,7 +23,7 @@ static inline v128_t high_halves(v128_t x, v128_t y)
 }
 
 GLOBAL(void)
-jsimd_quantize_wasm(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
+jsimd_quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
 {
   const DCTELEM *reciprocal = divisors, *correction = divisors + DCTSIZE2, *scale = divisors + 2 * DCTSIZE2;
   int i;
