@@ -43,20 +43,26 @@ variant() {
 }
 
 python3 -I .github/scripts/profile-strip-fuel.py $package/cbits/image-wasm.c "$out/nofuel.c" | tee "$out/nofuel.txt"
+python3 -I .github/scripts/profile-strip-checks.py $package/cbits/image-wasm.c "$out/unchecked.c"
+python3 -I .github/scripts/profile-strip-checks.py "$out/nofuel.c" "$out/bare.c"
 variant checked $package/cbits/image-wasm.c "$checked" &
 variant nofuel "$out/nofuel.c" "$checked" &
-variant guard $package/cbits/image-wasm.c "$guard -DWASM_RT_STACK_DEPTH_COUNT=1" &
+variant unchecked "$out/unchecked.c" "$checked" &
 variant nodepth $package/cbits/image-wasm.c "-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 $nodepth" &
-variant bare "$out/nofuel.c" "$guard $nodepth" &
+variant bare "$out/bare.c" "-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 $nodepth" &
 wait
-rm "$out/nofuel.c"
+variant guard $package/cbits/image-wasm.c "$guard -DWASM_RT_STACK_DEPTH_COUNT=1 -g"
+rm "$out/nofuel.c" "$out/unchecked.c" "$out/bare.c"
 
-for exe in native-clang native-clang-O3 sandbox-clang sandbox-clang-O3 sandbox-checked sandbox-nofuel sandbox-guard sandbox-nodepth sandbox-bare; do
+for exe in native-clang native-clang-O3 sandbox-clang sandbox-clang-O3 sandbox-checked sandbox-nofuel sandbox-unchecked sandbox-nodepth sandbox-bare sandbox-guard; do
   for request in "0 261120" "4 14000"; do
     printf '%s\t' "$exe"
-    SANDBOX_MEMORY_MB=512 SANDBOX_DEADLINE_MS=600000 "$out/$exe.exe" prepare-time 7 2000 2 $request "$input"
+    SANDBOX_MEMORY_MB=512 SANDBOX_DEADLINE_MS=600000 "$out/$exe.exe" prepare-time 7 2000 2 $request "$input" || echo "exit $?"
   done
 done | tee "$out/times.tsv"
+
+SANDBOX_MEMORY_MB=512 SANDBOX_DEADLINE_MS=0 gdb -batch -ex run -ex bt -ex "info registers" -ex "x/4i \$pc" \
+  --args "$out/sandbox-guard.exe" prepare-time 1 2000 2 0 261120 "$input" > "$out/guard-crash.txt" 2>&1 || true
 
 for exe in native-perf sandbox-perf; do
   for request in "0 261120" "4 14000"; do
