@@ -7,7 +7,8 @@ out, platform, frequency = sys.argv[1], sys.argv[2], float(sys.argv[3])
 ms_per_sample = 1000 / frequency
 
 COLUMNS = ["native", "native-c", "native-clang", "checked", "checked-O3", "checked-clang", "checked-clang-O3", "local", "local-O3", "local-clang",
-           "local-clang-O3", "loops", "loops-O3", "loops-clang", "nofuel", "guard", "local-guard", "nodepth", "bare"]
+           "local-clang-O3", "loops", "loops-O3", "loops-clang", "nofuel", "guard", "local-guard", "nodepth", "bare", "grow", "local-grow",
+           "grow-clang-O3", "local-grow-clang-O3"]
 PERF = ["checked", "local", "loops", "nofuel", "guard", "nodepth", "bare"]
 LINE = re.compile(r"^\s+([\d.]+)%\s+(?:([\d.]+)%\s+)?(\d+)\s+\[(.)\]\s+(.+?)\s*$")
 
@@ -46,7 +47,8 @@ print(f"### {platform}: sandbox ÷ native of the same compiler, geometric mean o
 print()
 for sandbox, native in [("checked", "native"), ("local", "native"), ("loops", "native"), ("checked-O3", "native"), ("local-O3", "native"),
                         ("loops-O3", "native"), ("checked", "native-c"), ("local", "native-c"), ("checked-clang", "native-clang"),
-                        ("local-clang", "native-clang"), ("loops-clang", "native-clang"), ("local-clang-O3", "native-clang")]:
+                        ("local-clang", "native-clang"), ("loops-clang", "native-clang"), ("local-clang-O3", "native-clang"),
+                        ("grow-clang-O3", "native-clang"), ("local-grow-clang-O3", "native-clang")]:
     ratios = [times[(case, sandbox)] / times[(case, native)] for case in cases if (case, sandbox) in times and (case, native) in times]
     print(f"- {sandbox} ÷ {native}: {geomean(ratios):.3f}")
 print()

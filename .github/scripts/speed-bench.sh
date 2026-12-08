@@ -77,6 +77,10 @@ variant() {
   echo "local-guard|gcc-11 -O2|$local_dir|$guard"
   echo "nodepth|gcc-11 -O2|$package/cbits|$nodepth"
   echo "bare|gcc-11 -O2|$out/nofuel|$bare"
+  echo "grow|gcc-11 -O2|$package/cbits|$checked -DWASM_RT_USE_MMAP=0"
+  echo "local-grow|gcc-11 -O2|$local_dir|$checked -DWASM_RT_USE_MMAP=0"
+  echo "grow-clang-O3|clang -O3|$package/cbits|$checked -DWASM_RT_USE_MMAP=0"
+  echo "local-grow-clang-O3|clang -O3|$local_dir|$checked -DWASM_RT_USE_MMAP=0"
   echo "perf-local|gcc-11 -O2 $perf_flags|$local_dir|$checked"
   echo "perf-loops|gcc-11 -O2 $perf_flags|$loops_dir|$checked"
   echo "perf-nofuel|gcc-11 -O2 $perf_flags|$out/nofuel|$checked"
@@ -114,7 +118,7 @@ timed() {
   timed native-checked native-c JSIMD_FORCENONE=1
   timed native-checked-clang native-clang
   for variant in checked checked-O3 checked-clang checked-clang-O3 local local-O3 local-clang local-clang-O3 loops loops-O3 loops-clang nofuel guard \
-    local-guard nodepth bare; do
+    local-guard nodepth bare grow local-grow grow-clang-O3 local-grow-clang-O3; do
     timed "sandbox-$variant" "$variant"
   done
 } | tee "$out/times.tsv"
