@@ -15,8 +15,12 @@ defaults:
 
 jobs:
   generate:
-    name: modules of the listed commits
+    name: modules of the commits of ${{ matrix.list }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        list: [generate-1, generate-2]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -67,7 +71,7 @@ jobs:
 
       - name: Generate the module of each listed commit
         run: |
-          cp .github/speed-simd/generate.txt "$RUNNER_TEMP/generate.txt"
+          cp .github/speed-simd/${{ matrix.list }}.txt "$RUNNER_TEMP/generate.txt"
           for commit in $(cat "$RUNNER_TEMP/generate.txt"); do
             git checkout --quiet --force "$commit"
             git submodule update --quiet --init
@@ -81,8 +85,9 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: modules
+          name: modules-${{ matrix.list }}
           path: ${{ runner.temp }}/modules
 
   steps:
@@ -114,7 +119,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: modules
+          pattern: modules-*
+          merge-multiple: true
           path: ${{ runner.temp }}/modules
 
       - name: Install clang and perf
