@@ -1,0 +1,189 @@
+name: speed-host
+
+on:
+  push:
+    branches:
+      - ep/speed-host-ci
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      jobs: ${{ steps.read.outputs.jobs }}
+      commits: ${{ steps.read.outputs.commits }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: read
+        run: |
+          echo "jobs=$(sed -n 's/^jobs: //p' .github/speed-host.txt)" >> "$GITHUB_OUTPUT"
+          echo "commits=$(sed -n 's/^commits: //p' .github/speed-host.txt)" >> "$GITHUB_OUTPUT"
+
+  generate:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, 'generate')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download the tools of wasm-generate.sh
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
+          curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
+          for header in xmmintrin.h emmintrin.h; do
+            curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
+          done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
+          tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
+            echo "WABT=$tools/wabt"
+            echo "WABT_SRC=$tools/wabt-src"
+            echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
+          } >> "$GITHUB_ENV"
+
+      - name: Build wasm2c with the memory base patch
+        run: |
+          patch -d "$WABT_SRC" -p1 < .github/scripts/wasm2c-memory-base.patch
+          cmake -S "$WABT_SRC" -B "$RUNNER_TEMP/wabt-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DWITH_WASI=OFF
+          cmake --build "$RUNNER_TEMP/wabt-build" --target wasm2c --parallel
+          cp "$RUNNER_TEMP/wabt-build/wasm2c" "$WABT/bin/wasm2c"
+
+      - name: Generate
+        run: bash .github/scripts/wasm-generate.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated
+          path: |
+            JuicyPixels-sandbox/cbits/image-wasm.c
+            JuicyPixels-sandbox/cbits/image-wasm.h
+
+      - name: Compare with the committed files
+        run: git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+  test:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, 'test')
+    name: tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Select GHC's C compiler (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          echo "ghc_cc=$(ghc --print-libdir)/../mingw/bin/clang.exe" >> "$GITHUB_ENV"
+          echo "ghc_ldflags=-fuse-ld=lld --rtlib=compiler-rt" >> "$GITHUB_ENV"
+
+      - name: Encode tall WebP files with their source pixels
+        env:
+          CC: ${{ env.ghc_cc }}
+          LDFLAGS: ${{ env.ghc_ldflags }}
+        run: |
+          libwebp=JuicyPixels-sandbox/guest/libwebp
+          mkdir -p dist-newstyle
+          "${CC:-cc}" -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c ${LDFLAGS:-} -lm -o dist-newstyle/webp-encode.exe
+          dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
+
+      - name: Clone the GIF test suite of pygif
+        run: |
+          git clone --quiet https://github.com/robert-ancell/pygif "$RUNNER_TEMP/pygif"
+          git -C "$RUNNER_TEMP/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
+          echo "GIF_TEST_SUITE=$RUNNER_TEMP/pygif/test-suite" >> "$GITHUB_ENV"
+
+      - run: cabal build --enable-tests JuicyPixels-sandbox
+
+      - name: Test
+        run: cabal test --enable-tests --test-show-details=direct JuicyPixels-sandbox 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.os }}
+          path: ${{ runner.temp }}/test.log
+
+  steps:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, 'steps')
+    name: speed steps on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48107589698
+          github-token: ${{ github.token }}
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Time each step
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+          COMMITS: ${{ needs.plan.outputs.commits }}
+        run: bash .github/scripts/speed-host-steps.sh "$RUNNER_TEMP/steps" $COMMITS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: steps-${{ matrix.os }}
+          path: ${{ runner.temp }}/steps
