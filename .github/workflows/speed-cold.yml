@@ -1,0 +1,71 @@
+name: speed-cold
+
+on:
+  push:
+    branches:
+      - ep/sandbox-speed-cold
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bench:
+    name: prepared pictures with the refuel import declared cold on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64
+            os: ubuntu-24.04
+          - platform: Linux aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install GCC 11 and clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-11 clang
+
+      - name: Time the module with the refuel import declared cold
+        run: bash .github/scripts/speed-cold.sh "$RUNNER_TEMP/speed"
+
+  gate:
+    name: the byte gate with the refuel import declared cold on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Run the byte gate alone with each module.c
+        run: bash .github/scripts/speed-gate-cold.sh "$RUNNER_TEMP/gate"
