@@ -35,13 +35,8 @@ sanitize() {
     SANDBOX_DEADLINE_MS=1 "$out/sanitized-$memory.exe" count 16384 $inputs
     SANDBOX_DEADLINE_MS=1 "$out/sanitized-$memory.exe" frames-count 16384 $animations
   } > "$out/deadline-$memory.tsv"
-  {
-    SANDBOX_BUDGET_BASE=1048576 "$out/sanitized-$memory.exe" count 16384 $inputs
-    SANDBOX_BUDGET_BASE=1048576 "$out/sanitized-$memory.exe" frames-count 16384 $animations
-  } > "$out/budget-$memory.tsv"
-  SANDBOX_BUDGET_BASE=100000000 "$out/sanitized-$memory.exe" spin 5
   SANDBOX_DEADLINE_MS=20 "$out/sanitized-$memory.exe" spin 5
-  SANDBOX_BUDGET_BASE=1000000 "$out/sanitized-$memory.exe" tree 24 "budget exceeded"
+  SANDBOX_DEADLINE_MS=100 "$out/sanitized-$memory.exe" tree 30 "deadline exceeded"
   SANDBOX_DEADLINE_MS=10000 "$out/sanitized-$memory.exe" tree 200 "sandbox trap 10"
   for file in "$FIXTURES"/workloads/tall-*; do
     SANDBOX_DEADLINE_MS=5 "$out/sanitized-$memory.exe" stop 5 "$file"
@@ -60,10 +55,10 @@ import os
 import sys
 
 FORMATS = {"1": "JPEG", "2": "PNG", "3": "WebP", "4": "GIF", "5": "BMP", "6": "TIFF"}
-STATUSES = {"0": "decoded", "-7": "refused by the decoder", "-8": "refused at the memory limit", "-5": "stopped by the budget", "-6": "stopped by the deadline",
-            "-3": "out of memory", "-1": "trapped", "-2": "invalid output"}
+STATUSES = {"0": "decoded", "-7": "refused by the decoder", "-8": "refused at the memory limit", "-6": "stopped by the deadline", "-3": "out of memory",
+            "-1": "trapped", "-2": "invalid output"}
 MEMORIES = {"reserved": "reserved at the limit", "grown": "grown as needed"}
-RUNS = {"count": ("none", {"0", "-7", "-8"}), "deadline": ("deadline of 1 ms", {"0", "-6", "-7", "-8"}), "budget": ("budget of 1048576 iterations", {"0", "-5", "-7", "-8"})}
+RUNS = {"count": ("none", {"0", "-7", "-8"}), "deadline": ("deadline of 1 ms", {"0", "-6", "-7", "-8"})}
 counts = collections.Counter()
 unexpected = []
 for memory, memory_title in MEMORIES.items():
@@ -73,7 +68,7 @@ for memory, memory_title in MEMORIES.items():
             counts[(memory_title, limits, FORMATS.get(fmt, "not detected"), STATUSES.get(status, f"status {status}"))] += 1
             if status not in accepted:
                 unexpected.append(f"{name} at {side}, memory {memory_title}, limits {limits}: status {status}")
-print("### Sandbox with address and undefined behaviour sanitizers, truncated and changed images, and decodes stopped by the deadline and the budget")
+print("### Sandbox with address and undefined behaviour sanitizers, truncated and changed images, and decodes stopped by the deadline")
 print()
 print("| Memory | Limits | Format | Outcome | Decodes |")
 print("|---|---|---|---|---|")
