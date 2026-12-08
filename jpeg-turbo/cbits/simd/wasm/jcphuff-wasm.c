@@ -14,9 +14,8 @@ typedef struct {
 
 static void read_coefficients(Coefficients *c, const JCOEF *block, const int *jpeg_natural_order_start)
 {
-  JCOEF *zigzag = c->zigzag;
-  v128_t row[DCTSIZE];
-  int i;
+  const JCOEF *b = block;
+  JCOEF *z = c->zigzag;
 
   c->block = block;
   c->order = jpeg_natural_order_start;
@@ -25,31 +24,15 @@ static void read_coefficients(Coefficients *c, const JCOEF *block, const int *jp
     c->start = -1;
     return;
   }
-  for (i = 0; i < DCTSIZE; i++)
-    row[i] = wasm_v128_load(block + DCTSIZE * i);
-  wasm_v128_store(zigzag + 0, wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[0], row[1], 0, 1, 8, 0, 9, 2, 3, 10), row[2], 0, 1, 2, 8, 4, 5, 6, 7));
-  wasm_v128_store(zigzag + 8, wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[2], row[3], 1, 8, 0, 9, 2, 0, 0, 0), row[4], 0, 1, 8, 3, 4, 5, 6, 7),
-                                                                    row[1], 0, 1, 2, 3, 4, 11, 6, 7),
-                                                 row[0], 0, 1, 2, 3, 4, 5, 12, 13));
-  wasm_v128_store(zigzag + 16,
-                  wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[1], row[2], 4, 11, 0, 0, 0, 0, 0, 0), row[3], 0, 1, 10, 3, 4, 5, 6, 7),
-                                                                           row[4], 0, 1, 2, 9, 4, 5, 6, 10),
-                                                        row[5], 0, 1, 2, 3, 8, 5, 9, 7),
-                                     row[6], 0, 1, 2, 3, 4, 8, 6, 7));
-  wasm_v128_store(zigzag + 24, wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[3], row[2], 3, 12, 0, 0, 0, 0, 13, 4), row[1], 0, 1, 13, 3, 4, 14, 6, 7), row[0], 0, 1, 2,
-                                                 14, 15, 5, 6, 7));
-  wasm_v128_store(zigzag + 32, wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[4], row[5], 3, 10, 0, 0, 0, 0, 11, 4), row[6], 0, 1, 9, 3, 4, 10, 6, 7), row[7], 0, 1, 2,
-                                                 8, 9, 5, 6, 7));
-  wasm_v128_store(zigzag + 40,
-                  wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[3], row[2], 5, 14, 0, 15, 6, 0, 0, 0), row[1], 0, 1, 15, 3, 4, 5, 6, 7),
-                                                                           row[4], 0, 1, 2, 3, 4, 13, 6, 7),
-                                                        row[5], 0, 1, 2, 3, 4, 5, 12, 7),
-                                     row[6], 0, 1, 2, 3, 4, 5, 6, 11));
-  wasm_v128_store(zigzag + 48, wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[7], row[6], 2, 3, 12, 0, 0, 0, 0, 0), row[5], 0, 1, 2, 13, 4, 5, 6, 14),
-                                                                    row[4], 0, 1, 2, 3, 14, 5, 15, 7),
-                                                 row[3], 0, 1, 2, 3, 4, 15, 6, 7));
-  wasm_v128_store(zigzag + 56, wasm_i16x8_shuffle(wasm_i16x8_shuffle(row[6], row[7], 5, 12, 13, 6, 0, 7, 14, 15), row[5], 0, 1, 2, 3, 15, 5, 6, 7));
-  wasm_v128_store(zigzag + DCTSIZE2, wasm_i16x8_splat(0));
+  z[0] = b[0], z[1] = b[1], z[2] = b[8], z[3] = b[16], z[4] = b[9], z[5] = b[2], z[6] = b[3], z[7] = b[10];
+  z[8] = b[17], z[9] = b[24], z[10] = b[32], z[11] = b[25], z[12] = b[18], z[13] = b[11], z[14] = b[4], z[15] = b[5];
+  z[16] = b[12], z[17] = b[19], z[18] = b[26], z[19] = b[33], z[20] = b[40], z[21] = b[48], z[22] = b[41], z[23] = b[34];
+  z[24] = b[27], z[25] = b[20], z[26] = b[13], z[27] = b[6], z[28] = b[7], z[29] = b[14], z[30] = b[21], z[31] = b[28];
+  z[32] = b[35], z[33] = b[42], z[34] = b[49], z[35] = b[56], z[36] = b[57], z[37] = b[50], z[38] = b[43], z[39] = b[36];
+  z[40] = b[29], z[41] = b[22], z[42] = b[15], z[43] = b[23], z[44] = b[30], z[45] = b[37], z[46] = b[44], z[47] = b[51];
+  z[48] = b[58], z[49] = b[59], z[50] = b[52], z[51] = b[45], z[52] = b[38], z[53] = b[31], z[54] = b[39], z[55] = b[46];
+  z[56] = b[53], z[57] = b[60], z[58] = b[61], z[59] = b[54], z[60] = b[47], z[61] = b[55], z[62] = b[62], z[63] = b[63];
+  wasm_v128_store(z + DCTSIZE2, wasm_i16x8_splat(0));
 }
 
 static v128_t coefficients_at(const Coefficients *c, int k, int count)
