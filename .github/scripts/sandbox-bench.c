@@ -22,6 +22,10 @@ typedef struct {
   uint32_t max_side, width, height;
 } Request;
 
+#ifndef SANDBOX_DEFAULT_MEMORY_MB
+#define SANDBOX_DEFAULT_MEMORY_MB 256
+#endif
+
 static sandbox_limits limits;
 static uint64_t per_pixel, deadline_ms;
 
@@ -34,7 +38,7 @@ static uint64_t setting(const char *name, uint64_t fallback)
 
 static void read_limits(void)
 {
-  limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
+  limits.memory_limit = setting("SANDBOX_MEMORY_MB", SANDBOX_DEFAULT_MEMORY_MB) << 20;
   limits.budget_base = setting("SANDBOX_BUDGET_BASE", UINT64_MAX);
   limits.budget_per_byte = setting("SANDBOX_BUDGET_PER_BYTE", 0);
   limits.check_interval = (uint32_t)setting("SANDBOX_INTERVAL", 4096);
@@ -567,6 +571,8 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
       strncpy(r->message, prepared.message, SANDBOX_MESSAGE_SIZE - 1);
     } else if (r->status == 0) {
       r->width = prepared.size;
+      if (!(r->pixels = copy_of(prepared.bytes, prepared.size)))
+        r->status = SANDBOX_OUT_OF_MEMORY;
     }
   }
   if (session) {
@@ -600,6 +606,8 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
     strncpy(r->message, error, SANDBOX_MESSAGE_SIZE - 1);
   } else {
     r->width = (uint32_t)prepared.size;
+    if (!(r->pixels = copy_of(prepared.bytes, prepared.size)))
+      r->status = SANDBOX_OUT_OF_MEMORY;
   }
   free(prepared.bytes);
   free(image.pixels);
@@ -621,6 +629,7 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
       start = sandbox_now_ns();
       prepare_file(data, size, p, &r);
       times[i] = (double)(sandbox_now_ns() - start);
+      release(&r);
     }
     qsort(times, repeat, sizeof(double), compare_doubles);
     printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
@@ -629,6 +638,29 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
     free(data);
   }
   free(times);
+}
+
+static void check_preparations(const char *dir, const Preparation *p, int count, char **paths)
+{
+  char output[4300];
+  size_t size;
+  unsigned char *data;
+  FILE *out;
+  Result r;
+  int k;
+
+  for (k = 0; k < count; k++) {
+    data = read_file(paths[k], &size);
+    prepare_file(data, size, p, &r);
+    snprintf(output, sizeof(output), "%s/%s-%u-%u-%u-%u.out", dir, base_name(paths[k]), p->max_side, p->options, p->request, p->max_size);
+    if (!(out = fopen(output, "wb")) || fprintf(out, "%d %u\n%s", r.status, r.width, r.status ? r.message : "") < 0 ||
+        (r.status == 0 && fwrite(r.pixels, 1, r.width, out) != r.width) || fclose(out) != 0) {
+      perror(output);
+      exit(1);
+    }
+    release(&r);
+    free(data);
+  }
 }
 
 #ifdef SANDBOX
@@ -908,6 +940,12 @@ static int run(int argc, char **argv)
     const Preparation preparation = {(uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]), (uint32_t)atoi(argv[5]), (uint32_t)atoi(argv[6])};
 
     time_preparations(atoi(argv[2]), &preparation, argc - 7, argv + 7);
+    return 0;
+  }
+  if (argc >= 7 && !strcmp(argv[1], "prepare-check")) {
+    const Preparation preparation = {(uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]), (uint32_t)atoi(argv[5]), (uint32_t)atoi(argv[6])};
+
+    check_preparations(argv[2], &preparation, argc - 7, argv + 7);
     return 0;
   }
 #ifdef SANDBOX

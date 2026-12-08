@@ -1,0 +1,205 @@
+name: lfi
+
+on:
+  workflow_dispatch:
+    inputs:
+      fixtures_run:
+        description: The run whose workloads and pictures to prepare are measured
+        type: string
+        default: '48093300586'
+      bench:
+        description: Measure the bench of native, wasm2c and LFI builds
+        type: boolean
+        default: true
+      gate:
+        description: Run the gate prepareSameAsReference with wasm2c and LFI builds
+        type: boolean
+        default: true
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  guest:
+    name: the guest compiled by the LFI compiler on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download the LFI compiler v0.12 and minialloc
+        run: |
+          arch=$(uname -m)
+          lfi=$RUNNER_TEMP/lfi
+          mkdir -p "$lfi"
+          curl -fsSL -o "$RUNNER_TEMP/lfi-clang.tar.gz" "https://github.com/lfi-project/lfi/releases/download/v0.12/$arch-lfi-clang.tar.gz"
+          sha256sum "$RUNNER_TEMP/lfi-clang.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
+          tar -xzf "$RUNNER_TEMP/lfi-clang.tar.gz" -C "$lfi" --strip-components=1
+          rm "$RUNNER_TEMP/lfi-clang.tar.gz"
+          git clone --quiet https://github.com/zyedidia/minialloc "$RUNNER_TEMP/minialloc"
+          git -C "$RUNNER_TEMP/minialloc" checkout --quiet 8368119b82737ab90d7af101d980f700d420eb77
+          cc=$(find "$lfi" -name "*lfi-linux-musl-clang" | head -1)
+          "$cc" --version
+          find "$lfi" -name 'libboxrt*' -o -name 'lfi-verify*' -o -name 'boxrt*'
+          echo "LFI_CC=$cc" >> "$GITHUB_ENV"
+          echo "LFI_ROOT=$lfi" >> "$GITHUB_ENV"
+          echo "MINIALLOC=$RUNNER_TEMP/minialloc" >> "$GITHUB_ENV"
+
+      - name: Compile the guest at -O2 and -O3
+        run: |
+          mkdir -p dist-newstyle/lfi
+          bash .github/scripts/lfi-guest.sh dist-newstyle/lfi O2 &
+          first=$!
+          bash .github/scripts/lfi-guest.sh dist-newstyle/lfi O3
+          wait "$first"
+          ls -l dist-newstyle/lfi
+          for guest in dist-newstyle/lfi/*.lfi; do
+            echo "$guest: $(readelf -d "$guest" | grep -c . || true) dynamic entries, $(nm -D "$guest" | grep -c ' T ' || true) exported functions"
+            nm "$guest" | grep -E ' (guest_probe|guest_prepare|lfi_prepare|lfi_reader|lfi_arguments|_lfi_ret|main|longjmp|_longjmp|malloc|__libc_malloc_impl|__simple_malloc)$' || true
+          done
+          verifier=$(find "$LFI_ROOT" -name lfi-verify -type f | head -1)
+          if [ -n "$verifier" ]; then
+            for guest in dist-newstyle/lfi/*.lfi; do
+              "$verifier" "$guest" 2>&1 | tail -3 || echo "$guest: $verifier failed"
+            done
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lfi-guest-${{ matrix.os }}
+          path: dist-newstyle/lfi/*.lfi
+
+  bench:
+    name: native, wasm2c and LFI builds of the bench on ${{ matrix.os }}
+    needs: guest
+    if: ${{ inputs.bench }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sfi-fixtures
+          path: ${{ runner.temp }}/sfi-fixtures
+          run-id: ${{ inputs.fixtures_run }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lfi-guest-${{ matrix.os }}
+          path: ${{ runner.temp }}/guests
+
+      - name: Install clang, GNU time, Meson and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang time meson ninja-build
+
+      - name: Build the LFI runtime
+        run: bash .github/scripts/lfi-runtime.sh "$RUNNER_TEMP/lfi-runtime"
+
+      - name: Show the CPU
+        run: lscpu
+
+      - name: Build and measure
+        env:
+          FIXTURES: ${{ runner.temp }}/sfi-fixtures
+          GUESTS: ${{ runner.temp }}/guests
+          LFI: ${{ runner.temp }}/lfi-runtime
+        run: bash .github/scripts/lfi-measure.sh dist-newstyle/lfi-bench
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lfi-bench-${{ matrix.os }}
+          path: |
+            dist-newstyle/lfi-bench/*.tsv
+
+  gate:
+    name: the gate with wasm2c and LFI builds on ${{ matrix.os }}
+    needs: guest
+    if: ${{ inputs.gate }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: lfi-store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: lfi-store-${{ matrix.os }}-ghc9.6.3-
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lfi-guest-${{ matrix.os }}
+          path: ${{ runner.temp }}/guests
+
+      - name: Install GNU time, Meson and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y time meson ninja-build
+
+      - name: Build the LFI runtime
+        run: bash .github/scripts/lfi-runtime.sh "$RUNNER_TEMP/lfi-runtime"
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Build the dependencies
+        run: cabal build --enable-tests --only-dependencies JuicyPixels-sandbox
+
+      - name: Show the CPU and the C compiler
+        run: |
+          lscpu
+          cc --version | head -1
+
+      - name: Run the gate with each build
+        env:
+          GUESTS: ${{ runner.temp }}/guests
+          LFI: ${{ runner.temp }}/lfi-runtime
+        run: |
+          specs=("wasm2c-O2|wasm2c|O2|" "wasm2c-O3|wasm2c|O3|" "wasm2c-O2-guard|guard|O2|" "wasm2c-O3-guard|guard|O3|" "lfi-O2|lfi|O2|" "lfi-O3|lfi|O3|"
+            "lfi-O2-verify-each|lfi|O2|SANDBOX_LFI_VERIFY=each")
+          if [ "$(uname -m)" = x86_64 ]; then
+            specs+=("lfi-O2-unverified|lfi|O2|SANDBOX_LFI_VERIFY=none")
+          fi
+          bash .github/scripts/lfi-gate.sh dist-newstyle/lfi-gate "${specs[@]}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lfi-gate-${{ matrix.os }}
+          path: |
+            dist-newstyle/lfi-gate/*.log
+            dist-newstyle/lfi-gate/*.txt
