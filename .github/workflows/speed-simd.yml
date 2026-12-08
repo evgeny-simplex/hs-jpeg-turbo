@@ -14,8 +14,97 @@ defaults:
     shell: bash
 
 jobs:
+  setup:
+    name: commits to generate, time and gate
+    runs-on: ubuntu-24.04
+    outputs:
+      generate: ${{ steps.lists.outputs.generate }}
+      gate: ${{ steps.lists.outputs.gate }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: lists
+        run: |
+          for list in generate gate; do
+            echo "$list=$(python3 -I -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' < ".github/speed-simd/$list.txt")" >> "$GITHUB_OUTPUT"
+          done
+
+  generate:
+    name: module of ${{ matrix.commit }}
+    needs: setup
+    if: needs.setup.outputs.generate != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.setup.outputs.generate) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.commit }}
+          submodules: true
+
+      - name: Download wasi-sdk 34 and the notices of its wasi-libc, wabt 1.0.42, the SSE2 headers and licence of Emscripten 6.0.13, and three profiles and the licence of Compact-ICC-Profiles
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
+          curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
+          for header in xmmintrin.h emmintrin.h; do
+            curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
+          done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
+          sha256sum --check <<EOF
+          b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b  $tools/wasi-libc/musl-COPYRIGHT
+          c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0  $tools/wasi-libc/cloudlibc-LICENSE
+          84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131  $tools/wabt.tar.gz
+          a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30  $tools/wabt-src.tar.xz
+          9d3ebd5ec58e07bc97a788cd0ef21559adcbbc5f11bb779eb1864f45f8d167b9  $tools/emscripten/xmmintrin.h
+          ca357b61aa173bd5e617bc0b149c0165b57d21210787eeff5367175dfe63c947  $tools/emscripten/emmintrin.h
+          620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86  $tools/emscripten/LICENSE
+          c56e1685d888f5edb92fe07f2750f387f8fe8e91b32ff8fb0b56bfbbb9458353  $tools/compact-icc-profiles/sRGB-v4.icc
+          cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d  $tools/compact-icc-profiles/DisplayP3-v4.icc
+          00c0f94e09127520a17dc0e1d9264b5702081d96dbdb1549ee88e3631ce42a9d  $tools/compact-icc-profiles/sGrey-v4.icc
+          469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9  $tools/compact-icc-profiles/license
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
+          tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
+            echo "WABT=$tools/wabt"
+            echo "WABT_SRC=$tools/wabt-src"
+            echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
+          } >> "$GITHUB_ENV"
+
+      - name: Compile the decoders to WebAssembly, add budget checks and translate them to C
+        run: bash .github/scripts/wasm-generate.sh
+
+      - name: Show the generated files that differ from the committed files
+        run: |
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: module-${{ matrix.commit }}
+          path: |
+            JuicyPixels-sandbox/cbits/image-wasm.c
+            JuicyPixels-sandbox/cbits/image-wasm.h
+
   steps:
     name: modules of each step on one runner and a profile of the last, ${{ matrix.platform }}
+    needs: [setup, generate]
+    if: always() && needs.setup.result == 'success' && needs.generate.result != 'failure'
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +127,12 @@ jobs:
           run-id: 48107589698
           github-token: ${{ github.token }}
 
+      - uses: actions/download-artifact@v4
+        if: needs.setup.outputs.generate != '[]'
+        with:
+          pattern: module-*
+          path: ${{ runner.temp }}/modules
+
       - name: Install clang and perf
         run: |
           sudo apt-get update
@@ -47,10 +142,13 @@ jobs:
       - name: Time each module
         env:
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
-        run: bash .github/scripts/speed-steps.sh "$RUNNER_TEMP/steps" $(cat .github/speed-simd-commits.txt)
+          MODULES: ${{ runner.temp }}/modules
+        run: bash .github/scripts/speed-steps.sh "$RUNNER_TEMP/steps" $(cat .github/speed-simd/steps.txt)
 
       - name: Profile the last module
-        run: bash .github/scripts/speed-profile.sh "$RUNNER_TEMP/profile" "$(tail -1 .github/speed-simd-commits.txt)"
+        env:
+          MODULES: ${{ runner.temp }}/modules
+        run: bash .github/scripts/speed-profile.sh "$RUNNER_TEMP/profile" "$(tail -1 .github/speed-simd/steps.txt)"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -62,17 +160,19 @@ jobs:
             ${{ runner.temp }}/profile
 
   gate:
-    name: gate, ${{ matrix.os }}
+    name: gate of ${{ matrix.commit }}, ${{ matrix.os }}
+    needs: setup
+    if: needs.setup.outputs.gate != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-          - os: ubuntu-22.04-arm
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+        commit: ${{ fromJSON(needs.setup.outputs.gate) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ matrix.commit }}
           submodules: true
 
       - id: setup

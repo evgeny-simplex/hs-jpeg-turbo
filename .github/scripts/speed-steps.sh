@@ -27,11 +27,19 @@ rm "$out/photo.exe"
 BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh steps "clang|clang -O2" "gcc|gcc -O2"
 cp dist-newstyle/sandbox-measure/native-clang.exe dist-newstyle/sandbox-measure/native-gcc.exe "$out/"
 
+module_file() {
+  if [ -f "${MODULES:-}/module-$1/$2" ]; then
+    cat "$MODULES/module-$1/$2"
+  else
+    git show "$1:$package/cbits/$2"
+  fi
+}
+
 for module in "$@"; do
   mkdir -p "$out/m-$module"
   cp .github/scripts/profile-module.c "$out/m-$module/module.c"
-  git show "$module:$package/cbits/image-wasm.c" > "$out/m-$module/image-wasm.c"
-  git show "$module:$package/cbits/image-wasm.h" > "$out/m-$module/image-wasm.h"
+  module_file "$module" image-wasm.c > "$out/m-$module/image-wasm.c"
+  module_file "$module" image-wasm.h > "$out/m-$module/image-wasm.h"
   clang -O2 $flags -I "$out/m-$module" $sources "$out/m-$module/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$module-clang.exe" &
   gcc -O2 $flags -I "$out/m-$module" $sources "$out/m-$module/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-$module-gcc.exe" &
   wait

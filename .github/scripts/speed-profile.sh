@@ -13,8 +13,13 @@ mkdir -p "$out/m"
 BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh profile "perf|clang -O2 -g -fno-omit-frame-pointer"
 cp dist-newstyle/sandbox-measure/native-perf.exe "$out/"
 cp .github/scripts/profile-module.c "$out/m/module.c"
-git show "$module:$package/cbits/image-wasm.c" > "$out/m/image-wasm.c"
-git show "$module:$package/cbits/image-wasm.h" > "$out/m/image-wasm.h"
+for file in image-wasm.c image-wasm.h; do
+  if [ -f "${MODULES:-}/module-$module/$file" ]; then
+    cp "$MODULES/module-$module/$file" "$out/m/$file"
+  else
+    git show "$module:$package/cbits/$file" > "$out/m/$file"
+  fi
+done
 clang -O2 -g -fno-omit-frame-pointer $flags -I "$out/m" $sources "$out/m/module.c" .github/scripts/sandbox-bench.c -lpthread -lm -o "$out/sandbox-perf.exe"
 rm -rf "$out/m"
 
