@@ -1,6 +1,9 @@
 name: lfi
 
 on:
+  push:
+    branches:
+      - ep/sfi-lfi-host
   workflow_dispatch:
     inputs:
       fixtures_run:
@@ -82,7 +85,7 @@ jobs:
   bench:
     name: native, wasm2c and LFI builds of the bench on ${{ matrix.os }}
     needs: guest
-    if: ${{ inputs.bench }}
+    if: ${{ github.event_name == 'push' || inputs.bench }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -97,7 +100,7 @@ jobs:
         with:
           name: sfi-fixtures
           path: ${{ runner.temp }}/sfi-fixtures
-          run-id: ${{ inputs.fixtures_run }}
+          run-id: ${{ inputs.fixtures_run || '48093300586' }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
 
@@ -134,7 +137,7 @@ jobs:
   gate:
     name: the gate with wasm2c and LFI builds on ${{ matrix.os }}
     needs: guest
-    if: ${{ inputs.gate }}
+    if: ${{ github.event_name == 'push' || inputs.gate }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
