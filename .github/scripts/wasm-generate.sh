@@ -32,7 +32,7 @@ spng_sources() {
 
 jpeg_sources() {
   cat $package/guest/mozjpeg.txt
-  echo $package/guest/jpeg.c $jpeg/encode.c
+  echo $package/guest/jpeg.c $jpeg/encode.c $jpeg/simd/wasm/jsimd.c $jpeg/simd/wasm/jcphuff-wasm.c
 }
 
 tiff_sources() {

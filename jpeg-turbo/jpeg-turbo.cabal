@@ -31,6 +31,7 @@ extra-source-files:
     cbits/mozjpeg/simd/arm/*.h
     cbits/mozjpeg/simd/arm/aarch32/*.c
     cbits/mozjpeg/simd/arm/aarch64/*.c
+    cbits/simd/wasm/*.c
 
 source-repository head
   type: git
