@@ -81,7 +81,7 @@
 #define D_ARITH_CODING_SUPPORTED 1
 
 /* Use accelerated SIMD routines. */
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(__wasm_simd128__)
 #define WITH_SIMD 1
 #endif
 
