@@ -477,16 +477,19 @@ static void blur8(const uint8_t *row, float *blurred, int64_t channels)
 
 static v128_t floored(v128_t x)
 {
-  const v128_t truncated = wasm_i32x4_trunc_sat_f64x2_zero(x);
+  const v128_t shift = wasm_f64x2_splat(0x1.8p52);
+  const v128_t nearest = wasm_f64x2_sub(wasm_f64x2_add(x, shift), shift);
 
-  return wasm_i32x4_add(truncated, wasm_i32x4_shuffle(wasm_f64x2_lt(x, wasm_f64x2_convert_low_i32x4(truncated)), wasm_i32x4_splat(0), 0, 2, 4, 4));
+  return wasm_f64x2_sub(nearest, wasm_v128_and(wasm_f64x2_lt(x, nearest), wasm_f64x2_splat(1)));
 }
 
 static v128_t unsharpened(v128_t n, v128_t d)
 {
-  return floored(wasm_f64x2_add(
+  const v128_t s = floored(wasm_f64x2_add(
       wasm_f64x2_add(wasm_f64x2_convert_low_i32x4(n), wasm_f64x2_mul(wasm_f64x2_splat(SHARPEN_AMOUNT), wasm_f64x2_promote_low_f32x4(d))),
       wasm_f64x2_splat(0.5)));
+
+  return wasm_f64x2_add(wasm_f64x2_pmin(wasm_f64x2_pmax(s, wasm_f64x2_splat(0)), wasm_f64x2_splat(255)), wasm_f64x2_splat(0x1.8p52));
 }
 
 static void sharpen4(uint8_t *samples, const float *const rows[SHARPEN_TAPS], int64_t x)
@@ -502,8 +505,7 @@ static void sharpen4(uint8_t *samples, const float *const rows[SHARPEN_TAPS], in
     high[t] = wasm_f64x2_promote_low_f32x4(high_pair(blurred));
   }
   d = wasm_f32x4_sub(wasm_f32x4_convert_i32x4(n), floats(convolved(low), convolved(high)));
-  s = wasm_i32x4_shuffle(unsharpened(n, d), unsharpened(high_pair(n), high_pair(d)), 0, 1, 4, 5);
-  s = wasm_i32x4_min(wasm_i32x4_max(s, wasm_i32x4_splat(0)), wasm_i32x4_splat(255));
+  s = wasm_i32x4_shuffle(unsharpened(n, d), unsharpened(high_pair(n), high_pair(d)), 0, 2, 4, 6);
   wasm_v128_store32_lane(samples + x, wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(s, s), wasm_i16x8_splat(0)), 0);
 }
 #endif
