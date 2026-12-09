@@ -15,12 +15,46 @@ on:
         description: Compare the Neon code of master's native aarch64 build with the C code
         type: boolean
         default: true
+      units:
+        description: Compare the module's SIMD functions with the C code
+        type: boolean
+        default: true
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  units:
+    name: the module's SIMD functions against the C code
+    if: inputs.units
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download wasi-sdk 34 and wasmtime 51.0.0
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasmtime"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasmtime.tar.xz" https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz
+          sha256sum --check <<EOF
+          b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32  $tools/wasmtime.tar.xz
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xJf "$tools/wasmtime.tar.xz" -C "$tools/wasmtime" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASMTIME=$tools/wasmtime/wasmtime"
+          } >> "$GITHUB_ENV"
+
+      - name: Compare the colour conversion, forward DCT and quantisation of the module's SIMD code with the C code
+        run: bash .github/scripts/speed-review/run.sh units
+
   neon:
     name: master's Neon encoder on aarch64, shard ${{ matrix.shard }}
     if: inputs.neon

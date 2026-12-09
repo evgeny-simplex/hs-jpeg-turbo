@@ -254,6 +254,15 @@ neon_functions() {
   done
 }
 
+units() {
+  prepare_work
+  prepare_sources
+  build_wasm patched.wasm "$work/patched/mozjpeg" $jpeg/simd/wasm/*.c
+  echo "### SIMD functions of the module against the C code" | tee -a "$summary"
+  runner patched.wasm units 4000000 | tee -a "$summary" || failed=1
+  exit $failed
+}
+
 bench_build() {
   local platform=$1 config=$2 target=$3 name=${2%%|*}
   BUILD_ONLY=1 bash .github/scripts/sandbox-measure.sh "$platform" "$config"
@@ -323,6 +332,7 @@ pipeline() {
 case $command in
   encode) encode "$@" ;;
   neon) neon "$@" ;;
+  units) units ;;
   pipeline) pipeline "$@" ;;
   *)
     echo "usage: $0 encode START COUNT EXTRA | neon START COUNT | pipeline PLATFORM CONFIG" >&2

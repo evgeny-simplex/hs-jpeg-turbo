@@ -837,7 +837,7 @@ static int transforms(uint32_t count)
     long dct_mismatches = 0, quantize_mismatches = 0, fallbacks = 0;
 
     for (i = 0; i < count; i++) {
-      const int style = (int)(i % 4), uniform = 1 + (int)below(&rng, 255);
+      const int style = (int)(i % 5), uniform = 1 + (int)below(&rng, 255);
 
       for (k = 0; k < 64; k++) {
         int v;
@@ -852,8 +852,11 @@ static int transforms(uint32_t count)
         case 2:
           v = below(&rng, 8) ? 0 : low + (int)below(&rng, (uint32_t)(high - low + 1));
           break;
-        default:
+        case 3:
           v = k < 32 ? high : low;
+          break;
+        default:
+          v = below(&rng, 8) ? (high > 127 ? 127 + (int)below(&rng, (uint32_t)(high - 126)) : high) : low + (int)below(&rng, (uint32_t)(high - low + 1));
         }
         a[k] = b[k] = (short)v;
       }
