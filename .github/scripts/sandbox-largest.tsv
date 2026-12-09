@@ -1,6 +1,7 @@
 512	largest-16383x16383-lossless.webp	0
 512	largest-16384x16384-progressive.jpg	-7
 512	largest-16384x16384-rgba16-paeth.png	-6
+512	largest-16384x16384-rgba16-paeth.png	0
 512	largest-16384x16384-rgba16.png	-6
 512	largest-16384x16384-rgba16.png	0
 512	largest-16384x16384.jpg	0
@@ -10,6 +11,7 @@
 1024	largest-16383x16383-lossless.webp	0
 1024	largest-16384x16384-progressive.jpg	0
 1024	largest-16384x16384-rgba16-paeth.png	-6
+1024	largest-16384x16384-rgba16-paeth.png	0
 1024	largest-16384x16384-rgba16.png	-6
 1024	largest-16384x16384-rgba16.png	0
 1024	largest-16384x16384.jpg	0

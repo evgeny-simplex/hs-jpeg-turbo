@@ -12,6 +12,10 @@
 #include <sys/mman.h>
 #include <time.h>
 #endif
+#if defined(__ANDROID__) && !defined(__LP64__)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 #if defined(_WIN32) && !defined(_M_X64) && !defined(__x86_64__)
 #error "JuicyPixels-sandbox stops calls at the deadline on Windows only on x86-64"
@@ -76,6 +80,9 @@ struct sandbox {
 #ifdef _WIN32
   HANDLE thread;
   volatile sig_atomic_t stepping;
+#elif defined(__ANDROID__) && !defined(__LP64__)
+  pthread_t thread;
+  uint64_t mask;
 #else
   pthread_t thread;
   sigset_t mask;
@@ -104,7 +111,11 @@ static int init_key(void)
 
 static sandbox *current(void)
 {
-  return TlsGetValue(key);
+  const DWORD error = GetLastError();
+  sandbox *session = TlsGetValue(key);
+
+  SetLastError(error);
+  return session;
 }
 
 static void set_current(sandbox *session)
@@ -406,13 +417,18 @@ static int trapped(sandbox *session)
 }
 
 #ifdef _WIN32
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 static struct {
   SRWLOCK lock;
-  CONDITION_VARIABLE changed;
+  HANDLE changed;
+  HANDLE timer;
   sandbox *armed;
   uint64_t wake_ns;
   int started;
-} watchdog = {SRWLOCK_INIT, CONDITION_VARIABLE_INIT, NULL, UINT64_MAX, 0};
+} watchdog = {SRWLOCK_INIT, NULL, NULL, NULL, UINT64_MAX, 0};
 
 static INIT_ONCE watchdog_once = INIT_ONCE_STATIC_INIT;
 
@@ -428,14 +444,28 @@ static void unlock_watchdog(void)
 
 static void wake_watchdog(void)
 {
-  WakeConditionVariable(&watchdog.changed);
+  SetEvent(watchdog.changed);
 }
 
 static void wait_until(uint64_t ns)
 {
+  const HANDLE events[2] = {watchdog.changed, watchdog.timer};
   const uint64_t now = sandbox_now_ns(), ms = ns <= now ? 0 : (ns - now) / 1000000u + 1;
+  LARGE_INTEGER due;
 
-  SleepConditionVariableSRW(&watchdog.changed, &watchdog.lock, ns == UINT64_MAX ? INFINITE : ms < INFINITE ? (DWORD)ms : INFINITE - 1, 0);
+  if (ns != UINT64_MAX && ns <= now)
+    return;
+  unlock_watchdog();
+  if (ns == UINT64_MAX) {
+    WaitForSingleObject(watchdog.changed, INFINITE);
+  } else {
+    due.QuadPart = -(LONGLONG)((ns - now + 99) / 100);
+    if (SetWaitableTimer(watchdog.timer, &due, 0, NULL, NULL, FALSE))
+      WaitForMultipleObjects(2, events, FALSE, INFINITE);
+    else
+      WaitForSingleObject(watchdog.changed, ms < INFINITE ? (DWORD)ms : INFINITE - 1);
+  }
+  lock_watchdog();
 }
 
 static void interrupt(sandbox *session)
@@ -483,7 +513,12 @@ static BOOL CALLBACK start_watchdog(PINIT_ONCE once, PVOID parameter, PVOID *con
   (void)once;
   (void)parameter;
   (void)context;
-  if (AddVectoredExceptionHandler(1, deadline_exception) && (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
+  watchdog.changed = CreateEventW(NULL, FALSE, FALSE, NULL);
+  watchdog.timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  if (!watchdog.timer)
+    watchdog.timer = CreateWaitableTimerW(NULL, FALSE, NULL);
+  if (watchdog.changed && watchdog.timer && AddVectoredExceptionHandler(1, deadline_exception) &&
+      (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
     CloseHandle(thread);
     watchdog.started = 1;
   }
@@ -626,6 +661,20 @@ static int run_watchdog(void)
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
 
+#if defined(__ANDROID__) && !defined(__LP64__)
+static int hold_thread(sandbox *session)
+{
+  const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
+
+  session->thread = pthread_self();
+  return syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, &session->mask, sizeof(signals)) == 0;
+}
+
+static void release_thread(sandbox *session)
+{
+  syscall(__NR_rt_sigprocmask, SIG_SETMASK, &session->mask, NULL, sizeof(session->mask));
+}
+#else
 static int hold_thread(sandbox *session)
 {
   sigset_t signals;
@@ -643,6 +692,7 @@ static void release_thread(sandbox *session)
   pthread_sigmask(SIG_SETMASK, &session->mask, NULL);
 }
 #endif
+#endif
 
 #if !WASM_RT_MEMCHECK_GUARD_PAGES
 static int handle_faults(void)
@@ -658,13 +708,10 @@ static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
   const EXCEPTION_RECORD *record = exception->ExceptionRecord;
   const uint8_t *address;
   sandbox *session;
-  DWORD error;
 
   if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record->NumberParameters < 2)
     return EXCEPTION_CONTINUE_SEARCH;
-  error = GetLastError();
   session = current();
-  SetLastError(error);
   address = (const uint8_t *)record->ExceptionInformation[1];
   if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
