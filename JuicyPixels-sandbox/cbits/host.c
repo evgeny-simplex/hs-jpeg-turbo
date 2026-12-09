@@ -732,11 +732,22 @@ static int hold_thread(sandbox *session)
   sigaddset(&signals, DEADLINE_SIGNAL);
   sigaddset(&signals, SIGSEGV);
   sigaddset(&signals, SIGBUS);
-  return pthread_sigmask(SIG_UNBLOCK, &signals, &session->mask) == 0;
+  if (pthread_sigmask(SIG_UNBLOCK, &signals, &session->mask) != 0)
+    return 0;
+  if (sigismember(&session->mask, DEADLINE_SIGNAL))
+    TRACE("signal trace: blocked before the call at %llu on thread %p, session %p\n", (unsigned long long)sandbox_now_ns(), (void *)pthread_self(),
+          (void *)session);
+  return 1;
 }
 
 static void release_thread(sandbox *session)
 {
+  sigset_t current_mask;
+
+  pthread_sigmask(SIG_SETMASK, NULL, &current_mask);
+  if (sigismember(&current_mask, DEADLINE_SIGNAL))
+    TRACE("signal trace: blocked at the end of the call at %llu on thread %p, session %p\n", (unsigned long long)sandbox_now_ns(),
+          (void *)pthread_self(), (void *)session);
   pthread_sigmask(SIG_SETMASK, &session->mask, NULL);
 }
 #endif
@@ -847,6 +858,18 @@ static void watch_deadlines(void)
       if (session->interrupt_ns < next)
         next = session->interrupt_ns;
     }
+#ifdef SANDBOX_SIGNAL_TRACE
+    {
+      static int reported;
+      sigset_t watchdog_mask;
+
+      pthread_sigmask(SIG_SETMASK, NULL, &watchdog_mask);
+      if (!reported && !sigismember(&watchdog_mask, DEADLINE_SIGNAL)) {
+        reported = 1;
+        TRACE("signal trace: the watchdog thread has the deadline signal unblocked at %llu\n", (unsigned long long)sandbox_now_ns());
+      }
+    }
+#endif
     watchdog.wake_ns = next;
     wait_until(next);
   }
