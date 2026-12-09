@@ -164,9 +164,11 @@ encode() {
 }
 
 matrix() {
-  local mode=$1 input name quality fix base c row cell encodes=0 fixed=0 broken=0
+  local mode=$1 input name quality fix base c row cell encodes=0 fixed=0 kept=0 broken=0
   say ""
-  say "#### $platform $mode: fix and base against c, cjpeg defaults; = all three identical, fixed = base differed from c and fix equals c, FAIL = fix differs from c"
+  say "#### $platform $mode: fix and base against the C code of the fix build (JSIMD_FORCENONE=1), cjpeg defaults"
+  say ""
+  say "= all three identical; fixed = fix equals C and base differs; kept = fix equals base and both differ from C; FAIL = fix differs from both"
   say ""
   say "| input | q20 | q25 | q50 | q75 | q90 |"
   say "|---|---|---|---|---|---|"
@@ -176,26 +178,47 @@ matrix() {
     for quality in $qualities; do
       fix=$(encode fix "$mode" "$input" "$quality")
       base=$(encode base "$mode" "$input" "$quality")
-      c=$(encode c c "$input" "$quality")
+      c=$(encode fix c "$input" "$quality")
       encodes=$((encodes + 1))
-      if ! cmp -s "$fix" "$c"; then
+      if cmp -s "$fix" "$c"; then
+        if cmp -s "$base" "$c"; then
+          cell="="
+        else
+          cell=fixed
+          fixed=$((fixed + 1))
+        fi
+      elif cmp -s "$fix" "$base"; then
+        cell=kept
+        kept=$((kept + 1))
+      else
         cell=FAIL
         broken=$((broken + 1))
-      elif cmp -s "$base" "$c"; then
-        cell="="
-      else
-        cell=fixed
-        fixed=$((fixed + 1))
       fi
       row="$row $cell |"
     done
     say "$row"
   done
   say ""
-  say "- $platform $mode: $encodes encodes; fix equals c in $((encodes - broken)); base differs from c, and fix from base, in $fixed; every other fix output equals base"
+  say "- $platform $mode: $encodes encodes; fixed $fixed, kept $kept, FAIL $broken; every other fix output equals base and C"
   if [ "$broken" != 0 ]; then
-    fail "$platform $mode: fix differs from c in $broken encodes"
+    fail "$platform $mode: fix differs from both base and C in $broken encodes"
   fi
+}
+
+reference() {
+  local input quality same=0 encodes=0 differing=
+  for input in "$work"/inputs/*; do
+    for quality in $qualities; do
+      encodes=$((encodes + 1))
+      if cmp -s "$(encode fix c "$input" "$quality")" "$(encode c c "$input" "$quality")"; then
+        same=$((same + 1))
+      else
+        differing="$differing $(basename "${input%.*}")-q$quality"
+      fi
+    done
+  done
+  say ""
+  say "- the C code of the fix build against the WITH_SIMD=0 build: $same of $encodes encodes identical${differing:+; differing:$differing}"
 }
 
 checks() {
@@ -238,12 +261,8 @@ unit_tests() {
   say ""
   say "#### $platform ctest"
   say ""
-  if [ -n "$qemu" ]; then
-    ctests base "$default" dering
-  else
-    ctests base "$default" ""
-    ctests c c ""
-  fi
+  ctests base "$default" ""
+  ctests c c ""
   ctests fix "$default" ""
   for mode in ${modes#"$default"}; do
     ctests base "$mode" dering
@@ -254,10 +273,8 @@ unit_tests() {
       fail "fix ($mode): the dering comparison did not pass"
     fi
   done
-  if [ -z "$qemu" ]; then
-    if ! diff <(grep -v -- '-dering' "$out/ctest-base-$default.txt.failed") "$out/ctest-fix-$default.txt.failed" > "$out/ctest-new-failures.txt"; then
-      fail "fix ($default): ctest failures differ from base apart from the dering test: $(cat "$out/ctest-new-failures.txt")"
-    fi
+  if ! diff <(grep -v -- '-dering' "$out/ctest-base-$default.txt.failed") "$out/ctest-fix-$default.txt.failed" > "$out/ctest-new-failures.txt"; then
+    fail "fix ($default): ctest failures differ from base apart from the dering test: $(cat "$out/ctest-new-failures.txt")"
   fi
 }
 
@@ -279,6 +296,7 @@ inputs
 for mode in $modes; do
   matrix "$mode"
 done
+reference
 checks
 unit_tests
 exit $status

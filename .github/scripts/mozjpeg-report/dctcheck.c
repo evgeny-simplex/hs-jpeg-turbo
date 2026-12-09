@@ -77,7 +77,7 @@ static int differences(const short *block, short *simd, short *c)
 
 int main(void)
 {
-  short block[64], simd[64], c[64];
+  short block[64], simd[64] __attribute__((aligned(32))), c[64] __attribute__((aligned(32)));
   size_t p;
   int white, i, first, shown, high, failed = 0;
   long blocks, differing;
