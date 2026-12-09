@@ -9,11 +9,14 @@
 #include <pthread.h>
 #include <sys/resource.h>
 #endif
+#if defined(__APPLE__) && defined(SANDBOX)
+#include <dispatch/dispatch.h>
+#endif
 
 typedef struct {
   uint8_t *pixels, *icc, *exif;
   uint32_t format, image_width, image_height, width, height, channels, icc_size, exif_size, duration;
-  uint64_t memory;
+  uint64_t memory, stack;
   int status;
   char message[SANDBOX_MESSAGE_SIZE];
 } Result;
@@ -150,6 +153,7 @@ static sandbox *open_and_decode(const uint8_t *data, size_t size, const Request 
     if (r->status != 0)
       strncpy(r->message, sandbox_message(session), SANDBOX_MESSAGE_SIZE - 1);
     r->memory = sandbox_memory_bytes(session);
+    r->stack = sandbox_stack_bytes(session);
   }
   return session;
 }
@@ -427,6 +431,8 @@ static void read_frame(Animated *a)
 
 static void close_frames(Animated *a)
 {
+  if (a->session)
+    a->r.stack = sandbox_stack_bytes(a->session);
   sandbox_close(a->session);
   release(&a->r);
 }
@@ -565,6 +571,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
     if (r->status != 0 && !r->message[0])
       strncpy(r->message, sandbox_message(session), SANDBOX_MESSAGE_SIZE - 1);
     r->memory = sandbox_memory_bytes(session);
+    r->stack = sandbox_stack_bytes(session);
   }
   sandbox_close(session);
 }
@@ -714,6 +721,74 @@ static int limit(void)
   printf("memory limit of %llu bytes, above PTRDIFF_MAX\tstatus %d\n", (unsigned long long)large.memory_limit, status);
   return status != SANDBOX_INVALID_ARGUMENT;
 }
+
+static void stack_file(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
+{
+  Result r;
+
+  (void)dir;
+  decode(data, size, request, &r);
+  printf("%s\tdecode %u\t%d\t%llu\n", name, request->max_side, r.status, (unsigned long long)r.stack);
+  release(&r);
+}
+
+static void stack_frames(const char *dir, const char *name, const unsigned char *data, size_t size, const Request *request)
+{
+  uint32_t frame;
+  Animated a;
+
+  (void)dir;
+  open_frames(data, size, request, &a);
+  for (frame = 0; a.r.status == 0 && frame < a.frames; frame++)
+    read_frame(&a);
+  close_frames(&a);
+  printf("%s\tframes %u\t%d\t%llu\n", name, request->max_side, a.r.status, (unsigned long long)a.r.stack);
+}
+
+static void stack_preparations(const Preparation *p, int count, char **paths)
+{
+  size_t size;
+  unsigned char *data;
+  Result r;
+  int k;
+
+  for (k = 0; k < count; k++) {
+    data = read_file(paths[k], &size);
+    prepare_file(data, size, p, &r);
+    printf("%s\tprepare %u %u %u %u\t%d\t%llu\n", base_name(paths[k]), p->max_side, p->options, p->request, p->max_size, r.status, (unsigned long long)r.stack);
+    free(data);
+  }
+}
+
+#ifdef __APPLE__
+typedef struct {
+  dispatch_semaphore_t done;
+  int status;
+  char message[SANDBOX_MESSAGE_SIZE];
+} Queued;
+
+static void spin_queued(void *argument)
+{
+  Queued *queued = argument;
+
+  queued->status = sandbox_spin(call_limits(sandbox_now_ns()), queued->message);
+  dispatch_semaphore_signal(queued->done);
+}
+
+static int spin_queue(void)
+{
+  static Queued queued;
+
+  queued.done = dispatch_semaphore_create(0);
+  dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &queued, spin_queued);
+  if (dispatch_semaphore_wait(queued.done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(deadline_ms + 5000) * 1000000)) != 0) {
+    printf("spin on a dispatch queue\tnot stopped 5 s after the deadline of %llu ms\n", (unsigned long long)deadline_ms);
+    return 1;
+  }
+  printf("spin on a dispatch queue\tstatus %d %s\n", queued.status, queued.message);
+  return queued.status != SANDBOX_DEADLINE;
+}
+#endif
 
 #ifdef __linux__
 static uint64_t data_bytes(void)
@@ -912,6 +987,23 @@ static int run(int argc, char **argv)
     return tree((uint32_t)atoi(argv[2]), argv[3]);
   if (argc == 2 && !strcmp(argv[1], "limit"))
     return limit();
+  if (argc >= 3 && (!strcmp(argv[1], "stack") || !strcmp(argv[1], "frames-stack"))) {
+    sandbox_measure_stacks();
+    request = request_of(argv[2]);
+    each_file(!strcmp(argv[1], "stack") ? stack_file : stack_frames, NULL, &request, 0, argc - 3, argv + 3);
+    return 0;
+  }
+  if (argc >= 6 && !strcmp(argv[1], "prepare-stack")) {
+    const Preparation preparation = {(uint32_t)atoi(argv[2]), (uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]), (uint32_t)atoi(argv[5])};
+
+    sandbox_measure_stacks();
+    stack_preparations(&preparation, argc - 6, argv + 6);
+    return 0;
+  }
+#ifdef __APPLE__
+  if (argc == 2 && !strcmp(argv[1], "spin-queue"))
+    return spin_queue();
+#endif
 #ifdef __linux__
   if (argc == 4 && !strcmp(argv[1], "memory"))
     return memory(argv[2], argv[3]);
@@ -925,7 +1017,8 @@ static int run(int argc, char **argv)
 #endif
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
                   "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | prepare-time REPEAT MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | "
+                  "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | stack|frames-stack SIZE FILE... | "
+                  "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;

@@ -1,3 +1,7 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#include <setjmp.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -11,10 +15,10 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 #if defined(__ANDROID__) && !defined(__LP64__)
 #include <sys/syscall.h>
-#include <unistd.h>
 #endif
 #ifdef __APPLE__
 #include <sys/event.h>
@@ -36,6 +40,9 @@
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
+#define WORKER_STACK ((size_t)8 << 20)
+#define UNPAINTED_STACK ((size_t)64 << 10)
+#define STACK_PAINT 0xA5
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES ((size_t)1 << 33)
 #endif
@@ -43,6 +50,16 @@
 #define DEADLINE_SIGNAL SIGUSR1
 #elif !defined(_WIN32)
 #define DEADLINE_SIGNAL (SIGRTMAX - 4)
+#endif
+
+#ifdef _WIN32
+typedef jmp_buf Jump;
+#define SET_JUMP(jump) setjmp(jump)
+#define JUMP(jump) longjmp(jump, 1)
+#else
+typedef sigjmp_buf Jump;
+#define SET_JUMP(jump) sigsetjmp(jump, 0)
+#define JUMP(jump) siglongjmp(jump, 1)
 #endif
 
 struct w2c_env {
@@ -55,11 +72,13 @@ struct w2c_wasi__snapshot__preview1 {
   int unused;
 };
 
+typedef struct worker worker;
+
 struct sandbox {
   struct w2c_env env;
   struct w2c_wasi__snapshot__preview1 wasi;
   w2c_image instance;
-  wasm_rt_jmp_buf jump;
+  Jump jump;
   int memory_allocated;
   int instantiated;
   int grow_failed;
@@ -80,19 +99,36 @@ struct sandbox {
   volatile sig_atomic_t expired;
   uint64_t interrupt_ns;
   sandbox *next_armed;
-#ifdef _WIN32
-  HANDLE thread;
-  volatile sig_atomic_t stepping;
-#elif defined(__ANDROID__) && !defined(__LP64__)
-  pthread_t thread;
-  uint64_t mask;
-#else
-  pthread_t thread;
-  sigset_t mask;
-#endif
+  worker *worker;
+  uint64_t stack_bytes;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
+
+struct worker {
+  sandbox *volatile session;
+  Call call;
+  void *argument;
+  int status;
+  int running;
+  worker *next_idle;
+  uint8_t *stack_low;
+  uint8_t *stack_high;
+  uint8_t *painted_end;
+#ifdef _WIN32
+  HANDLE thread;
+  SRWLOCK lock;
+  CONDITION_VARIABLE changed;
+  volatile sig_atomic_t stepping;
+#else
+  pthread_t thread;
+  pthread_mutex_t lock;
+  pthread_cond_t changed;
+#endif
+#ifdef __APPLE__
+  qos_class_t qos;
+#endif
+};
 
 #ifdef _WIN32
 static INIT_ONCE key_once = INIT_ONCE_STATIC_INIT;
@@ -112,18 +148,18 @@ static int init_key(void)
   return InitOnceExecuteOnce(&key_once, create_key, NULL, NULL) && key != TLS_OUT_OF_INDEXES;
 }
 
-static sandbox *current(void)
+static worker *this_worker(void)
 {
   const DWORD error = GetLastError();
-  sandbox *session = TlsGetValue(key);
+  worker *w = TlsGetValue(key);
 
   SetLastError(error);
-  return session;
+  return w;
 }
 
-static void set_current(sandbox *session)
+static void set_worker(worker *w)
 {
-  TlsSetValue(key, session);
+  TlsSetValue(key, w);
 }
 #else
 static pthread_once_t key_once = PTHREAD_ONCE_INIT;
@@ -140,16 +176,25 @@ static int init_key(void)
   return pthread_once(&key_once, create_key) == 0 && key_created;
 }
 
-static sandbox *current(void)
+static worker *this_worker(void)
 {
   return pthread_getspecific(key);
 }
 
-static void set_current(sandbox *session)
+static void set_worker(worker *w)
 {
-  pthread_setspecific(key, session);
+  pthread_setspecific(key, w);
 }
 #endif
+
+static sandbox *current(void)
+{
+  worker *w = this_worker();
+
+  return w ? w->session : NULL;
+}
+
+static int stacks_measured;
 
 static void leave_module(sandbox *session)
 {
@@ -165,7 +210,7 @@ void wasm_rt_trap(wasm_rt_trap_t code)
     abort();
   leave_module(session);
   session->trap = (uint32_t)code;
-  WASM_RT_LONGJMP(session->jump, 1);
+  JUMP(session->jump);
 }
 
 bool wasm_rt_is_initialized(void)
@@ -473,29 +518,31 @@ static void wait_until(uint64_t ns)
 
 static void interrupt(sandbox *session)
 {
+  worker *w = session->worker;
   CONTEXT context;
 
-  if (SuspendThread(session->thread) == (DWORD)-1)
+  if (SuspendThread(w->thread) == (DWORD)-1)
     return;
   memset(&context, 0, sizeof(context));
   context.ContextFlags = CONTEXT_CONTROL;
-  if (GetThreadContext(session->thread, &context) && session->in_module) {
-    session->stepping = 1;
+  if (GetThreadContext(w->thread, &context) && session->in_module) {
+    w->stepping = 1;
     context.EFlags |= 0x100;
-    if (!SetThreadContext(session->thread, &context))
-      session->stepping = 0;
+    if (!SetThreadContext(w->thread, &context))
+      w->stepping = 0;
   }
-  ResumeThread(session->thread);
+  ResumeThread(w->thread);
 }
 
 static LONG CALLBACK deadline_exception(PEXCEPTION_POINTERS exception)
 {
+  worker *w;
   sandbox *session;
 
-  if (exception->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(session = current()) || !session->stepping)
+  if (exception->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(w = this_worker()) || !w->stepping)
     return EXCEPTION_CONTINUE_SEARCH;
-  session->stepping = 0;
-  if (session->in_module)
+  w->stepping = 0;
+  if ((session = w->session) && session->in_module)
     stop(&session->env, SANDBOX_DEADLINE);
   return EXCEPTION_CONTINUE_EXECUTION;
 }
@@ -533,16 +580,61 @@ static int run_watchdog(void)
   return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
 }
 
-static int hold_thread(sandbox *session)
+static SRWLOCK pool_lock = SRWLOCK_INIT;
+
+static void lock_pool(void)
 {
-  session->stepping = 0;
-  session->thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, GetCurrentThreadId());
-  return session->thread != NULL;
+  AcquireSRWLockExclusive(&pool_lock);
 }
 
-static void release_thread(sandbox *session)
+static void unlock_pool(void)
 {
-  CloseHandle(session->thread);
+  ReleaseSRWLockExclusive(&pool_lock);
+}
+
+static void lock_worker(worker *w)
+{
+  AcquireSRWLockExclusive(&w->lock);
+}
+
+static void unlock_worker(worker *w)
+{
+  ReleaseSRWLockExclusive(&w->lock);
+}
+
+static void wait_worker(worker *w)
+{
+  SleepConditionVariableSRW(&w->changed, &w->lock, INFINITE, 0);
+}
+
+static void wake_worker(worker *w)
+{
+  WakeConditionVariable(&w->changed);
+}
+
+static void serve(worker *w);
+
+static DWORD WINAPI work(LPVOID argument)
+{
+  serve(argument);
+  return 0;
+}
+
+static int start_worker(worker *w)
+{
+  InitializeSRWLock(&w->lock);
+  InitializeConditionVariable(&w->changed);
+  return (w->thread = CreateThread(NULL, WORKER_STACK, work, w, stacks_measured ? 0 : STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)) != NULL;
+}
+
+static void find_stack(worker *w)
+{
+  w->stack_low = ((NT_TIB *)NtCurrentTeb())->StackLimit;
+  w->stack_high = ((NT_TIB *)NtCurrentTeb())->StackBase;
+}
+
+static void unblock_signals(void)
+{
 }
 #else
 static struct {
@@ -634,7 +726,7 @@ static void wait_until(uint64_t ns)
 
 static void interrupt(sandbox *session)
 {
-  pthread_kill(session->thread, DEADLINE_SIGNAL);
+  pthread_kill(session->worker->thread, DEADLINE_SIGNAL);
 }
 
 static void chain(const struct sigaction *previous, int signal, siginfo_t *info, void *context)
@@ -694,35 +786,116 @@ static int run_watchdog(void)
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
 
+static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void lock_pool(void)
+{
+  pthread_mutex_lock(&pool_lock);
+}
+
+static void unlock_pool(void)
+{
+  pthread_mutex_unlock(&pool_lock);
+}
+
+static void lock_worker(worker *w)
+{
+  pthread_mutex_lock(&w->lock);
+}
+
+static void unlock_worker(worker *w)
+{
+  pthread_mutex_unlock(&w->lock);
+}
+
+static void wait_worker(worker *w)
+{
+  pthread_cond_wait(&w->changed, &w->lock);
+}
+
+static void wake_worker(worker *w)
+{
+  pthread_cond_signal(&w->changed);
+}
+
+static void serve(worker *w);
+
+static void *work(void *argument)
+{
+  serve(argument);
+  return NULL;
+}
+
+static int create_thread(worker *w)
+{
+  pthread_attr_t attributes;
+  sigset_t all, mask;
+  int created;
+
+  if (pthread_attr_init(&attributes) != 0)
+    return 0;
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, &mask);
+  created = pthread_attr_setstacksize(&attributes, WORKER_STACK) == 0 && pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 &&
+            pthread_create(&w->thread, &attributes, work, w) == 0;
+  pthread_sigmask(SIG_SETMASK, &mask, NULL);
+  pthread_attr_destroy(&attributes);
+  return created;
+}
+
+static int start_worker(worker *w)
+{
+  if (pthread_mutex_init(&w->lock, NULL) == 0) {
+    if (pthread_cond_init(&w->changed, NULL) == 0) {
+      if (create_thread(w))
+        return 1;
+      pthread_cond_destroy(&w->changed);
+    }
+    pthread_mutex_destroy(&w->lock);
+  }
+  return 0;
+}
+
+#ifdef __APPLE__
+static void find_stack(worker *w)
+{
+  w->stack_high = pthread_get_stackaddr_np(pthread_self());
+  w->stack_low = w->stack_high - pthread_get_stacksize_np(pthread_self());
+}
+#else
+static void find_stack(worker *w)
+{
+  pthread_attr_t attributes;
+  void *low;
+  size_t size;
+
+  if (pthread_getattr_np(pthread_self(), &attributes) != 0)
+    return;
+  if (pthread_attr_getstack(&attributes, &low, &size) == 0) {
+    w->stack_low = low;
+    w->stack_high = w->stack_low + size;
+  }
+  pthread_attr_destroy(&attributes);
+}
+#endif
+
 #if defined(__ANDROID__) && !defined(__LP64__)
-static int hold_thread(sandbox *session)
+static void unblock_signals(void)
 {
   const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
 
-  session->thread = pthread_self();
-  return syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, &session->mask, sizeof(signals)) == 0;
-}
-
-static void release_thread(sandbox *session)
-{
-  syscall(__NR_rt_sigprocmask, SIG_SETMASK, &session->mask, NULL, sizeof(session->mask));
+  syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, NULL, sizeof(signals));
 }
 #else
-static int hold_thread(sandbox *session)
+static void unblock_signals(void)
 {
   sigset_t signals;
 
-  session->thread = pthread_self();
   sigemptyset(&signals);
   sigaddset(&signals, DEADLINE_SIGNAL);
   sigaddset(&signals, SIGSEGV);
   sigaddset(&signals, SIGBUS);
-  return pthread_sigmask(SIG_UNBLOCK, &signals, &session->mask) == 0;
-}
-
-static void release_thread(sandbox *session)
-{
-  pthread_sigmask(SIG_SETMASK, &session->mask, NULL);
+  pthread_sigmask(SIG_UNBLOCK, &signals, NULL);
 }
 #endif
 #endif
@@ -835,15 +1008,12 @@ static void watch_deadlines(void)
   }
 }
 
-static int arm(sandbox *session)
+static int arm(sandbox *session, worker *w)
 {
   session->expired = 0;
-  if (!hold_thread(session))
+  session->worker = w;
+  if (!run_watchdog())
     return 0;
-  if (!run_watchdog()) {
-    release_thread(session);
-    return 0;
-  }
   session->interrupt_ns = session->env.deadline_ns;
   lock_watchdog();
   session->next_armed = watchdog.armed;
@@ -863,33 +1033,124 @@ static void disarm(sandbox *session)
     ;
   *armed = session->next_armed;
   unlock_watchdog();
-  release_thread(session);
+}
+
+static int execute(worker *w)
+{
+  sandbox *session = w->session;
+  int status = 0;
+
+  session->grow_failed = 0;
+  if (session->message_address != 0 && in_memory(session, session->message_address, 1))
+    session->env.memory.data[session->message_address] = 0;
+  unblock_signals();
+  if (!arm(session, w))
+    return failure(session, SANDBOX_OUT_OF_MEMORY);
+  if (SET_JUMP(session->jump) == 0) {
+    enter_module(session);
+    w->call(session, w->argument);
+    leave_module(session);
+  } else {
+    unblock_signals();
+    status = trapped(session);
+  }
+  disarm(session);
+  return status;
+}
+
+static void paint_stack(worker *w)
+{
+  uint8_t top;
+
+  find_stack(w);
+  if (!w->stack_low || (uintptr_t)&top < (uintptr_t)w->stack_low + UNPAINTED_STACK + 8192)
+    return;
+  w->painted_end = (uint8_t *)((uintptr_t)&top - 4096);
+  memset(w->stack_low + UNPAINTED_STACK, STACK_PAINT, (size_t)(w->painted_end - (w->stack_low + UNPAINTED_STACK)));
+}
+
+static void measure_stack(worker *w)
+{
+  uint8_t *used = w->stack_low + UNPAINTED_STACK;
+
+  while (used < w->painted_end && *used == STACK_PAINT)
+    used++;
+  if ((uint64_t)(w->stack_high - used) > w->session->stack_bytes)
+    w->session->stack_bytes = (uint64_t)(w->stack_high - used);
+  memset(used, STACK_PAINT, (size_t)(w->painted_end - used));
+}
+
+static void serve(worker *w)
+{
+  set_worker(w);
+  if (stacks_measured)
+    paint_stack(w);
+  lock_worker(w);
+  for (;;) {
+    while (!w->running)
+      wait_worker(w);
+    unlock_worker(w);
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+#endif
+    w->status = execute(w);
+    if (w->painted_end)
+      measure_stack(w);
+    w->session = NULL;
+    lock_worker(w);
+    w->running = 0;
+    wake_worker(w);
+  }
+}
+
+static worker *idle_workers;
+
+static worker *take_worker(void)
+{
+  worker *w;
+
+  lock_pool();
+  if ((w = idle_workers))
+    idle_workers = w->next_idle;
+  unlock_pool();
+  if (w || !(w = calloc(1, sizeof(*w))))
+    return w;
+  if (!start_worker(w)) {
+    free(w);
+    return NULL;
+  }
+  return w;
+}
+
+static void give_back(worker *w)
+{
+  lock_pool();
+  w->next_idle = idle_workers;
+  idle_workers = w;
+  unlock_pool();
 }
 
 static int guarded(sandbox *session, Call call, void *argument)
 {
-  sandbox *previous = current();
-  int status = 0;
+  worker *w = take_worker();
+  int status;
 
-  set_current(session);
-  session->grow_failed = 0;
-  if (session->message_address != 0 && in_memory(session, session->message_address, 1))
-    session->env.memory.data[session->message_address] = 0;
-  if (!arm(session)) {
-    set_current(previous);
+  if (!w)
     return failure(session, SANDBOX_OUT_OF_MEMORY);
-  }
-  session->jump.initialized = true;
-  if (WASM_RT_SETJMP_TRAP_SETBUF(session->jump.buffer) == 0) {
-    enter_module(session);
-    call(session, argument);
-    leave_module(session);
-  } else {
-    status = trapped(session);
-  }
-  session->jump.initialized = false;
-  disarm(session);
-  set_current(previous);
+  lock_worker(w);
+  w->session = session;
+  w->call = call;
+  w->argument = argument;
+#ifdef __APPLE__
+  w->qos = qos_class_self();
+#endif
+  w->running = 1;
+  wake_worker(w);
+  while (w->running)
+    wait_worker(w);
+  status = w->status;
+  unlock_worker(w);
+  give_back(w);
   return status;
 }
 
@@ -1280,6 +1541,16 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_memory_bytes(const sandbox *session)
 {
   return session->env.memory.size;
+}
+
+void sandbox_measure_stacks(void)
+{
+  stacks_measured = 1;
+}
+
+uint64_t sandbox_stack_bytes(const sandbox *session)
+{
+  return session->stack_bytes;
 }
 
 typedef struct {

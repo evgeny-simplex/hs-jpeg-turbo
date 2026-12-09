@@ -22,7 +22,7 @@ case $(uname -m) in
   aarch64 | arm*) arm=true ;;
 esac
 sandbox_flags="-DSANDBOX -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits -I $package/cbits/wasm2c"
-sandbox_sources="$package/cbits/aeabi.c $package/cbits/host.c $package/cbits/module.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
+sandbox_sources="$package/cbits/aeabi.c $package/cbits/host.c $package/cbits/clock.c $package/cbits/wasm2c/wasm-rt-mem-impl.c"
 sizes="128 16 1 1x1 11x7 4096x4 4x4096 4320x2 4321x2 4320x1"
 conformance=
 corpus=
@@ -109,12 +109,52 @@ build() {
     $command -iquote $package/guest -I $package/cbits "$out"/obj-*/*.o $package/cbits/clock.c .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
     rm -rf "$out"/obj-*
   else
-    $command $sandbox_flags $sandbox_sources .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
+    if echo 'int f(void) { return 0; }' | $command -fstack-usage -x c -c - -o "$out/$name-probe.o" 2> /dev/null; then
+      $command $sandbox_flags -fstack-usage -c $package/cbits/module.c -o "$out/$name-module.o"
+    elif ! $command $sandbox_flags -Wframe-larger-than=256 -c $package/cbits/module.c -o "$out/$name-module.o" 2> "$out/$name-module.frames"; then
+      cat "$out/$name-module.frames" >&2
+      exit 1
+    fi
+    $command $sandbox_flags $sandbox_sources "$out/$name-module.o" .github/scripts/sandbox-bench.c $libs -o "$out/$name.exe"
+    rm -f "$out/$name-module.o" "$out/$name-probe.o" "$out/$name-probe.su"
   fi
 }
 
 expect() {
   "$@" || echo "$platform: $*" >> "$out/failures.txt"
+}
+
+stack_bound() {
+  local name=$1
+  $python -I - "$platform, $name" "$out/sandbox-$name-module" <<'PY'
+import os
+import re
+import sys
+
+WORKER_STACK, HOST_STACK, DEPTH = 8 << 20, 1 << 20, 128
+title, base = sys.argv[1:]
+frames = []
+if os.path.exists(base + ".su"):
+    source = "-fstack-usage"
+    for line in open(base + ".su"):
+        where, size, qualifier = line.rstrip("\n").rsplit("\t", 2)
+        frames.append((int(size), qualifier, where.rsplit(":", 1)[-1]))
+else:
+    source = "-Wframe-larger-than=256, which reports the frames above 256 bytes and no dynamic allocation"
+    for line in open(base + ".frames"):
+        match = re.search(r"stack frame size (?:of )?\(?(\d+)\)?.* in (?:function )?'([^']+)'", line)
+        if match:
+            frames.append((int(match.group(1)), "static", match.group(2)))
+largest = max(frames) if frames else (256, "static", "none above 256 bytes")
+unbounded = [f for f in frames if f[1] == "dynamic"]
+bound = (DEPTH + 1) * largest[0] + HOST_STACK
+print(f"- native stack of the module, {title}, by {source}: largest frame {largest[0]} bytes ({largest[2]}, {largest[1]}) of {len(frames)} functions; "
+      f"{DEPTH + 1} such frames and 1 MiB for the host take {bound / 1048576:.2f} MiB of the worker's {WORKER_STACK >> 20} MiB; {len(unbounded)} unbounded frames")
+sys.exit(1 if unbounded or bound > WORKER_STACK else 0)
+PY
+  local status=$?
+  rm -f "$out/sandbox-$name-module.su" "$out/sandbox-$name-module.frames"
+  return $status
 }
 
 listed() {
@@ -166,11 +206,43 @@ stops() {
   expect env SANDBOX_DEADLINE_MS=100 "$sandbox" tree 30 "deadline exceeded"
   expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
   expect "$sandbox" limit
+  if [ "$(uname)" = Darwin ]; then
+    expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin-queue
+  fi
   if [ "$(uname)" = Linux ]; then
     for failure in limit growth; do
       expect "$sandbox" memory $failure "$FIXTURES/workloads/photo-2560x1440.jpg"
     done
   fi
+}
+
+stacks() {
+  local sandbox=$out/sandbox-$1.exe side
+  {
+    for side in 16384 4320; do
+      SANDBOX_MEMORY_MB=1024 SANDBOX_DEADLINE_MS=60000 "$sandbox" stack $side $largest "$FIXTURES"/prepare/*
+    done
+    SANDBOX_MEMORY_MB=1024 SANDBOX_DEADLINE_MS=60000 "$sandbox" frames-stack 16384 "$FIXTURES"/animations/*
+    for request in "4320 0 0 261120" "4320 0 4 14000" "4320 1 4 12500" "4320 0 1 261120" "4320 0 2 261120" "4320 0 0 5000000" "2000 2 0 261120" \
+      "2000 2 4 14000"; do
+      SANDBOX_MEMORY_MB=1024 SANDBOX_DEADLINE_MS=60000 "$sandbox" prepare-stack $request "$FIXTURES"/prepare/*
+    done
+  } > "$out/stack-$1.tsv"
+  $python -I - "$platform, $1" "$out/stack-$1.tsv" <<'PY'
+import collections
+import sys
+
+title, path = sys.argv[1:]
+largest, files = collections.defaultdict(lambda: (0, "")), collections.Counter()
+for line in open(path):
+    name, call, status, used = line.rstrip("\n").split("\t")
+    kind = call.split()[0]
+    files[kind] += 1
+    if int(used) > largest[kind][0]:
+        largest[kind] = (int(used), f"{name}, {call}, status {status}")
+print(f"- peak use of the worker's native stack of 8 MiB, from its top, by the calls into the module, measured on a painted stack, {title}: "
+      + "; ".join(f"{kind} {used / 1024:.1f} KiB ({where}) of {files[kind]} calls" for kind, (used, where) in sorted(largest.items())))
+PY
 }
 
 largest_statuses() {
@@ -202,6 +274,9 @@ for config in "$@"; do
       echo '```'
       ${SIZE:-size} "$out/native-$name.exe" "$out/sandbox-$name.exe" || true
       echo '```'
+      echo
+      expect stack_bound "$name"
+      echo
     } | tee -a "$summary"
   fi
   if [ "${BUILD_ONLY:-}" = 1 ]; then
@@ -240,6 +315,10 @@ for config in "$@"; do
     stops "$name"
     echo '```'
     echo
+    if [ "$measure" = true ] && [ "$config" = "$1" ]; then
+      stacks "$name"
+      echo
+    fi
   } | tee -a "$summary"
   rm -rf "$out"/check-*
   unset SANDBOX_STACK_KB
