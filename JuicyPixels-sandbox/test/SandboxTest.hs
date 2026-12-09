@@ -300,7 +300,7 @@ unit_pngChunks = do
       invalidText size = ("zTXt", "Comment\0\0" <> flipLastByte (text size))
       text size = BL.toStrict $ Z.compress $ BL.replicate size 0
       flipLastByte input = flipByte (B.length input - 1) input
-      decodeUnlimited = decodeImage (options defaultLimits {timeoutMs = 0} Right)
+      decodeUnlimited = decodeImage (options defaultLimits {timeoutMs = longTimeoutMs} Right)
       pixelsAndProfile = fmap \(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)
   sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, pixels, iend]) >>= (@?= Right decodedPixels) . fmap (samples . fst)
   sandboxedWith defaultLimits Right (pngFile [ihdr 2 2 8 0, iccp profile, pixels, iend]) >>= (@?= Right (Just profile)) . fmap (iccProfile . snd)
@@ -315,7 +315,7 @@ unit_pngProfileBeyondMemoryLimit = do
   let profile = B.replicate (4 * 1048576 - 4096) 0
       png chunks = pngFile $ [ihdr 2 2 8 0] <> chunks <> [idat (B.pack [0, 10, 20, 0, 30, 40]), iend]
       withProfile = png [iccp profile]
-      decode memory input = fmap (\(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)) <$> decodeImage (options defaultLimits {memoryLimitMB = memory, timeoutMs = 0} Right) input
+      decode memory input = fmap (\(_, image, Metadata {iccProfile}) -> (samples image, iccProfile)) <$> decodeImage (options defaultLimits {memoryLimitMB = memory, timeoutMs = longTimeoutMs} Right) input
   (pixels, _) <- decode 256 (png []) >>= either assertFailure pure
   outcomes <- forM [2 .. 32] \memory -> fmap (bimap (== pixels) (fmap (== profile))) <$> decode memory withProfile
   map NE.head (NE.group outcomes) @?= [Left "image is too large", Right (True, Nothing), Right (True, Just True)]
@@ -447,7 +447,7 @@ unit_webpMemory :: IO ()
 unit_webpMemory = do
   small <- webpTestFile "small_1x1.webp"
   let chunks = riff $ [vp8x 0 (1, 1)] <> replicate 1000000 (chunk "ABCD" "") <> [B.drop 12 small]
-      decode memoryMB = decodeImage (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = 0} Right)
+      decode memoryMB = decodeImage (options defaultLimits {memoryLimitMB = memoryMB, timeoutMs = longTimeoutMs} Right)
       cases =
         [ (huffmanGroups 65536, "65536 Huffman groups", 256, 1024)
         , (chunks, "1000000 chunks", 16, 256)
@@ -804,8 +804,18 @@ unit_deadlineInReadCallback = do
 
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
-  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 0} 0 >>= assertBool "memory grown to 16 MiB without a deadline" . isRight
+  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = longTimeoutMs} 0 >>= assertBool "memory grown to 16 MiB within a deadline of 10 minutes" . isRight
   growSandbox defaultLimits {memoryLimitMB = 1024, timeoutMs = 1} 0 >>= (@?= Left "deadline exceeded")
+
+unit_callsWithoutDeadlineRefused :: IO ()
+unit_callsWithoutDeadlineRefused = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  let unlimited = defaultLimits {timeoutMs = 0}
+      prepare = PrepareOptions unlimited maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120]
+  readImageHeader unlimited jpeg >>= (@?= Left "invalid argument") . void
+  sandboxedWith unlimited Right jpeg >>= (@?= Left "invalid argument") . void
+  void <$> openFrames (options unlimited Right) (const Still) jpeg >>= (@?= Left "invalid argument")
+  prepareImage prepare jpeg >>= (@?= Left "invalid argument") . void
 
 unit_concurrent :: IO ()
 unit_concurrent = do
@@ -1195,7 +1205,7 @@ unit_preparedPngAboveSixteenBytesPerPixel :: IO ()
 unit_preparedPngAboveSixteenBytesPerPixel = do
   png <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (gradient (4400, 1200))
   forM_ [128, 64] \mb ->
-    prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120]) png >>= \case
+    prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = longTimeoutMs} maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120]) png >>= \case
       Right [Right Prepared {preparedFormat = PreparedPNG, preparedBytes}] ->
         either assertFailure (\img -> assertBool (show mb <> " MiB: within 2200x600") $ JP.dynamicMap JP.imageWidth img <= 2200 && JP.dynamicMap JP.imageHeight img <= 600) $ JP.decodePng preparedBytes
       other -> assertFailure $ show mb <> " MiB: " <> show (fmap (map $ fmap preparedFormat) other)
@@ -1213,7 +1223,7 @@ unit_preparedMemory = do
         , ("12 MP progressive JPEG", progressive12, HalvedWithin 4320)
         , ("12 MP baseline JPEG", baseline12, HalvedWithin 4320)
         ]
-      prepared input box mb = either (const False) (all isRight) <$> prepareImageFrom (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels box False outputs) (bytesInput input)
+      prepared input box mb = either (const False) (all isRight) <$> prepareImageFrom (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = longTimeoutMs} maxImagePixels box False outputs) (bytesInput input)
       least input box lo hi
         | hi - lo <= 1 = pure hi
         | otherwise = do
@@ -1229,7 +1239,7 @@ unit_preparedMemory = do
 unit_sharedDecodeWithinMemory :: IO ()
 unit_sharedDecodeWithinMemory = do
   progressive <- sampledJpeg (3, 2, 2) True $ photo (4032, 3024)
-  let shared mb = prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels (FittedWithin 2000) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) progressive
+  let shared mb = prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = longTimeoutMs} maxImagePixels (FittedWithin 2000) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) progressive
   within <- shared 48
   roomy <- shared 256
   assertBool "prepared within 48 MiB at half the size" $ either (const False) (all isRight) within
@@ -1243,6 +1253,9 @@ tiffDir = "guest/libtiff/test"
 
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
+
+longTimeoutMs :: Int
+longTimeoutMs = 600000
 
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir

@@ -35,12 +35,12 @@ static uint64_t setting(const char *name, uint64_t fallback)
 static void read_limits(void)
 {
   limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
-  deadline_ms = setting("SANDBOX_DEADLINE_MS", 0);
+  deadline_ms = setting("SANDBOX_DEADLINE_MS", 600000);
 }
 
 static const sandbox_limits *call_limits(uint64_t start)
 {
-  limits.deadline_ns = deadline_ms ? start + deadline_ms * 1000000u : 0;
+  limits.deadline_ns = start + deadline_ms * 1000000u;
   return &limits;
 }
 
@@ -397,7 +397,7 @@ static int frame_result(Result *r, const uint8_t *icc, size_t icc_size, const ui
 #ifdef SANDBOX
 static uint64_t call_deadline(void)
 {
-  return deadline_ms ? sandbox_now_ns() + deadline_ms * 1000000u : 0;
+  return sandbox_now_ns() + deadline_ms * 1000000u;
 }
 
 static void session_status(Animated *a)
@@ -691,7 +691,7 @@ static int stop(const char *what, int repeat, const char *path)
     }
     end = sandbox_now_ns();
     elapsed[i] = (double)(end - start);
-    late[i] = deadline_ms ? (double)end - (double)(start + deadline_ms * 1000000u) : 0;
+    late[i] = (double)end - (double)(start + deadline_ms * 1000000u);
   }
   unexpected = report_stops(what, repeat, elapsed, late, statuses, SANDBOX_DEADLINE);
   free(data);
@@ -714,7 +714,7 @@ static int tree(uint32_t depth, const char *expected)
 
 static int limit(void)
 {
-  sandbox_limits large = limits;
+  sandbox_limits large = *call_limits(sandbox_now_ns());
   char message[SANDBOX_MESSAGE_SIZE];
   uint32_t value = 0;
   int status;
@@ -742,7 +742,7 @@ static uint64_t data_bytes(void)
 
 static int memory(const char *failure, const char *path)
 {
-  sandbox_limits session_limits = limits;
+  sandbox_limits session_limits = *call_limits(sandbox_now_ns());
   struct rlimit initial, limited;
   size_t size;
   unsigned char *data = read_file(path, &size);
@@ -817,6 +817,7 @@ static int concurrent(int threads, const char *path)
 
   if (threads < 1 || !jobs || !ids || pthread_attr_init(&attributes) || pthread_attr_setstacksize(&attributes, 1u << 20))
     return 1;
+  call_limits(sandbox_now_ns());
   jobs_left = threads;
   for (started = 0; started < threads; started++) {
     jobs[started].data = data;
