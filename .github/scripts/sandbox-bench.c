@@ -558,6 +558,15 @@ typedef struct {
   uint32_t max_side, options, request, max_size;
 } Preparation;
 
+static void prepared_result(Result *r, const uint8_t *bytes, size_t size)
+{
+  r->width = (uint32_t)size;
+  r->height = 1;
+  r->channels = 1;
+  if (!(r->pixels = copy_of(bytes, size)))
+    r->status = SANDBOX_OUT_OF_MEMORY;
+}
+
 #ifdef SANDBOX
 static void prepare_file(const uint8_t *data, size_t size, const Preparation *p, Result *r)
 {
@@ -577,7 +586,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
       r->status = SANDBOX_DECODER;
       strncpy(r->message, prepared.message, SANDBOX_MESSAGE_SIZE - 1);
     } else if (r->status == 0) {
-      r->width = prepared.size;
+      prepared_result(r, prepared.bytes, prepared.size);
     }
   }
   if (session) {
@@ -611,7 +620,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
     r->status = SANDBOX_DECODER;
     strncpy(r->message, error, SANDBOX_MESSAGE_SIZE - 1);
   } else {
-    r->width = (uint32_t)prepared.size;
+    prepared_result(r, prepared.bytes, prepared.size);
   }
   free(prepared.bytes);
   free(image.pixels);
@@ -633,6 +642,7 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
       start = sandbox_now_ns();
       prepare_file(data, size, p, &r);
       times[i] = (double)(sandbox_now_ns() - start);
+      release(&r);
     }
     qsort(times, repeat, sizeof(double), compare_doubles);
     printf("%s\t%u\t%u\t%u\t%u\t%u\t%u\t%zu\t%.0f\t%.0f\t%llu\t%u\t%d\t%s\n", base_name(paths[k]), p->max_side, p->options, p->max_size, r.format,
@@ -640,6 +650,28 @@ static void time_preparations(int repeat, const Preparation *p, int count, char 
     free(data);
   }
   free(times);
+}
+
+static void check_preparations(const char *dir, const Preparation *p, int count, char **paths)
+{
+  char output[4300];
+  size_t size;
+  unsigned char *data;
+  Result r;
+  FILE *out;
+  int k;
+
+  for (k = 0; k < count; k++) {
+    data = read_file(paths[k], &size);
+    prepare_file(data, size, p, &r);
+    snprintf(output, sizeof(output), "%s/%s#prepare-%u-%u-%u-%u.out", dir, base_name(paths[k]), p->max_side, p->options, p->request, p->max_size);
+    if (!(out = fopen(output, "wb")) || !write_result(out, &r) || fclose(out) != 0) {
+      perror(output);
+      exit(1);
+    }
+    release(&r);
+    free(data);
+  }
 }
 
 #ifdef SANDBOX
@@ -770,6 +802,7 @@ static void stack_preparations(const Preparation *p, int count, char **paths)
     data = read_file(paths[k], &size);
     prepare_file(data, size, p, &r);
     printf("%s\tprepare %u %u %u %u\t%d\t%llu\n", base_name(paths[k]), p->max_side, p->options, p->request, p->max_size, r.status, (unsigned long long)r.stack);
+    release(&r);
     free(data);
   }
 }
@@ -1102,6 +1135,12 @@ static int run(int argc, char **argv)
     time_preparations(atoi(argv[2]), &preparation, argc - 7, argv + 7);
     return 0;
   }
+  if (argc >= 7 && !strcmp(argv[1], "prepare-check")) {
+    const Preparation preparation = {(uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]), (uint32_t)atoi(argv[5]), (uint32_t)atoi(argv[6])};
+
+    check_preparations(argv[2], &preparation, argc - 7, argv + 7);
+    return 0;
+  }
 #ifdef SANDBOX
   if (argc >= 3 && (!strcmp(argv[1], "frames-count") || !strcmp(argv[1], "frames-count-changed"))) {
     request = request_of(argv[2]);
@@ -1148,6 +1187,7 @@ static int run(int argc, char **argv)
 #endif
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
                   "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | prepare-time REPEAT MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
+                  "prepare-check DIR MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | "
