@@ -131,7 +131,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
   if (length)
     input_read(0, signature, length);
   header.format = image_format(signature, length);
-  if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP || header.format == FORMAT_TIFF)
+  if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
     error = read_whole(size);
   if (!error) {
     switch (header.format) {
@@ -153,8 +153,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
       memory = canvas_memory();
       break;
     case FORMAT_TIFF:
-      error = tiff_header(whole, size, &header.width, &header.height);
-      memory = canvas_memory();
+      error = tiff_header(size, &header.width, &header.height, &memory);
       break;
     default:
       error = "unsupported image format";
@@ -178,7 +177,7 @@ static const char *decode_image(size_t size, uint32_t width, uint32_t height, ui
   case FORMAT_BMP:
     return bmp_decode(whole, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(whole, size, width, height, four_channels, image);
+    return tiff_decode(size, width, height, four_channels, image);
   default:
     return "unsupported image format";
   }

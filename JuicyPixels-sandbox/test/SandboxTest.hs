@@ -600,6 +600,17 @@ unit_tiffLimits = do
   counted <- decodeImageCounted defaultBudget {base = 1000, perByte = 0, perPixel = const 0} (options defaultLimits Right) tiff
   void (decoded counted) @?= Left "budget exceeded"
 
+unit_tiffStripDecodedByRows :: IO ()
+unit_tiffStripDecodedByRows = do
+  let size = (2048, 2048)
+      image = generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 8) (fromIntegral $ y `div` 8) (fromIntegral $ (x + y) `div` 16)) 2048 2048
+      tiff = tiffFile LittleEndian strips (basicTags size [8, 8, 8] 2 <> [(259, 3, [8])]) [BL.toStrict $ Z.compress $ BL.fromStrict $ bytes $ imageData image]
+      quarter (w, h) = Right (w `div` 4, h `div` 4)
+  within <- sandboxedWith defaultLimits {memoryLimitMB = 8} quarter tiff
+  roomy <- sandboxedWith defaultLimits quarter tiff
+  assertBool "a 2048x2048 TIFF of one Deflate strip of 12 MiB of samples decoded within 8 MiB" $ isRight within
+  fmap (samples . fst) within @?= fmap (samples . fst) roomy
+
 unit_colourProfiles :: IO ()
 unit_colourProfiles = do
   vec <- webpTestFile "lossless_vec_1_1.webp"
@@ -1154,16 +1165,17 @@ unit_readerKeepsTheFileOutOfTheSandbox :: IO ()
 unit_readerKeepsTheFileOutOfTheSandbox = do
   let noise = generateImage (\x y -> let v = fnvHash (x * 7919 + y) in PixelRGB8 (fromIntegral v) (fromIntegral $ v `shiftR` 8) (fromIntegral $ v `shiftR` 16)) 3600 3600
   jpeg <- sampledJpeg (3, 1, 1) False noise
-  let fileMiB = B.length jpeg `div` 1048576
-      tight = defaultLimits {memoryLimitMB = fileMiB - 1}
-      eighth (w, h) = Right ((w + 7) `div` 8, (h + 7) `div` 8)
-  assertBool ("a JPEG file of " <> show fileMiB <> " MiB") $ fileMiB >= 10
-  fromBytes <- decodeImage (options tight eighth) jpeg
-  assertBool "the bytes of the file are decoded within the memory limit" $ isRight fromBytes
-  fromReader <- decodeImageFrom (options tight eighth) $ bytesInput jpeg
-  assertBool "the file is decoded from a reader within the memory limit" $ isRight fromReader
-  prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareDataUri 14000]) $ bytesInput jpeg
-  assertBool "the file is prepared from a reader within the memory limit" $ either (const False) (all isRight) prepared
+  forM_ [("JPEG", jpeg), ("TIFF", BL.toStrict $ JP.encodeTiff noise)] \(name, file) -> do
+    let fileMiB = B.length file `div` 1048576
+        tight = defaultLimits {memoryLimitMB = fileMiB - 1}
+        eighth (w, h) = Right ((w + 7) `div` 8, (h + 7) `div` 8)
+    assertBool ("a " <> name <> " file of " <> show fileMiB <> " MiB") $ fileMiB >= 10
+    fromBytes <- decodeImage (options tight eighth) file
+    assertBool (name <> ": the bytes of the file are decoded within the memory limit") $ isRight fromBytes
+    fromReader <- decodeImageFrom (options tight eighth) $ bytesInput file
+    assertBool (name <> ": the file is decoded from a reader within the memory limit") $ isRight fromReader
+    prepared <- prepareImageFrom (PrepareOptions tight maxImagePixels (FittedWithin 300) False [PrepareDataUri 14000]) $ bytesInput file
+    assertBool (name <> ": the file is prepared from a reader within the memory limit") $ either (const False) (all isRight) prepared
   where
     fnvHash i = foldl' (\h b -> (h `xor` b) * 16777619) (2166136261 :: Word32) [fromIntegral i, fromIntegral (i `shiftR` 8), fromIntegral (i `shiftR` 16)]
 

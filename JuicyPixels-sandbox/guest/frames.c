@@ -14,24 +14,41 @@ static struct {
   uint8_t *pixels;
 } frames;
 
+typedef struct {
+  WebPRescaler rescaler;
+  rescaler_t *work;
+} Scaler;
+
+static const char *start_scaler(Scaler *scaler, uint32_t source_width, uint32_t source_height, uint8_t *destination, uint32_t width, uint32_t height)
+{
+  scaler->work = malloc((size_t)WebPRescalerWorkSize((int)source_width, (int)source_height, (int)width, (int)height, 4));
+  if (!scaler->work ||
+      !WebPRescalerInit(&scaler->rescaler, (int)source_width, (int)source_height, destination, (int)width, (int)height, (int)width * 4, 4, scaler->work))
+    return "image is too large";
+  return NULL;
+}
+
+static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count)
+{
+  const int stride = scaler->rescaler.src_width * 4;
+  int y = 0;
+
+  while (y < (int)count) {
+    y += WebPRescalerImport(&scaler->rescaler, (int)count - y, rows + (size_t)y * stride, stride);
+    WebPRescalerExport(&scaler->rescaler);
+  }
+}
+
 static const char *scale_pixels(const uint8_t *source, uint32_t source_width, uint32_t source_height, uint8_t *destination, uint32_t width,
                                 uint32_t height)
 {
-  const int stride = (int)source_width * 4;
-  rescaler_t *work = malloc((size_t)WebPRescalerWorkSize((int)source_width, (int)source_height, (int)width, (int)height, 4));
-  WebPRescaler rescaler;
-  int y = 0;
+  Scaler scaler;
+  const char *error = start_scaler(&scaler, source_width, source_height, destination, width, height);
 
-  if (!work || !WebPRescalerInit(&rescaler, (int)source_width, (int)source_height, destination, (int)width, (int)height, (int)width * 4, 4, work)) {
-    free(work);
-    return "image is too large";
-  }
-  while (y < (int)source_height) {
-    y += WebPRescalerImport(&rescaler, (int)source_height - y, source + (size_t)y * stride, stride);
-    WebPRescalerExport(&rescaler);
-  }
-  free(work);
-  return NULL;
+  if (!error)
+    scale_rows(&scaler, source, source_height);
+  free(scaler.work);
+  return error;
 }
 
 static void unpremultiply(uint8_t *pixels, size_t count)
@@ -44,18 +61,24 @@ static void unpremultiply(uint8_t *pixels, size_t count)
       pixels[c] = pixels[3] ? (uint8_t)(pixels[c] >= pixels[3] ? 255 : (pixels[c] * 255u + pixels[3] / 2u) / pixels[3]) : 0;
 }
 
+static void finish_premultiplied(Image *image, size_t count, int four_channels)
+{
+  if (four_channels) {
+    image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
+  } else {
+    unpremultiply(image->pixels, count);
+    image->layout = LAYOUT_RGBA8;
+  }
+}
+
 static const char *scale_canvas(Image *image, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height, int four_channels)
 {
   const char *error = NULL;
 
   if (width != canvas_width || height != canvas_height)
     error = scale_pixels(image->pixels, canvas_width, canvas_height, image->pixels, width, height);
-  if (!error && four_channels) {
-    image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
-  } else if (!error) {
-    unpremultiply(image->pixels, (size_t)width * height);
-    image->layout = LAYOUT_RGBA8;
-  }
+  if (!error)
+    finish_premultiplied(image, (size_t)width * height, four_channels);
   return error;
 }
 
@@ -84,12 +107,11 @@ static uint8_t cmyk_channel(uint32_t ink, uint32_t key)
   return (uint8_t)((255 - ink) * (255 - key) / 255);
 }
 
-static void premultiply(const Image *image, size_t count)
+static void premultiply(uint8_t *p, uint32_t layout, size_t count)
 {
-  uint8_t *p = image->pixels;
   size_t i;
 
-  switch (image->layout) {
+  switch (layout) {
   case LAYOUT_RGBA8:
     for (i = 0; i < count; i++, p += 4) {
       p[0] = multiply(p[0], p[3]);
@@ -118,21 +140,44 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
     error = check_size(width, height, canvas_width, canvas_height);
   if (error || (width == canvas_width && height == canvas_height))
     return error;
-  premultiply(image, (size_t)canvas_width * canvas_height);
+  premultiply(image->pixels, image->layout, (size_t)canvas_width * canvas_height);
   return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
-const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
-  uint32_t canvas_width, canvas_height;
-  const char *error = tiff_pixels(data, size, image, &canvas_width, &canvas_height);
+  Tiff *tiff;
+  Scaler scaler = {0};
+  uint8_t *band = NULL, *rows;
+  uint32_t canvas_width, canvas_height, band_height, y, count;
+  const char *error = tiff_open(size, &tiff, &canvas_width, &canvas_height, &band_height, image);
 
   if (!error)
     error = check_size(width, height, canvas_width, canvas_height);
-  if (error)
-    return error;
-  premultiply(image, (size_t)canvas_width * canvas_height);
-  return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
+  if (!error && !(image->pixels = malloc((size_t)width * height * 4)))
+    error = "image is too large";
+  if (!error && (width != canvas_width || height != canvas_height)) {
+    error = start_scaler(&scaler, canvas_width, canvas_height, image->pixels, width, height);
+    if (!error && !(band = malloc((size_t)canvas_width * band_height * 4)))
+      error = "image is too large";
+  }
+  for (y = 0; !error && y < canvas_height; y += count) {
+    count = canvas_height - y < band_height ? canvas_height - y : band_height;
+    rows = band ? band : image->pixels + (size_t)y * canvas_width * 4;
+    if (!(error = tiff_rows(tiff, rows, y, count))) {
+      premultiply(rows, image->layout, (size_t)canvas_width * count);
+      if (band)
+        scale_rows(&scaler, rows, count);
+    }
+  }
+  free(band);
+  free(scaler.work);
+  if (!error)
+    tiff_metadata(tiff, image);
+  tiff_close(tiff);
+  if (!error)
+    finish_premultiplied(image, (size_t)width * height, four_channels);
+  return error;
 }
 
 void frames_close(void)
@@ -149,7 +194,7 @@ void frames_still(Image *image, uint32_t width, uint32_t height)
   frames.width = width;
   frames.height = height;
   frames.pixels = image->pixels;
-  premultiply(image, (size_t)width * height);
+  premultiply(image->pixels, image->layout, (size_t)width * height);
   image->pixels = NULL;
 }
 

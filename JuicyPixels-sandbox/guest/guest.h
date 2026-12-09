@@ -38,6 +38,8 @@ typedef struct {
   void (*close)(void *state);
 } Animation;
 
+typedef struct Tiff Tiff;
+
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
 const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
@@ -68,11 +70,17 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
 
 const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint32_t *width, uint32_t *height);
 
-const char *tiff_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height);
+const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
 
-const char *tiff_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
-const char *tiff_pixels(const uint8_t *data, size_t size, Image *image, uint32_t *width, uint32_t *height);
+const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *height, uint32_t *rows, Image *image);
+
+const char *tiff_rows(Tiff *tiff, uint8_t *pixels, uint32_t y, uint32_t count);
+
+void tiff_metadata(const Tiff *tiff, Image *image);
+
+void tiff_close(Tiff *tiff);
 
 int colour_prepare(Image *image, uint32_t layout);
 

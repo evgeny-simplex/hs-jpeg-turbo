@@ -196,28 +196,35 @@ static uint32_t image_format(const uint8_t *data, size_t size)
   return 0;
 }
 
-static const char *native_header(uint32_t format, const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames)
+static const char *native_header(uint32_t format, const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames,
+                                 DecodeMemory *memory)
 {
+  const char *error;
   uint32_t loops;
 
   *frames = 1;
   native_input = data;
   switch (format) {
   case FORMAT_JPEG:
-    return jpeg_header(size, width, height);
+    return jpeg_header(size, width, height, memory);
   case FORMAT_PNG:
-    return png_header(size, width, height);
+    return png_header(size, width, height, memory);
   case FORMAT_WEBP:
-    return webp_header(data, size, width, height, frames, &loops);
+    return webp_header(data, size, width, height, frames, &loops, memory);
   case FORMAT_GIF:
-    return gif_header(data, size, width, height, frames, &loops);
+    error = gif_header(data, size, width, height, frames, &loops);
+    break;
   case FORMAT_BMP:
-    return bmp_header(data, size, width, height);
+    error = bmp_header(data, size, width, height);
+    break;
   case FORMAT_TIFF:
-    return tiff_header(data, size, width, height);
+    return tiff_header(size, width, height, memory);
   default:
     return "unsupported image format";
   }
+  memory->held = (uint64_t)*width * *height * 4;
+  memory->layout = LAYOUT_RGBA8;
+  return error;
 }
 
 static const char *native_decode(uint32_t format, const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
@@ -233,7 +240,7 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
   case FORMAT_BMP:
     return bmp_decode(data, size, width, height, four_channels, image);
   case FORMAT_TIFF:
-    return tiff_decode(data, size, width, height, four_channels, image);
+    return tiff_decode(size, width, height, four_channels, image);
   default:
     return webp_decode(data, size, width, height, four_channels, image);
   }
@@ -242,12 +249,13 @@ static const char *native_decode(uint32_t format, const uint8_t *data, size_t si
 static void decode(const uint8_t *data, size_t size, const Request *request, Result *r)
 {
   Image image = {0};
+  DecodeMemory memory;
   const char *error;
   uint32_t w, h, frames;
 
   memset(r, 0, sizeof(*r));
   r->format = image_format(data, size);
-  error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames);
+  error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames, &memory);
   if (!error) {
     output_size(r->format, r->image_width, r->image_height, request, &w, &h);
     error = native_decode(r->format, data, size, w, h, 0, &image);
@@ -451,11 +459,12 @@ static void open_frames(const uint8_t *data, size_t size, const Request *request
 {
   Result *r = &a->r;
   Image image = {0};
+  DecodeMemory memory;
   const char *error;
 
   memset(a, 0, sizeof(*a));
   r->format = image_format(data, size);
-  error = native_header(r->format, data, size, &r->image_width, &r->image_height, &a->frames);
+  error = native_header(r->format, data, size, &r->image_width, &r->image_height, &a->frames, &memory);
   if (!error) {
     output_size(r->format, r->image_width, r->image_height, request, &r->width, &r->height);
     if (a->frames > 1)
@@ -582,17 +591,18 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
 {
   Image image = {0};
   PreparedImage prepared = {0};
+  DecodeMemory memory;
   const char *error, *output_error = NULL;
   uint32_t frames, decode_width, decode_height, display_width, display_height;
 
   memset(r, 0, sizeof(*r));
   r->format = image_format(data, size);
-  if (!(error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames)) &&
-      !(error = prepare_size(r->format, r->image_width, r->image_height, p->max_side, (p->options & PREPARE_FITTED) != 0, (uint32_t)(limits.memory_limit >> 20),
-                             &decode_width, &decode_height, &display_width, &display_height)) &&
+  if (!(error = native_header(r->format, data, size, &r->image_width, &r->image_height, &frames, &memory)) &&
+      !(error = prepare_size(r->format, r->image_width, r->image_height, &memory, p->max_side, (p->options & PREPARE_FITTED) != 0,
+                             (uint32_t)(limits.memory_limit >> 20), &decode_width, &decode_height, &display_width, &display_height)) &&
       !(error = native_decode(r->format, data, size, decode_width, decode_height, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (p->options & PREPARE_SQUARE) != 0, 1, &p->request,
-                          &p->max_size, &prepared, &output_error);
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (p->options & PREPARE_SQUARE) != 0,
+                          (p->options & PREPARE_FITTED) != 0, 1, &p->request, &p->max_size, &prepared, &output_error);
   if (!error)
     error = output_error;
   if (error) {
