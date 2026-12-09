@@ -1,2 +1,2 @@
-jobs: test checks
+jobs: test
 commits:
