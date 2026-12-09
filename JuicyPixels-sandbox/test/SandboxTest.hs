@@ -1023,6 +1023,7 @@ unit_prepareSameAsReference = do
     (sampling <> if progressive then " progressive JPEG in successive approximation" else " baseline JPEG",) <$> sampledJpeg layout progressive (photo (801, 599))
   oriented <- sampledJpeg (3, 2, 2) True $ photo (641, 479)
   halvedOnce <- baselineJpeg 0 $ photo (4321, 3001)
+  greyHalvedOnce <- sampledJpeg (1, 1, 1) False $ photo (4321, 3001)
   quarter <- baselineJpeg 0 $ photo (9001, 603)
   eighth <- baselineJpeg 0 $ photo (17300, 200)
   halvedFourTimes <- baselineJpeg 0 $ photo (40000, 100)
@@ -1052,6 +1053,7 @@ unit_prepareSameAsReference = do
           <> [("JPEG of little-endian orientation " <> show o, insertJpegSegments [(0xE1, "Exif\0\0" <> littleEndianExif o)] oriented, picked) | o <- [1 .. 8]]
           <> [ ("JPEG of orientation 6", insertJpegSegments [(0xE1, "Exif\0\0" <> orientationExif 6)] oriented, profilePicture <> shared)
              , ("JPEG of 4321x3001, at the DCT scale 1/2 of 2161x1501 resized to 2160x1500", halvedOnce, picked <> shared <> wallpaper)
+             , ("grey JPEG of 4321x3001", greyHalvedOnce, picked <> shared)
              , ("JPEG of 9001x603, at the DCT scale 1/4 of 2251x151 resized to 2250x151", quarter, picked <> shared)
              , ("JPEG of 17300x200, at the DCT scale 1/8 of 2163x25 resized to 2162x25", eighth, picked <> shared)
              , ("JPEG of 40000x100, halved 4 times, at the DCT scale 1/8", halvedFourTimes, picked <> shared)
@@ -1072,6 +1074,7 @@ unit_prepareSameAsReference = do
              , ("TIFF of orientation 6", orientedTiff, picked <> shared)
              , ("opaque PNG screenshot of 5120x2880", screenshot, picked <> shared)
              , ("PNG of 4400x1200 with alpha", wideAlpha, picked <> shared <> profilePicture)
+             , ("grey PNG of 4400x1200 with alpha", BL.toStrict $ JP.encodePng $ greyAlpha (4400, 1200), shared)
              , ("WebP", webp, picked <> shared)
              , ("GIF", head generatedGifs, picked <> shared)
              , ("GIF of 4x2", gifOf (4, 2) LoopingForever [gifFrame (0, 0) (4, 2) Nothing DisposalAny \_ _ -> 1], picked <> profilePicture)
