@@ -1,0 +1,58 @@
+name: mozjpeg encoder speed
+
+on:
+  push:
+    branches:
+      - ep/mozjpeg-encoder-speed
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  speed:
+    name: ${{ matrix.command }} on ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - command: timing
+            platform: x86-64
+            os: ubuntu-24.04
+            packages: nasm
+          - command: timing
+            platform: aarch64
+            os: ubuntu-24.04-arm
+          - command: identity
+            platform: x86-64
+            os: ubuntu-24.04
+            packages: nasm
+          - command: identity
+            platform: aarch64
+            os: ubuntu-24.04-arm
+          - command: identity
+            platform: i386
+            os: ubuntu-24.04
+            packages: nasm gcc-multilib
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install NASM and the 32-bit libraries
+        if: matrix.packages
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $PACKAGES
+
+      - name: Build mozjpeg master with each prefix of the trellis and progressive encoder commits, and measure or compare them
+        run: bash .github/scripts/mozjpeg-speed/run.sh ${{ matrix.command }} ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mozjpeg-speed-${{ matrix.command }}-${{ matrix.platform }}
+          path: dist-newstyle/mozjpeg-speed/out
