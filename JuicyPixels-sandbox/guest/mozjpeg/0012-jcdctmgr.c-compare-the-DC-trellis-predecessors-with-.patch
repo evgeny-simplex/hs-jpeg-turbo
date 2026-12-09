@@ -1,0 +1,100 @@
+From 18f749528ac243ad6300e5e73536d2d7513908d5 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:17:41 +0000
+Subject: [PATCH] jcdctmgr.c: compare the DC trellis predecessors with
+ WebAssembly SIMD
+
+For each DC candidate of a block, the DC trellis computed the cost of each candidate of the previous block as a predecessor, with the bits of the difference, the code length of that category and two float additions, and kept the first predecessor with the lowest cost.  With WebAssembly SIMD, the candidates and costs of the previous block are kept in vectors of 12 lanes, padded with infinite costs, and the costs of all predecessors are computed at once: the categories from the exponents of the differences converted to float, which are exact for differences below 2^24, the code lengths by one swizzle of the first 16 entries of ehufsi, and the float additions in the same order.  The lowest cost is found by a reduction, and the first predecessor with that cost by a lane mask.  The output is identical.
+---
+ jcdctmgr.c | 51 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 51 insertions(+)
+
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index cf0a7a4..184e6b3 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -980,6 +980,9 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+   float *accumulated_dc_cost[DC_TRELLIS_MAX_CANDIDATES];
+   int *dc_cost_backtrack[DC_TRELLIS_MAX_CANDIDATES];
+   JCOEF *dc_candidate[DC_TRELLIS_MAX_CANDIDATES];
++#ifdef __wasm_simd128__
++  v128_t dc_previous[3], dc_previous_cost[3];
++#endif
+   int mode = 1;
+   float lambda_table[DCTSIZE2];
+   const int dc_trellis_candidates = get_num_dc_trellis_candidates(qtbl->quantval[0]);
+@@ -1059,6 +1062,9 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+       int q = 8 * qtbl->quantval[0];
+       int qval;
+       float dc_candidate_dist;
++#ifdef __wasm_simd128__
++      const v128_t dc_code_lengths = wasm_v128_load(dctbl->ehufsi);
++#endif
+ 
+       qval = (x + q/2) / q; /* quantized value (round nearest) */
+       for (k = 0; k < dc_trellis_candidates; k++) {
+@@ -1106,7 +1112,36 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+         } else {
+           float min_cost = 0;
+           int min_l = 0;
++#ifdef __wasm_simd128__
++          const v128_t candidate = wasm_i32x4_splat(dc_candidate[k][bi]);
++          v128_t nbits[3], costs[3], minimum, sums, sums_low, sums_high;
++
++          for (l = 0; l < 3; l++) {
++            const v128_t magnitude =
++              wasm_f32x4_convert_i32x4(wasm_i32x4_abs(wasm_i32x4_sub(candidate, dc_previous[l])));
+ 
++            nbits[l] = wasm_i32x4_max(wasm_i32x4_sub(wasm_u32x4_shr(magnitude, 23), wasm_i32x4_splat(126)),
++                                      wasm_i32x4_splat(0));
++          }
++          sums = wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(nbits[0], nbits[1]),
++                                         wasm_i16x8_narrow_i32x4(nbits[2], wasm_i32x4_splat(0)));
++          sums = wasm_i8x16_add(sums, wasm_i8x16_swizzle(dc_code_lengths, sums));
++          sums_low = wasm_u16x8_extend_low_u8x16(sums);
++          sums_high = wasm_u16x8_extend_high_u8x16(sums);
++          costs[0] = wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(sums_low));
++          costs[1] = wasm_f32x4_convert_i32x4(wasm_u32x4_extend_high_u16x8(sums_low));
++          costs[2] = wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(sums_high));
++          for (l = 0; l < 3; l++)
++            costs[l] = wasm_f32x4_add(wasm_f32x4_add(costs[l], wasm_f32x4_splat(dc_candidate_dist)),
++                                      dc_previous_cost[l]);
++          minimum = wasm_f32x4_pmin(wasm_f32x4_pmin(costs[0], costs[1]), costs[2]);
++          minimum = wasm_f32x4_pmin(minimum, wasm_i32x4_shuffle(minimum, minimum, 2, 3, 0, 1));
++          minimum = wasm_f32x4_pmin(minimum, wasm_i32x4_shuffle(minimum, minimum, 1, 0, 3, 2));
++          min_cost = wasm_f32x4_extract_lane(minimum, 0);
++          min_l = __builtin_ctz(wasm_i32x4_bitmask(wasm_f32x4_eq(costs[0], minimum)) |
++                                wasm_i32x4_bitmask(wasm_f32x4_eq(costs[1], minimum)) << 4 |
++                                wasm_i32x4_bitmask(wasm_f32x4_eq(costs[2], minimum)) << 8);
++#else
+           for (l = 0; l < dc_trellis_candidates; l++) {
+             dc_delta = dc_candidate[k][bi] - dc_candidate[l][bi-1];
+ 
+@@ -1119,10 +1154,26 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+               min_l = l;
+             }
+           }
++#endif
+           accumulated_dc_cost[k][bi] = min_cost;
+           dc_cost_backtrack[k][bi] = min_l;
+         }
+       }
++#ifdef __wasm_simd128__
++      {
++        int previous[12];
++        float previous_cost[12];
++
++        for (l = 0; l < 12; l++) {
++          previous[l] = l < dc_trellis_candidates ? dc_candidate[l][bi] : 0;
++          previous_cost[l] = l < dc_trellis_candidates ? accumulated_dc_cost[l][bi] : INFINITY;
++        }
++        for (l = 0; l < 3; l++) {
++          dc_previous[l] = wasm_v128_load(previous + 4 * l);
++          dc_previous_cost[l] = wasm_v128_load(previous_cost + 4 * l);
++        }
++      }
++#endif
+     }
+ 
+     /* Do AC coefficients */
