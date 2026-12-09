@@ -202803,23 +202803,23 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l23 = 0, var_l24 = 0, var_l25 = 0, var_l26 = 0, var_l27 = 0, var_l28 = 0, var_l29 = 0, var_l30 = 0, 
       var_l31 = 0, var_l32 = 0, var_l33 = 0, var_l34 = 0, var_l35 = 0, var_l39 = 0, var_l40 = 0, var_l41 = 0, 
       var_l42 = 0, var_l43 = 0, var_l44 = 0, var_l45 = 0, var_l46 = 0, var_l47 = 0, var_l48 = 0, var_l49 = 0, 
-      var_l50 = 0, var_l51 = 0, var_l52 = 0, var_l53 = 0, var_l54 = 0, var_l55 = 0, var_l56 = 0, var_l58 = 0, 
-      var_l59 = 0, var_l60 = 0, var_l61 = 0, var_l65 = 0, var_l77 = 0, var_l80 = 0, var_0x5F_f = 0;
-  u64 var_l75 = 0, var_l76 = 0;
-  f32 var_l16 = 0, var_l57 = 0, var_l63 = 0, var_l64 = 0, var_l67 = 0, var_l78 = 0, var_l79 = 0;
-  f64 var_l19 = 0, var_l20 = 0, var_l62 = 0;
-  v128 var_l36 = simde_wasm_i64x2_make(0, 0), var_l37 = simde_wasm_i64x2_make(0, 0), var_l38 = simde_wasm_i64x2_make(0, 0), var_l66 = simde_wasm_i64x2_make(0, 0), var_l68 = simde_wasm_i64x2_make(0, 0), var_l69 = simde_wasm_i64x2_make(0, 0), var_l70 = simde_wasm_i64x2_make(0, 0), var_l71 = simde_wasm_i64x2_make(0, 0), 
-      var_l72 = simde_wasm_i64x2_make(0, 0), var_l73 = simde_wasm_i64x2_make(0, 0), var_l74 = simde_wasm_i64x2_make(0, 0), var_l81 = simde_wasm_i64x2_make(0, 0), var_l82 = simde_wasm_i64x2_make(0, 0), var_l83 = simde_wasm_i64x2_make(0, 0);
+      var_l50 = 0, var_l51 = 0, var_l52 = 0, var_l53 = 0, var_l54 = 0, var_l55 = 0, var_l56 = 0, var_l57 = 0, 
+      var_l58 = 0, var_l59 = 0, var_l61 = 0, var_l62 = 0, var_l63 = 0, var_l64 = 0, var_l68 = 0, var_l69 = 0, 
+      var_l70 = 0, var_l71 = 0, var_l72 = 0, var_l73 = 0, var_l74 = 0, var_0x5F_f = 0;
+  u64 var_l77 = 0, var_l78 = 0;
+  f32 var_l16 = 0, var_l60 = 0, var_l66 = 0, var_l67 = 0, var_l75 = 0, var_l76 = 0, var_l79 = 0;
+  f64 var_l19 = 0, var_l20 = 0, var_l65 = 0;
+  v128 var_l36 = simde_wasm_i64x2_make(0, 0), var_l37 = simde_wasm_i64x2_make(0, 0), var_l38 = simde_wasm_i64x2_make(0, 0), var_l80 = simde_wasm_i64x2_make(0, 0), var_l81 = simde_wasm_i64x2_make(0, 0), var_l82 = simde_wasm_i64x2_make(0, 0), var_l83 = simde_wasm_i64x2_make(0, 0), var_l84 = simde_wasm_i64x2_make(0, 0);
   FUNC_PROLOGUE;
   uint8_t* const wasm_rt_local_memory_base = (instance->w2c_env_memory)->data;
   uint64_t wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   (void)wasm_rt_local_memory_base;
   (void)wasm_rt_local_memory_size;
-  u32 var_i0, var_i1, var_i2, var_i3, var_i4, var_i5;
+  u32 var_i0, var_i1, var_i2, var_i3, var_i4, var_i5, var_i6;
   u64 var_j0, var_j1, var_j2;
   f32 var_f0, var_f1, var_f2, var_f3, var_f4;
   f64 var_d0, var_d1, var_d2;
-  v128 var_o0, var_o1, var_o2, var_o3, var_o4, var_o5;
+  v128 var_o0, var_o1, var_o2, var_o3, var_o4;
   var_i0 = instance->w2c_0x5F_fuel;
   var_0x5F_f = var_i0;
   var_i0 = var_0x5F_f;
@@ -203208,41 +203208,41 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i1 = 1025u;
   var_i0 += var_i1;
   var_l42 = var_i0;
+  var_i0 = var_p1;
+  var_i1 = 1024u;
+  var_i0 += var_i1;
+  var_l23 = var_i0;
   var_i0 = var_l18;
   var_i1 = 1u;
   var_i0 >>= (var_i1 & 31);
   var_l43 = var_i0;
-  var_i0 = var_p1;
-  var_i1 = 1024u;
-  var_i0 += var_i1;
-  var_l44 = var_i0;
   var_i0 = var_l22;
   var_i1 = 4u;
   var_i0 <<= (var_i1 & 31);
   var_i1 = 4294967280u;
   var_i0 += var_i1;
-  var_l45 = var_i0;
+  var_l44 = var_i0;
   var_i0 = 4294967295u;
   var_i1 = var_l28;
   var_i0 <<= (var_i1 & 31);
   var_i1 = 4294967295u;
   var_i0 ^= var_i1;
-  var_l46 = var_i0;
+  var_l45 = var_i0;
   var_i0 = 1u;
   var_i1 = 1u;
   var_i2 = var_l28;
   var_i1 <<= (var_i2 & 31);
-  var_l47 = var_i1;
+  var_l46 = var_i1;
+  var_i0 -= var_i1;
+  var_l47 = var_i0;
+  var_i0 = 0u;
+  var_i1 = var_l46;
   var_i0 -= var_i1;
   var_l48 = var_i0;
-  var_i0 = 0u;
-  var_i1 = var_l47;
-  var_i0 -= var_i1;
-  var_l49 = var_i0;
-  var_i0 = var_l47;
+  var_i0 = var_l46;
   var_i1 = 4294967295u;
   var_i0 += var_i1;
-  var_l50 = var_i0;
+  var_l49 = var_i0;
   var_i0 = var_l12;
   var_i1 = 1552u;
   var_i0 += var_i1;
@@ -203250,44 +203250,62 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i2 = 2u;
   var_i1 <<= (var_i2 & 31);
   var_i0 += var_i1;
-  var_l51 = var_i0;
+  var_l50 = var_i0;
   var_i0 = var_l12;
   var_i1 = 1296u;
   var_i0 += var_i1;
   var_i1 = var_l22;
   var_i2 = 4294967295u;
   var_i1 += var_i2;
-  var_l52 = var_i1;
+  var_l51 = var_i1;
   var_i2 = 2u;
   var_i1 <<= (var_i2 & 31);
   var_l15 = var_i1;
   var_i0 += var_i1;
-  var_l53 = var_i0;
+  var_l52 = var_i0;
   var_i0 = var_l12;
   var_i1 = 1552u;
   var_i0 += var_i1;
   var_i1 = var_l15;
   var_i0 += var_i1;
-  var_l54 = var_i0;
+  var_l53 = var_i0;
   var_i0 = var_l12;
   var_i1 = 528u;
   var_i0 += var_i1;
   var_i1 = 4294967288u;
   var_i0 += var_i1;
-  var_l55 = var_i0;
+  var_l54 = var_i0;
   var_i0 = var_l12;
   var_i1 = 528u;
   var_i0 += var_i1;
   var_i1 = 4u;
   var_i0 |= var_i1;
+  var_l55 = var_i0;
+  var_i0 = var_l12;
+  var_i1 = 480u;
+  var_i0 += var_i1;
+  var_i1 = 4u;
+  var_i0 |= var_i1;
   var_l56 = var_i0;
   var_i0 = var_l12;
-  var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 128u);
-  var_l57 = var_f0;
-  var_i0 = 0u;
+  var_i1 = 384u;
+  var_i0 += var_i1;
+  var_i1 = 4u;
+  var_i0 |= var_i1;
+  var_l57 = var_i0;
+  var_i0 = var_l12;
+  var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 384u);
   var_l58 = var_i0;
-  var_i0 = var_p4;
+  var_i0 = var_l12;
+  var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 480u);
   var_l59 = var_i0;
+  var_i0 = var_l12;
+  var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 128u);
+  var_l60 = var_f0;
+  var_i0 = 0u;
+  var_l61 = var_i0;
+  var_i0 = var_p4;
+  var_l62 = var_i0;
   var_L16: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
@@ -203301,12 +203319,12 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_0x5F_f = var_i0;
     }
     var_i0 = var_p4;
-    var_i1 = var_l58;
+    var_i1 = var_l61;
     var_i2 = 7u;
     var_i1 <<= (var_i2 & 31);
-    var_l60 = var_i1;
+    var_l63 = var_i1;
     var_i0 += var_i1;
-    var_l61 = var_i0;
+    var_l64 = var_i0;
     var_i0 = 0u;
     var_l15 = var_i0;
     var_f0 = 0.0f;
@@ -203324,7 +203342,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_0x5F_f = var_i0;
       }
       var_f0 = var_l16;
-      var_i1 = var_l59;
+      var_i1 = var_l62;
       var_i2 = var_l15;
       var_i1 += var_i2;
       var_l17 = var_i1;
@@ -203376,7 +203394,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_d2 = (f64)wasm_quietf(var_f2);
     var_d1 += var_d2;
     var_d0 /= var_d1;
-    var_l62 = var_d0;
+    var_l65 = var_d0;
     goto var_B20;
     var_B21:;
     var_i0 = var_l39;
@@ -203390,31 +203408,31 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
     var_i1 = instance->w2c_0x5F_fuel;
     var_0x5F_f = var_i1;
-    var_l62 = var_d0;
+    var_l65 = var_d0;
     var_B20:;
+    var_i0 = var_l52;
+    var_i1 = 0u;
+    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
     var_i0 = var_l53;
     var_i1 = 0u;
     i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-    var_i0 = var_l54;
-    var_i1 = 0u;
-    i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-    var_d0 = var_l62;
+    var_d0 = var_l65;
     var_f0 = (f32)wasm_quiet(var_d0);
-    var_l63 = var_f0;
+    var_l66 = var_f0;
     var_i0 = var_l39;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 28u);
     var_i0 = !(var_i0);
     if (var_i0) {goto var_B22;}
-    var_f0 = var_l57;
-    var_f1 = var_l63;
+    var_f0 = var_l60;
+    var_f1 = var_l66;
     var_f0 *= var_f1;
-    var_l64 = var_f0;
+    var_l67 = var_f0;
     var_i0 = var_p6;
     var_i0 = i32_load16_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_l17 = var_i0;
     var_i1 = 2u;
     var_i0 <<= (var_i1 & 31);
-    var_i1 = var_l61;
+    var_i1 = var_l64;
     var_i1 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_l15 = var_i1;
     var_i2 = var_l15;
@@ -203424,49 +203442,49 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 ^= var_i2;
     var_i2 = var_l28;
     var_i1 -= var_i2;
-    var_p2 = var_i1;
+    var_l68 = var_i1;
     var_i0 += var_i1;
     var_i1 = var_l17;
     var_i2 = 3u;
     var_i1 <<= (var_i2 & 31);
-    var_l29 = var_i1;
+    var_p1 = var_i1;
     var_i0 = DIV_U(var_i0, var_i1);
     var_i1 = var_l43;
     var_i0 -= var_i1;
-    var_l13 = var_i0;
+    var_l69 = var_i0;
     var_i0 = var_p10;
-    var_i1 = var_l60;
+    var_i1 = var_l63;
     var_i0 += var_i1;
-    var_l23 = var_i0;
+    var_l70 = var_i0;
     var_i0 = var_p11;
-    var_i1 = var_l60;
+    var_i1 = var_l63;
     var_i0 += var_i1;
-    var_l65 = var_i0;
+    var_l71 = var_i0;
+    var_i0 = var_l58;
+    var_i1 = var_l61;
+    var_i2 = 4294967295u;
+    var_i1 += var_i2;
+    var_l17 = var_i1;
+    var_i2 = 1u;
+    var_i1 <<= (var_i2 & 31);
+    var_l34 = var_i1;
+    var_i0 += var_i1;
+    var_l72 = var_i0;
+    var_i0 = var_l59;
+    var_i1 = var_l17;
+    var_i2 = 2u;
+    var_i1 <<= (var_i2 & 31);
+    var_l29 = var_i1;
+    var_i0 += var_i1;
+    var_l73 = var_i0;
     var_i0 = var_l15;
     var_i1 = 30u;
     var_i0 = (u32)((s32)var_i0 >> (var_i1 & 31));
     var_i1 = 1u;
     var_i0 |= var_i1;
-    var_p1 = var_i0;
-    var_i0 = var_l44;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-    var_l66 = var_o0;
+    var_l74 = var_i0;
     var_i0 = 0u;
-    var_l15 = var_i0;
-    var_i0 = var_l12;
-    var_i1 = 384u;
-    var_i0 += var_i1;
-    var_l17 = var_i0;
-    var_i0 = var_l12;
-    var_i1 = 480u;
-    var_i0 += var_i1;
-    var_l28 = var_i0;
-    var_i0 = var_l12;
-    var_i1 = 432u;
-    var_i0 += var_i1;
-    var_l30 = var_i0;
-    var_i0 = var_l18;
-    var_l31 = var_i0;
+    var_p2 = var_i0;
     var_L23: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
@@ -203479,376 +203497,318 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
         var_0x5F_f = var_i0;
       }
-      var_i0 = var_l17;
+      var_i0 = var_l12;
+      var_i1 = 384u;
+      var_i0 += var_i1;
+      var_i1 = var_p2;
+      var_i2 = 2u;
+      var_i1 <<= (var_i2 & 31);
+      var_l13 = var_i1;
+      var_i0 += var_i1;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_l34 = var_i0;
-      var_i1 = var_l58;
+      var_l28 = var_i0;
+      var_i1 = var_l61;
       var_i2 = 1u;
       var_i1 <<= (var_i2 & 31);
-      var_l33 = var_i1;
       var_i0 += var_i1;
-      var_i1 = var_l15;
-      var_i2 = var_l13;
+      var_i1 = var_p2;
+      var_i2 = var_l69;
       var_i1 += var_i2;
-      var_l32 = var_i1;
-      var_i2 = var_l50;
-      var_i3 = var_l32;
+      var_l15 = var_i1;
+      var_i2 = var_l49;
+      var_i3 = var_l15;
       var_i3 = (u32)(s32)(s16)(u16)(var_i3);
-      var_i4 = var_l47;
+      var_i4 = var_l46;
       var_i3 = (u32)((s32)var_i3 < (s32)var_i4);
       var_i1 = var_i3 ? var_i1 : var_i2;
-      var_l32 = var_i1;
-      var_i2 = var_l48;
-      var_i3 = var_l32;
+      var_l15 = var_i1;
+      var_i2 = var_l47;
+      var_i3 = var_l15;
       var_i3 = (u32)(s32)(s16)(u16)(var_i3);
-      var_i4 = var_l49;
+      var_i4 = var_l48;
       var_i3 = (u32)((s32)var_i3 > (s32)var_i4);
       var_i1 = var_i3 ? var_i1 : var_i2;
-      var_l32 = var_i1;
-      var_i2 = var_p1;
+      var_l17 = var_i1;
+      var_i2 = var_l74;
       var_i1 *= var_i2;
-      var_p0 = var_i1;
+      var_l15 = var_i1;
       i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_f0 = var_l64;
-      var_i1 = var_l29;
-      var_i2 = var_l32;
+      var_f0 = var_l67;
+      var_i1 = var_p1;
+      var_i2 = var_l17;
       var_i2 = (u32)(s32)(s16)(u16)(var_i2);
       var_i1 *= var_i2;
-      var_i2 = var_p2;
+      var_i2 = var_l68;
       var_i1 -= var_i2;
-      var_l32 = var_i1;
-      var_i2 = var_l32;
+      var_l17 = var_i1;
+      var_i2 = var_l17;
       var_i1 *= var_i2;
       var_f1 = (f32)(var_i1);
       var_f0 *= var_f1;
-      var_l16 = var_f0;
+      var_l75 = var_f0;
       var_i0 = var_l40;
       var_i0 = !(var_i0);
       if (var_i0) {goto var_B25;}
       var_i0 = var_l39;
       var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 4212u);
-      var_l67 = var_f0;
+      var_l16 = var_f0;
       var_f1 = 0.0f;
       var_i0 = var_f0 > var_f1;
       var_i0 = !(var_i0);
       if (var_i0) {goto var_B25;}
-      var_f0 = var_l67;
-      var_f1 = var_l64;
-      var_i2 = var_p0;
+      var_f0 = var_l16;
+      var_f1 = var_l67;
+      var_i2 = var_l15;
       var_i2 = (u32)(s32)(s16)(u16)(var_i2);
-      var_i3 = var_l23;
+      var_i3 = var_l70;
       var_i3 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
       var_i2 -= var_i3;
-      var_i3 = var_l29;
+      var_i3 = var_p1;
       var_i2 *= var_i3;
-      var_i3 = var_l65;
+      var_i3 = var_l71;
       var_i3 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
-      var_i4 = var_l61;
+      var_i4 = var_l64;
       var_i4 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i4));
       var_i3 -= var_i4;
       var_i2 += var_i3;
-      var_l32 = var_i2;
-      var_i3 = var_l32;
+      var_l17 = var_i2;
+      var_i3 = var_l17;
       var_i2 *= var_i3;
       var_f2 = (f32)(var_i2);
       var_f1 *= var_f2;
-      var_f2 = var_l16;
+      var_f2 = var_l75;
       var_f1 -= var_f2;
       var_f0 *= var_f1;
-      var_f1 = var_l16;
+      var_f1 = var_l75;
+      var_f0 += var_f1;
+      var_l75 = var_f0;
+      var_B25:;
+      var_i0 = var_l61;
+      var_i0 = !(var_i0);
+      if (var_i0) {goto var_B27;}
+      var_i0 = 0u;
+      var_l30 = var_i0;
+      var_i0 = var_l73;
+      var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
+      var_f1 = var_l75;
+      var_i2 = 0u;
+      var_i3 = 32u;
+      var_i4 = var_l15;
+      var_i4 = (u32)(s32)(s16)(u16)(var_i4);
+      var_p0 = var_i4;
+      var_i5 = var_l72;
+      var_i5 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i5));
+      var_l17 = var_i5;
+      var_i4 -= var_i5;
+      var_l28 = var_i4;
+      var_i5 = var_l28;
+      var_i6 = 31u;
+      var_i5 = (u32)((s32)var_i5 >> (var_i6 & 31));
+      var_l28 = var_i5;
+      var_i4 ^= var_i5;
+      var_i5 = var_l28;
+      var_i4 -= var_i5;
+      var_i4 = I32_CLZ(var_i4);
+      var_i3 -= var_i4;
+      var_i4 = var_l15;
+      var_i5 = 65535u;
+      var_i4 &= var_i5;
+      var_l33 = var_i4;
+      var_i5 = var_l17;
+      var_i6 = 65535u;
+      var_i5 &= var_i6;
+      var_i4 = var_i4 == var_i5;
+      var_i2 = var_i4 ? var_i2 : var_i3;
+      var_l15 = var_i2;
+      var_i3 = var_l23;
+      var_i4 = var_l15;
+      var_i3 += var_i4;
+      var_i3 = i32_load8_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
+      var_i2 += var_i3;
+      var_f2 = (f32)(s32)(var_i2);
+      var_f1 += var_f2;
       var_f0 += var_f1;
       var_l16 = var_f0;
-      var_B25:;
-      var_i0 = var_l58;
-      if (var_i0) {goto var_B27;}
-      var_i0 = var_l44;
+      var_i0 = 1u;
+      var_l15 = var_i0;
+      var_i0 = var_l56;
+      var_l17 = var_i0;
+      var_i0 = var_l57;
+      var_l28 = var_i0;
+      var_L28: 
+        var_i0 = var_0x5F_f;
+        var_i1 = 1u;
+        var_i0 -= var_i1;
+        var_0x5F_f = var_i0;
+        var_i1 = 0u;
+        var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
+        if (var_i0) {
+          var_i0 = w2c_env_refuel(instance->w2c_env_instance);
+          wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
+          var_0x5F_f = var_i0;
+        }
+        var_i0 = var_l17;
+        var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
+        var_i1 = var_l29;
+        var_i0 += var_i1;
+        var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
+        var_f1 = var_l75;
+        var_i2 = 0u;
+        var_i3 = 32u;
+        var_i4 = var_p0;
+        var_i5 = var_l28;
+        var_i5 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i5));
+        var_i6 = var_l34;
+        var_i5 += var_i6;
+        var_i5 = i32_load16_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i5));
+        var_l31 = var_i5;
+        var_i5 = (u32)(s32)(s16)(u16)(var_i5);
+        var_i4 -= var_i5;
+        var_l32 = var_i4;
+        var_i5 = var_l32;
+        var_i6 = 31u;
+        var_i5 = (u32)((s32)var_i5 >> (var_i6 & 31));
+        var_l32 = var_i5;
+        var_i4 ^= var_i5;
+        var_i5 = var_l32;
+        var_i4 -= var_i5;
+        var_i4 = I32_CLZ(var_i4);
+        var_i3 -= var_i4;
+        var_i4 = var_l33;
+        var_i5 = var_l31;
+        var_i4 = var_i4 == var_i5;
+        var_i2 = var_i4 ? var_i2 : var_i3;
+        var_l31 = var_i2;
+        var_i3 = var_l23;
+        var_i4 = var_l31;
+        var_i3 += var_i4;
+        var_i3 = i32_load8_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
+        var_i2 += var_i3;
+        var_f2 = (f32)(s32)(var_i2);
+        var_f1 += var_f2;
+        var_f0 += var_f1;
+        var_l76 = var_f0;
+        var_f1 = var_l16;
+        var_f2 = var_l76;
+        var_f3 = var_l16;
+        var_i2 = var_f2 < var_f3;
+        var_l31 = var_i2;
+        var_f0 = var_i2 ? var_f0 : var_f1;
+        var_l16 = var_f0;
+        var_i0 = var_l15;
+        var_i1 = var_l30;
+        var_i2 = var_l31;
+        var_i0 = var_i2 ? var_i0 : var_i1;
+        var_l30 = var_i0;
+        var_i0 = var_l17;
+        var_i1 = 4u;
+        var_i0 += var_i1;
+        var_l17 = var_i0;
+        var_i0 = var_l28;
+        var_i1 = 4u;
+        var_i0 += var_i1;
+        var_l28 = var_i0;
+        var_i0 = var_l18;
+        var_i1 = var_l15;
+        var_i2 = 1u;
+        var_i1 += var_i2;
+        var_l15 = var_i1;
+        var_i0 = var_i0 != var_i1;
+        if (var_i0) {goto var_L28;}
+      var_i0 = var_l12;
+      var_i1 = 480u;
+      var_i0 += var_i1;
+      var_i1 = var_l13;
+      var_i0 += var_i1;
+      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
+      var_i1 = var_l61;
+      var_i2 = 2u;
+      var_i1 <<= (var_i2 & 31);
+      var_l15 = var_i1;
+      var_i0 += var_i1;
+      var_f1 = var_l16;
+      f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
+      var_i0 = var_l12;
+      var_i1 = 432u;
+      var_i0 += var_i1;
+      var_i1 = var_l13;
+      var_i0 += var_i1;
+      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
+      var_i1 = var_l15;
+      var_i0 += var_i1;
+      var_i1 = var_l30;
+      i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
+      goto var_B26;
+      var_B27:;
+      var_i0 = var_l23;
       var_i1 = 0u;
       var_i2 = 32u;
-      var_i3 = var_l34;
+      var_i3 = var_l28;
       var_i3 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
-      var_l32 = var_i3;
+      var_l15 = var_i3;
       var_i4 = var_p9;
       var_i4 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i4));
-      var_p0 = var_i4;
+      var_l17 = var_i4;
       var_i3 -= var_i4;
-      var_l34 = var_i3;
-      var_i4 = var_l34;
+      var_l28 = var_i3;
+      var_i4 = var_l28;
       var_i5 = 31u;
       var_i4 = (u32)((s32)var_i4 >> (var_i5 & 31));
-      var_l34 = var_i4;
+      var_l28 = var_i4;
       var_i3 ^= var_i4;
-      var_i4 = var_l34;
+      var_i4 = var_l28;
       var_i3 -= var_i4;
       var_i3 = I32_CLZ(var_i3);
       var_i2 -= var_i3;
-      var_i3 = var_l32;
+      var_i3 = var_l15;
       var_i4 = 65535u;
       var_i3 &= var_i4;
-      var_i4 = var_p0;
+      var_i4 = var_l17;
       var_i5 = 65535u;
       var_i4 &= var_i5;
       var_i3 = var_i3 == var_i4;
       var_i1 = var_i3 ? var_i1 : var_i2;
-      var_l32 = var_i1;
+      var_l15 = var_i1;
       var_i0 += var_i1;
       var_i0 = i32_load8_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_p0 = var_i0;
-      var_i0 = var_l30;
+      var_l17 = var_i0;
+      var_i0 = var_l12;
+      var_i1 = 432u;
+      var_i0 += var_i1;
+      var_i1 = var_l13;
+      var_i0 += var_i1;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
       var_i1 = 4294967295u;
       i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_i0 = var_l28;
+      var_i0 = var_l12;
+      var_i1 = 480u;
+      var_i0 += var_i1;
+      var_i1 = var_l13;
+      var_i0 += var_i1;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_f1 = var_l16;
-      var_i2 = var_l32;
-      var_i3 = var_p0;
+      var_f1 = var_l75;
+      var_i2 = var_l15;
+      var_i3 = var_l17;
       var_i2 += var_i3;
       var_f2 = (f32)(s32)(var_i2);
       var_f1 += var_f2;
       f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
-      goto var_B26;
-      var_B27:;
-      var_i0 = var_l28;
-      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_i1 = var_l58;
-      var_i2 = 2u;
-      var_i1 <<= (var_i2 & 31);
-      var_l32 = var_i1;
-      var_i0 += var_i1;
-      var_f1 = var_l16;
-      var_o1 = simde_wasm_f32x4_splat(var_f1);
-      var_l37 = var_o1;
-      var_o2 = var_l66;
-      var_i3 = var_p0;
-      var_i3 = (u32)(s32)(s16)(u16)(var_i3);
-      var_o3 = simde_wasm_i32x4_splat(var_i3);
-      var_l38 = var_o3;
-      var_o4 = var_l68;
-      var_o3 = simde_wasm_i32x4_sub(var_o3, var_o4);
-      var_o3 = simde_wasm_i32x4_abs(var_o3);
-      var_o3 = simde_wasm_f32x4_convert_i32x4(var_o3);
-      var_i4 = 23u;
-      var_o3 = simde_wasm_u32x4_shr(var_o3, var_i4);
-      var_o4 = v128_const(0x7e, 0x00, 0x00, 0x00, 0x7e, 0x00, 0x00, 0x00, 0x7e, 0x00, 0x00, 0x00, 0x7e, 0x00, 0x00, 0x00);
-      var_l36 = var_o4;
-      var_o3 = simde_wasm_u32x4_max(var_o3, var_o4);
-      var_o4 = var_l36;
-      var_o3 = simde_wasm_i32x4_sub(var_o3, var_o4);
-      var_o4 = var_l38;
-      var_o5 = var_l69;
-      var_o4 = simde_wasm_i32x4_sub(var_o4, var_o5);
-      var_o4 = simde_wasm_i32x4_abs(var_o4);
-      var_o4 = simde_wasm_f32x4_convert_i32x4(var_o4);
-      var_i5 = 23u;
-      var_o4 = simde_wasm_u32x4_shr(var_o4, var_i5);
-      var_o5 = var_l36;
-      var_o4 = simde_wasm_u32x4_max(var_o4, var_o5);
-      var_o5 = var_l36;
-      var_o4 = simde_wasm_i32x4_sub(var_o4, var_o5);
-      var_o3 = v128_i16x8_narrow_i32x4(var_o3, var_o4);
-      var_o4 = var_l38;
-      var_o5 = var_l70;
-      var_o4 = simde_wasm_i32x4_sub(var_o4, var_o5);
-      var_o4 = simde_wasm_i32x4_abs(var_o4);
-      var_o4 = simde_wasm_f32x4_convert_i32x4(var_o4);
-      var_i5 = 23u;
-      var_o4 = simde_wasm_u32x4_shr(var_o4, var_i5);
-      var_o5 = var_l36;
-      var_o4 = simde_wasm_u32x4_max(var_o4, var_o5);
-      var_o5 = var_l36;
-      var_o4 = simde_wasm_i32x4_sub(var_o4, var_o5);
-      var_o5 = v128_const(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
-      var_o4 = v128_i16x8_narrow_i32x4(var_o4, var_o5);
-      var_o3 = v128_u8x16_narrow_i16x8(var_o3, var_o4);
-      var_l36 = var_o3;
-      var_o2 = v128_i8x16_swizzle(var_o2, var_o3);
-      var_o3 = var_l36;
-      var_o2 = simde_wasm_i8x16_add(var_o2, var_o3);
-      var_l36 = var_o2;
-      var_o2 = v128_u16x8_extend_low_u8x16(var_o2);
-      var_l38 = var_o2;
-      var_o2 = v128_u32x4_extend_low_u16x8(var_o2);
-      var_o2 = simde_wasm_f32x4_convert_i32x4(var_o2);
-      var_o1 = simde_wasm_f32x4_add(var_o1, var_o2);
-      var_o2 = var_l71;
-      var_o1 = simde_wasm_f32x4_add(var_o1, var_o2);
-      var_l72 = var_o1;
-      var_o2 = var_l37;
-      var_o3 = var_l38;
-      var_o3 = v128_u32x4_extend_high_u16x8(var_o3);
-      var_o3 = simde_wasm_f32x4_convert_i32x4(var_o3);
-      var_o2 = simde_wasm_f32x4_add(var_o2, var_o3);
-      var_o3 = var_l73;
-      var_o2 = simde_wasm_f32x4_add(var_o2, var_o3);
-      var_l38 = var_o2;
-      var_o1 = simde_wasm_f32x4_pmin(var_o1, var_o2);
-      var_o2 = var_l37;
-      var_o3 = var_l36;
-      var_o4 = var_l36;
-      var_o3 = v128_i8x16_shuffle(var_o3, var_o4, 8, 9, 10, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-      var_o3 = v128_u16x8_extend_low_u8x16(var_o3);
-      var_o3 = v128_u32x4_extend_low_u16x8(var_o3);
-      var_o3 = simde_wasm_f32x4_convert_i32x4(var_o3);
-      var_o2 = simde_wasm_f32x4_add(var_o2, var_o3);
-      var_o3 = var_l74;
-      var_o2 = simde_wasm_f32x4_add(var_o2, var_o3);
-      var_l37 = var_o2;
-      var_o1 = simde_wasm_f32x4_pmin(var_o1, var_o2);
-      var_l36 = var_o1;
-      var_o2 = var_l36;
-      var_o3 = var_l36;
-      var_o2 = v128_i8x16_shuffle(var_o2, var_o3, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7);
-      var_o1 = simde_wasm_f32x4_pmin(var_o1, var_o2);
-      var_l36 = var_o1;
-      var_o2 = var_l36;
-      var_o3 = var_l36;
-      var_o2 = v128_i8x16_shuffle(var_o2, var_o3, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11);
-      var_o1 = simde_wasm_f32x4_pmin(var_o1, var_o2);
-      var_l36 = var_o1;
-      var_f1 = v128_f32x4_extract_lane(var_o1, 0);
-      f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
-      var_i0 = var_l30;
-      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_i1 = var_l32;
-      var_i0 += var_i1;
-      var_o1 = var_l38;
-      var_o2 = var_l36;
-      var_o1 = simde_wasm_f32x4_eq(var_o1, var_o2);
-      var_i1 = v128_i32x4_bitmask(var_o1);
-      var_i2 = 4u;
-      var_i1 <<= (var_i2 & 31);
-      var_o2 = var_l72;
-      var_o3 = var_l36;
-      var_o2 = simde_wasm_f32x4_eq(var_o2, var_o3);
-      var_i2 = v128_i32x4_bitmask(var_o2);
-      var_i1 |= var_i2;
-      var_o2 = var_l37;
-      var_o3 = var_l36;
-      var_o2 = simde_wasm_f32x4_eq(var_o2, var_o3);
-      var_i2 = v128_i32x4_bitmask(var_o2);
-      var_i3 = 8u;
-      var_i2 <<= (var_i3 & 31);
-      var_i1 |= var_i2;
-      var_i1 = I32_CTZ(var_i1);
-      i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
       var_B26:;
-      var_i0 = var_l30;
-      var_i1 = 4u;
-      var_i0 += var_i1;
-      var_l30 = var_i0;
-      var_i0 = var_l28;
-      var_i1 = 4u;
-      var_i0 += var_i1;
-      var_l28 = var_i0;
-      var_i0 = var_l17;
-      var_i1 = 4u;
-      var_i0 += var_i1;
-      var_l17 = var_i0;
-      var_i0 = var_l15;
+      var_i0 = var_p2;
       var_i1 = 1u;
       var_i0 += var_i1;
-      var_l15 = var_i0;
-      var_i0 = var_l31;
-      var_i1 = 4294967295u;
-      var_i0 += var_i1;
-      var_l31 = var_i0;
-      if (var_i0) {goto var_L23;}
-    var_i0 = 0u;
-    var_l15 = var_i0;
-    var_i0 = 0u;
-    var_l17 = var_i0;
-    var_L28: 
-      var_i0 = var_0x5F_f;
-      var_i1 = 1u;
-      var_i0 -= var_i1;
-      var_0x5F_f = var_i0;
-      var_i1 = 0u;
-      var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
-      if (var_i0) {
-        var_i0 = w2c_env_refuel(instance->w2c_env_instance);
-        wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
-        var_0x5F_f = var_i0;
-      }
-      var_f0 = INFINITY;
-      var_l16 = var_f0;
-      var_i0 = 0u;
-      var_l28 = var_i0;
-      var_i0 = var_l17;
+      var_p2 = var_i0;
       var_i1 = var_l18;
-      var_i0 = var_i0 >= var_i1;
-      if (var_i0) {goto var_B30;}
-      var_i0 = var_l12;
-      var_i1 = 480u;
-      var_i0 += var_i1;
-      var_i1 = var_l15;
-      var_i0 += var_i1;
-      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_i1 = var_l58;
-      var_i2 = 2u;
-      var_i1 <<= (var_i2 & 31);
-      var_i0 += var_i1;
-      var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_l16 = var_f0;
-      var_i0 = var_l12;
-      var_i1 = 384u;
-      var_i0 += var_i1;
-      var_i1 = var_l15;
-      var_i0 += var_i1;
-      var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_i1 = var_l33;
-      var_i0 += var_i1;
-      var_i0 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-      var_l28 = var_i0;
-      var_B30:;
-      var_i0 = var_l12;
-      var_i1 = var_l15;
-      var_i0 += var_i1;
-      var_f1 = var_l16;
-      f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
-      var_i0 = var_l12;
-      var_i1 = 64u;
-      var_i0 += var_i1;
-      var_i1 = var_l15;
-      var_i0 += var_i1;
-      var_i1 = var_l28;
-      i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_i0 = var_l17;
-      var_i1 = 1u;
-      var_i0 += var_i1;
-      var_l17 = var_i0;
-      var_i0 = var_l15;
-      var_i1 = 4u;
-      var_i0 += var_i1;
-      var_l15 = var_i0;
-      var_i1 = 48u;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L28;}
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 32u);
-    var_l74 = var_o0;
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 16u);
-    var_l73 = var_o0;
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-    var_l71 = var_o0;
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 96u);
-    var_l70 = var_o0;
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 80u);
-    var_l69 = var_o0;
-    var_i0 = var_l12;
-    var_o0 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 64u);
-    var_l68 = var_o0;
+      if (var_i0) {goto var_L23;}
     var_B22:;
-    var_f0 = var_l63;
+    var_f0 = var_l66;
     var_o0 = simde_wasm_f32x4_splat(var_f0);
     var_l38 = var_o0;
     var_j0 = 0ull;
-    var_l75 = var_j0;
+    var_l77 = var_j0;
     var_j0 = 18446744073709551608ull;
-    var_l76 = var_j0;
+    var_l78 = var_j0;
     var_i0 = var_l12;
     var_i1 = 128u;
     var_i0 += var_i1;
@@ -203859,7 +203819,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l17 = var_i0;
     var_i0 = 0u;
     var_l28 = var_i0;
-    var_L31: 
+    var_L30: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -203875,7 +203835,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 = var_l15;
       var_o1 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
       var_o2 = var_l38;
-      var_i3 = var_l59;
+      var_i3 = var_l62;
       var_i4 = var_l28;
       var_i3 += var_i4;
       var_o3 = v128_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
@@ -203923,14 +203883,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_o0 = v128_i16x8_narrow_i32x4(var_o0, var_o1);
       var_i0 = v128_i16x8_bitmask(var_o0);
       var_j0 = (u64)(var_i0);
-      var_j1 = var_l76;
+      var_j1 = var_l78;
       var_j2 = 8ull;
       var_j1 += var_j2;
-      var_l76 = var_j1;
+      var_l78 = var_j1;
       var_j0 <<= (var_j1 & 63);
-      var_j1 = var_l75;
+      var_j1 = var_l77;
       var_j0 |= var_j1;
-      var_l75 = var_j0;
+      var_l77 = var_j0;
       var_i0 = var_l28;
       var_i1 = 16u;
       var_i0 += var_i1;
@@ -203943,26 +203903,26 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 = 32u;
       var_i0 += var_i1;
       var_l15 = var_i0;
-      var_j0 = var_l76;
+      var_j0 = var_l78;
       var_j1 = 56ull;
       var_i0 = var_j0 < var_j1;
-      if (var_i0) {goto var_L31;}
+      if (var_i0) {goto var_L30;}
     var_i0 = var_l12;
-    var_i1 = var_l52;
+    var_i1 = var_l51;
     i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 528u, var_i1);
     var_i0 = var_p3;
-    var_i1 = var_l60;
+    var_i1 = var_l63;
     var_i0 += var_i1;
-    var_l77 = var_i0;
+    var_l73 = var_i0;
     var_i0 = 1u;
     var_p1 = var_i0;
     var_f0 = 0.0f;
-    var_l78 = var_f0;
-    var_i0 = var_l45;
-    var_l23 = var_i0;
+    var_l79 = var_f0;
+    var_i0 = var_l44;
+    var_l68 = var_i0;
     var_i0 = var_l22;
     var_l15 = var_i0;
-    var_L33: 
+    var_L32: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -203981,15 +203941,15 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l13 = var_i1;
       var_i2 = 2u;
       var_i1 <<= (var_i2 & 31);
-      var_l65 = var_i1;
+      var_l69 = var_i1;
       var_i0 += var_i1;
-      var_f1 = var_l78;
-      var_l79 = var_f1;
+      var_f1 = var_l79;
+      var_l67 = var_f1;
       var_i2 = var_l12;
       var_i3 = 1040u;
       var_i2 += var_i3;
       var_i3 = 1112224u;
-      var_i4 = var_l65;
+      var_i4 = var_l69;
       var_i3 += var_i4;
       var_i3 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i3));
       var_l15 = var_i3;
@@ -203999,54 +203959,54 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i2 += var_i3;
       var_f2 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i2));
       var_f1 += var_f2;
-      var_l78 = var_f1;
+      var_l79 = var_f1;
       f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
-      var_j0 = var_l75;
+      var_j0 = var_l77;
       var_i1 = var_l15;
       var_j1 = (u64)(var_i1);
       var_j0 >>= (var_j1 & 63);
       var_i0 = (u32)(var_j0);
       var_i1 = 1u;
       var_i0 &= var_i1;
-      if (var_i0) {goto var_B36;}
+      if (var_i0) {goto var_B35;}
       var_i0 = var_l12;
       var_i1 = 1296u;
       var_i0 += var_i1;
-      var_i1 = var_l65;
+      var_i1 = var_l69;
       var_i0 += var_i1;
       var_i1 = 2123789977u;
       i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_i0 = var_l77;
+      var_i0 = var_l73;
       var_i1 = var_l15;
       var_i2 = 1u;
       var_i1 <<= (var_i2 & 31);
       var_i0 += var_i1;
       var_i1 = 0u;
       i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      goto var_B35;
-      var_B36:;
+      goto var_B34;
+      var_B35:;
       var_i0 = 32u;
       var_i1 = var_p6;
       var_i2 = var_l15;
       var_i3 = 1u;
       var_i2 <<= (var_i3 & 31);
-      var_l60 = var_i2;
+      var_l74 = var_i2;
       var_i1 += var_i2;
       var_i1 = i32_load16_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
       var_l15 = var_i1;
       var_i2 = 2u;
       var_i1 <<= (var_i2 & 31);
-      var_i2 = var_l61;
-      var_i3 = var_l60;
+      var_i2 = var_l64;
+      var_i3 = var_l74;
       var_i2 += var_i3;
       var_i2 = i32_load16_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i2));
       var_l28 = var_i2;
       var_i3 = var_l28;
       var_i4 = 31u;
       var_i3 = (u32)((s32)var_i3 >> (var_i4 & 31));
-      var_l80 = var_i3;
+      var_l72 = var_i3;
       var_i2 ^= var_i3;
-      var_i3 = var_l80;
+      var_i3 = var_l72;
       var_i2 -= var_i3;
       var_l31 = var_i2;
       var_i1 += var_i2;
@@ -204056,9 +204016,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l32 = var_i2;
       var_i1 = DIV_U(var_i1, var_i2);
       var_l15 = var_i1;
-      var_i2 = var_l46;
+      var_i2 = var_l45;
       var_i3 = var_l15;
-      var_i4 = var_l46;
+      var_i4 = var_l45;
       var_i3 = (u32)((s32)var_i3 < (s32)var_i4);
       var_i1 = var_i3 ? var_i1 : var_i2;
       var_p2 = var_i1;
@@ -204068,7 +204028,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l34 = var_i0;
       var_i0 = var_p2;
       var_i0 = !(var_i0);
-      if (var_i0) {goto var_B37;}
+      if (var_i0) {goto var_B36;}
       var_i0 = var_l34;
       var_i1 = 1u;
       var_i2 = var_l34;
@@ -204092,22 +204052,22 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 = var_p2;
       var_i1 = 8u;
       var_i0 = var_i0 < var_i1;
-      if (var_i0) {goto var_B38;}
+      if (var_i0) {goto var_B37;}
       var_i0 = var_l31;
       var_o0 = simde_wasm_i32x4_splat(var_i0);
-      var_l72 = var_o0;
+      var_l80 = var_o0;
       var_i0 = var_l32;
       var_o0 = simde_wasm_i32x4_splat(var_i0);
-      var_l66 = var_o0;
+      var_l81 = var_o0;
       var_i0 = var_p2;
       var_o0 = simde_wasm_i32x4_splat(var_i0);
-      var_l81 = var_o0;
+      var_l82 = var_o0;
       var_f0 = var_l16;
       var_o0 = simde_wasm_f32x4_splat(var_f0);
-      var_l82 = var_o0;
+      var_l83 = var_o0;
       var_i0 = var_l33;
       var_o0 = simde_wasm_i32x4_splat(var_i0);
-      var_l83 = var_o0;
+      var_l84 = var_o0;
       var_o0 = v128_const(0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00);
       var_l36 = var_o0;
       var_i0 = var_l12;
@@ -204121,7 +204081,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 &= var_i1;
       var_l15 = var_i0;
       var_l30 = var_i0;
-      var_L39: 
+      var_L38: 
         var_i0 = var_0x5F_f;
         var_i1 = 1u;
         var_i0 -= var_i1;
@@ -204156,9 +204116,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_o1 = v128_i32x4_replace_lane(var_o1, 3, var_i2);
         var_o2 = v128_const(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);
         var_o1 = simde_wasm_i32x4_add(var_o1, var_o2);
-        var_o2 = var_l81;
+        var_o2 = var_l82;
         var_o3 = var_l36;
-        var_o4 = var_l83;
+        var_o4 = var_l84;
         var_o3 = simde_wasm_i32x4_lt(var_o3, var_o4);
         var_o1 = simde_wasm_v128_bitselect(var_o1, var_o2, var_o3);
         var_l37 = var_o1;
@@ -204166,16 +204126,16 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i0 = var_l17;
         var_o1 = var_l38;
         var_o2 = var_l37;
-        var_o3 = var_l66;
+        var_o3 = var_l81;
         var_o2 = simde_wasm_i32x4_mul(var_o2, var_o3);
-        var_o3 = var_l72;
+        var_o3 = var_l80;
         var_o2 = simde_wasm_i32x4_sub(var_o2, var_o3);
         var_l37 = var_o2;
         var_o3 = var_l37;
         var_o2 = simde_wasm_i32x4_mul(var_o2, var_o3);
         var_o2 = simde_wasm_f32x4_convert_i32x4(var_o2);
         var_o1 = simde_wasm_f32x4_mul(var_o1, var_o2);
-        var_o2 = var_l82;
+        var_o2 = var_l83;
         var_o1 = simde_wasm_f32x4_mul(var_o1, var_o2);
         v128_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_o1);
         var_i0 = var_l28;
@@ -204194,12 +204154,12 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i1 = 4294967292u;
         var_i0 += var_i1;
         var_l30 = var_i0;
-        if (var_i0) {goto var_L39;}
+        if (var_i0) {goto var_L38;}
       var_i0 = var_l34;
       var_i1 = var_l15;
       var_i0 = var_i0 == var_i1;
-      if (var_i0) {goto var_B37;}
-      var_B38:;
+      if (var_i0) {goto var_B36;}
+      var_B37:;
       var_i0 = var_l12;
       var_i1 = var_l15;
       var_i2 = 2u;
@@ -204213,7 +204173,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 = var_l28;
       var_i0 += var_i1;
       var_l28 = var_i0;
-      var_L41: 
+      var_L40: 
         var_i0 = var_0x5F_f;
         var_i1 = 1u;
         var_i0 -= var_i1;
@@ -204239,7 +204199,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_l30 = var_i1;
         i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
         var_i0 = var_l17;
-        var_f1 = var_l63;
+        var_f1 = var_l66;
         var_i2 = var_l30;
         var_i3 = var_l32;
         var_i2 *= var_i3;
@@ -204267,21 +204227,21 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i1 += var_i2;
         var_l15 = var_i1;
         var_i0 = var_i0 != var_i1;
-        if (var_i0) {goto var_L41;}
-      var_B37:;
+        if (var_i0) {goto var_L40;}
+      var_B36:;
       var_i0 = var_p1;
       var_i1 = 0u;
       var_i0 = (u32)((s32)var_i0 > (s32)var_i1);
-      if (var_i0) {goto var_B46;}
+      if (var_i0) {goto var_B45;}
       var_i0 = var_l12;
       var_i1 = 1296u;
       var_i0 += var_i1;
-      var_i1 = var_l65;
+      var_i1 = var_l69;
       var_i0 += var_i1;
       var_i1 = 2123789977u;
       i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      goto var_B45;
-      var_B46:;
+      goto var_B44;
+      var_B45:;
       var_i0 = var_l34;
       var_i1 = 1u;
       var_i2 = var_l34;
@@ -204297,7 +204257,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l31 = var_i0;
       var_i0 = 0u;
       var_l29 = var_i0;
-      var_L47: 
+      var_L46: 
         var_i0 = var_0x5F_f;
         var_i1 = 1u;
         var_i0 -= var_i1;
@@ -204326,15 +204286,15 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i0 = (u32)((s32)var_i0 >> (var_i1 & 31));
         var_l15 = var_i0;
         var_i0 = !(var_i0);
-        if (var_i0) {goto var_B50;}
+        if (var_i0) {goto var_B49;}
         var_i0 = var_l14;
         var_i0 = !(var_i0);
-        if (var_i0) {goto var_B49;}
-        var_B50:;
+        if (var_i0) {goto var_B48;}
+        var_B49:;
         var_i0 = var_p2;
         var_i0 = !(var_i0);
-        if (var_i0) {goto var_B49;}
-        var_f0 = var_l79;
+        if (var_i0) {goto var_B48;}
+        var_f0 = var_l67;
         var_i1 = var_l12;
         var_i2 = 1552u;
         var_i1 += var_i2;
@@ -204352,7 +204312,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i1 += var_i2;
         var_f1 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
         var_f0 += var_f1;
-        var_l67 = var_f0;
+        var_l75 = var_f0;
         var_i0 = var_l15;
         var_i1 = var_l14;
         var_i0 *= var_i1;
@@ -204360,7 +204320,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i0 += var_i1;
         var_l34 = var_i0;
         var_i0 = var_l42;
-        var_i1 = var_l23;
+        var_i1 = var_l68;
         var_i2 = var_l33;
         var_i3 = 4u;
         var_i2 <<= (var_i3 & 31);
@@ -204373,7 +204333,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_l15 = var_i0;
         var_i0 = var_l12;
         var_l17 = var_i0;
-        var_L51: 
+        var_L50: 
           var_i0 = var_0x5F_f;
           var_i1 = 1u;
           var_i0 -= var_i1;
@@ -204391,8 +204351,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
           var_i0 = i32_load8_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
           var_l28 = var_i0;
           var_i0 = !(var_i0);
-          if (var_i0) {goto var_B53;}
-          var_f0 = var_l67;
+          if (var_i0) {goto var_B52;}
+          var_f0 = var_l75;
           var_i1 = var_l17;
           var_f1 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
           var_i2 = var_l34;
@@ -204403,9 +204363,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
           var_f2 = (f32)(s32)(var_i2);
           var_f1 += var_f2;
           var_f0 += var_f1;
-          var_l64 = var_f0;
+          var_l76 = var_f0;
           var_f1 = var_l16;
-          var_f2 = var_l64;
+          var_f2 = var_l76;
           var_f3 = var_l16;
           var_i2 = var_f2 < var_f3;
           var_l28 = var_i2;
@@ -204421,7 +204381,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
           var_i2 = var_l28;
           var_i0 = var_i2 ? var_i0 : var_i1;
           var_l30 = var_i0;
-          var_B53:;
+          var_B52:;
           var_i0 = var_l17;
           var_i1 = 4u;
           var_i0 += var_i1;
@@ -204432,43 +204392,43 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
           var_i1 += var_i2;
           var_l15 = var_i1;
           var_i0 = var_i0 != var_i1;
-          if (var_i0) {goto var_L51;}
-        var_B49:;
+          if (var_i0) {goto var_L50;}
+        var_B48:;
         var_i0 = var_l29;
         var_i1 = 1u;
         var_i0 += var_i1;
         var_l29 = var_i0;
         var_i1 = var_p1;
         var_i0 = var_i0 != var_i1;
-        if (var_i0) {goto var_L47;}
+        if (var_i0) {goto var_L46;}
       var_i0 = var_l12;
       var_i1 = 1296u;
       var_i0 += var_i1;
-      var_i1 = var_l65;
+      var_i1 = var_l69;
       var_i0 += var_i1;
       var_f1 = var_l16;
       f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
       var_i0 = var_l30;
       var_i1 = 4294967295u;
       var_i0 = (u32)((s32)var_i0 > (s32)var_i1);
-      if (var_i0) {goto var_B44;}
-      var_B45:;
-      var_i0 = var_l77;
-      var_i1 = var_l60;
+      if (var_i0) {goto var_B43;}
+      var_B44:;
+      var_i0 = var_l73;
+      var_i1 = var_l74;
       var_i0 += var_i1;
       var_i0 = i32_load16_u_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
       var_l15 = var_i0;
-      goto var_B43;
-      var_B44:;
+      goto var_B42;
+      var_B43:;
       var_i0 = var_l12;
       var_i1 = 784u;
       var_i0 += var_i1;
-      var_i1 = var_l65;
+      var_i1 = var_l69;
       var_i0 += var_i1;
       var_i1 = var_l31;
       i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_i0 = var_l77;
-      var_i1 = var_l60;
+      var_i0 = var_l73;
+      var_i1 = var_l74;
       var_i0 += var_i1;
       var_i1 = var_l12;
       var_i2 = 64u;
@@ -204478,18 +204438,18 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i2 <<= (var_i3 & 31);
       var_i1 += var_i2;
       var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
-      var_i2 = var_l80;
+      var_i2 = var_l72;
       var_i1 ^= var_i2;
-      var_i2 = var_l80;
+      var_i2 = var_l72;
       var_i1 -= var_i2;
       var_l15 = var_i1;
       i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_B43:;
+      var_B42:;
       var_i0 = var_l15;
       var_i1 = 65535u;
       var_i0 &= var_i1;
       var_i0 = !(var_i0);
-      if (var_i0) {goto var_B35;}
+      if (var_i0) {goto var_B34;}
       var_i0 = var_l12;
       var_i1 = 528u;
       var_i0 += var_i1;
@@ -204503,11 +204463,11 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 = 1u;
       var_i0 += var_i1;
       var_p1 = var_i0;
-      var_B35:;
-      var_i0 = var_l23;
+      var_B34:;
+      var_i0 = var_l68;
       var_i1 = 16u;
       var_i0 += var_i1;
-      var_l23 = var_i0;
+      var_l68 = var_i0;
       var_i0 = var_l13;
       var_i1 = 1u;
       var_i0 += var_i1;
@@ -204515,35 +204475,35 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 = var_l13;
       var_i1 = var_l21;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L33;}
+      if (var_i0) {goto var_L32;}
     var_i0 = 1u;
     var_l31 = var_i0;
     var_i0 = var_l41;
     var_l32 = var_i0;
-    var_i0 = var_l51;
+    var_i0 = var_l50;
     var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-    var_l79 = var_f0;
     var_l67 = var_f0;
+    var_l75 = var_f0;
     var_i0 = var_p1;
     var_i1 = 2u;
     var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
-    if (var_i0) {goto var_B54;}
-    var_f0 = var_l79;
+    if (var_i0) {goto var_B53;}
+    var_f0 = var_l67;
     var_i1 = var_l35;
     var_i1 = i32_load8_s_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_f1 = (f32)(s32)(var_i1);
-    var_l78 = var_f1;
+    var_l79 = var_f1;
     var_f0 += var_f1;
     var_l16 = var_f0;
     var_i0 = 1u;
     var_l31 = var_i0;
-    var_i0 = var_l56;
+    var_i0 = var_l55;
     var_l15 = var_i0;
-    var_i0 = var_l52;
+    var_i0 = var_l51;
     var_l30 = var_i0;
-    var_f0 = var_l79;
-    var_l67 = var_f0;
-    var_L55: 
+    var_f0 = var_l67;
+    var_l75 = var_f0;
+    var_L54: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -204555,7 +204515,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
         var_0x5F_f = var_i0;
       }
-      var_f0 = var_l79;
+      var_f0 = var_l67;
       var_i1 = var_l12;
       var_i2 = 1296u;
       var_i1 += var_i2;
@@ -204575,17 +204535,17 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 += var_i2;
       var_f1 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
       var_f0 -= var_f1;
-      var_l64 = var_f0;
-      var_f1 = var_l78;
+      var_l76 = var_f0;
+      var_f1 = var_l79;
       var_f0 += var_f1;
-      var_f1 = var_l64;
+      var_f1 = var_l76;
       var_i2 = var_l17;
       var_i3 = var_l21;
       var_i2 = (u32)((s32)var_i2 < (s32)var_i3);
       var_f0 = var_i2 ? var_f0 : var_f1;
-      var_l63 = var_f0;
+      var_l66 = var_f0;
       var_f1 = var_l16;
-      var_f2 = var_l63;
+      var_f2 = var_l66;
       var_f3 = var_l16;
       var_i2 = var_f2 < var_f3;
       var_l28 = var_i2;
@@ -204596,11 +204556,11 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i2 = var_l28;
       var_i0 = var_i2 ? var_i0 : var_i1;
       var_l30 = var_i0;
-      var_f0 = var_l64;
-      var_f1 = var_l67;
+      var_f0 = var_l76;
+      var_f1 = var_l75;
       var_i2 = var_l28;
       var_f0 = var_i2 ? var_f0 : var_f1;
-      var_l67 = var_f0;
+      var_l75 = var_f0;
       var_i0 = var_l15;
       var_i1 = 4u;
       var_i0 += var_i1;
@@ -204611,7 +204571,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 += var_i2;
       var_l31 = var_i1;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L55;}
+      if (var_i0) {goto var_L54;}
     var_i0 = var_p1;
     var_l17 = var_i0;
     var_i0 = var_l30;
@@ -204619,7 +204579,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = var_p1;
     var_i1 = 1u;
     var_i0 &= var_i1;
-    if (var_i0) {goto var_B57;}
+    if (var_i0) {goto var_B56;}
     var_i0 = var_l12;
     var_i1 = 528u;
     var_i0 += var_i1;
@@ -204634,8 +204594,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l15 = var_i0;
     var_i1 = var_l30;
     var_i0 = var_i0 == var_i1;
-    if (var_i0) {goto var_B58;}
-    var_i0 = var_l77;
+    if (var_i0) {goto var_B57;}
+    var_i0 = var_l73;
     var_i1 = 1112224u;
     var_i2 = var_l15;
     var_i3 = 2u;
@@ -204649,8 +204609,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
     var_i0 = var_l30;
     var_l15 = var_i0;
-    goto var_B57;
-    var_B58:;
+    goto var_B56;
+    var_B57:;
     var_i0 = var_l12;
     var_i1 = 784u;
     var_i0 += var_i1;
@@ -204660,12 +204620,12 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 += var_i1;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_l15 = var_i0;
-    var_B57:;
+    var_B56:;
     var_i0 = var_l30;
     var_i1 = var_l21;
     var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
     var_i1 = var_l30;
-    var_i2 = var_l52;
+    var_i2 = var_l51;
     var_i1 = var_i1 == var_i2;
     var_l31 = var_i1;
     var_i0 += var_i1;
@@ -204673,18 +204633,18 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = var_p1;
     var_i1 = 2u;
     var_i0 = var_i0 == var_i1;
-    if (var_i0) {goto var_B54;}
+    if (var_i0) {goto var_B53;}
     var_i0 = var_l17;
     var_i1 = 2u;
     var_i0 += var_i1;
     var_l28 = var_i0;
-    var_i0 = var_l55;
+    var_i0 = var_l54;
     var_i1 = var_l17;
     var_i2 = 2u;
     var_i1 <<= (var_i2 & 31);
     var_i0 += var_i1;
     var_l17 = var_i0;
-    var_L59: 
+    var_L58: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -204703,7 +204663,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l30 = var_i0;
       var_i1 = var_l15;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_B62;}
+      if (var_i0) {goto var_B61;}
       var_i0 = var_l12;
       var_i1 = 784u;
       var_i0 += var_i1;
@@ -204713,9 +204673,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 += var_i1;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
       var_l15 = var_i0;
-      goto var_B61;
-      var_B62:;
-      var_i0 = var_l77;
+      goto var_B60;
+      var_B61:;
+      var_i0 = var_l73;
       var_i1 = 1112224u;
       var_i2 = var_l30;
       var_i3 = 2u;
@@ -204727,14 +204687,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 += var_i1;
       var_i1 = 0u;
       i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      var_B61:;
+      var_B60:;
       var_i0 = var_l17;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
       var_l30 = var_i0;
       var_i1 = var_l15;
       var_i0 = var_i0 == var_i1;
-      if (var_i0) {goto var_B64;}
-      var_i0 = var_l77;
+      if (var_i0) {goto var_B63;}
+      var_i0 = var_l73;
       var_i1 = 1112224u;
       var_i2 = var_l30;
       var_i3 = 2u;
@@ -204746,8 +204706,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 += var_i1;
       var_i1 = 0u;
       i32_store16_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
-      goto var_B63;
-      var_B64:;
+      goto var_B62;
+      var_B63:;
       var_i0 = var_l12;
       var_i1 = 784u;
       var_i0 += var_i1;
@@ -204757,7 +204717,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 += var_i1;
       var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
       var_l15 = var_i0;
-      var_B63:;
+      var_B62:;
       var_i0 = var_l17;
       var_i1 = 4294967288u;
       var_i0 += var_i1;
@@ -204768,20 +204728,20 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l28 = var_i0;
       var_i1 = 3u;
       var_i0 = (u32)((s32)var_i0 > (s32)var_i1);
-      if (var_i0) {goto var_L59;}
-    var_B54:;
+      if (var_i0) {goto var_L58;}
+    var_B53:;
     var_i0 = var_l39;
     var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 32u);
     var_p2 = var_i0;
-    if (var_i0) {goto var_B66;}
-    var_i0 = var_l58;
+    if (var_i0) {goto var_B65;}
+    var_i0 = var_l61;
     var_i1 = 1u;
     var_i0 += var_i1;
     var_l29 = var_i0;
-    goto var_B65;
-    var_B66:;
+    goto var_B64;
+    var_B65:;
     var_i0 = var_l24;
-    var_i1 = var_l58;
+    var_i1 = var_l61;
     var_i2 = 1u;
     var_i1 += var_i2;
     var_l29 = var_i1;
@@ -204794,9 +204754,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = var_l27;
     var_i1 = var_l15;
     var_i0 += var_i1;
-    var_f1 = var_l79;
+    var_f1 = var_l67;
     var_i2 = var_l27;
-    var_i3 = var_l58;
+    var_i3 = var_l61;
     var_i4 = 2u;
     var_i3 <<= (var_i4 & 31);
     var_l17 = var_i3;
@@ -204806,7 +204766,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_f1 += var_f2;
     f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
     var_i0 = var_l31;
-    if (var_i0) {goto var_B65;}
+    if (var_i0) {goto var_B64;}
     var_i0 = var_l26;
     var_i1 = var_l15;
     var_i0 += var_i1;
@@ -204816,7 +204776,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 += var_i1;
     var_l34 = var_i0;
     var_f0 = 9.99999968e+37;
-    var_l64 = var_f0;
+    var_l76 = var_f0;
     var_i0 = 0u;
     var_l31 = var_i0;
     var_i0 = var_l24;
@@ -204825,9 +204785,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l17 = var_i0;
     var_i0 = var_l26;
     var_l28 = var_i0;
-    var_i0 = var_l58;
+    var_i0 = var_l61;
     var_l30 = var_i0;
-    var_L67: 
+    var_L66: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -204844,8 +204804,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l32 = var_i0;
       var_i1 = 2u;
       var_i0 = var_i0 == var_i1;
-      if (var_i0) {goto var_B69;}
-      var_f0 = var_l67;
+      if (var_i0) {goto var_B68;}
+      var_f0 = var_l75;
       var_i1 = var_p0;
       var_f1 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
       var_f0 += var_f1;
@@ -204872,10 +204832,10 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_f1 = (f32)(s32)(var_i1);
       var_f0 += var_f1;
       var_l16 = var_f0;
-      var_f1 = var_l64;
+      var_f1 = var_l76;
       var_i0 = var_f0 < var_f1;
       var_i0 = !(var_i0);
-      if (var_i0) {goto var_B69;}
+      if (var_i0) {goto var_B68;}
       var_i0 = var_l33;
       var_f1 = var_l16;
       f32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_f1);
@@ -204883,8 +204843,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 = var_l31;
       i32_store_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0), var_i1);
       var_f0 = var_l16;
-      var_l64 = var_f0;
-      var_B69:;
+      var_l76 = var_f0;
+      var_B68:;
       var_i0 = var_l15;
       var_i1 = 4u;
       var_i0 += var_i1;
@@ -204907,16 +204867,16 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l30 = var_i0;
       var_i1 = 4294967295u;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L67;}
-    var_B65:;
-    var_i0 = var_l58;
+      if (var_i0) {goto var_L66;}
+    var_B64:;
+    var_i0 = var_l61;
     var_i1 = 1u;
     var_i0 += var_i1;
-    var_l58 = var_i0;
-    var_i0 = var_l59;
+    var_l61 = var_i0;
+    var_i0 = var_l62;
     var_i1 = 128u;
     var_i0 += var_i1;
-    var_l59 = var_i0;
+    var_l62 = var_i0;
     var_i0 = var_l29;
     var_i1 = var_p5;
     var_i0 = var_i0 != var_i1;
@@ -204924,7 +204884,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_B14:;
   var_i0 = var_p2;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B70;}
+  if (var_i0) {goto var_B69;}
   var_i0 = var_l27;
   var_i1 = var_p5;
   var_i2 = 2u;
@@ -204941,7 +204901,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_l28 = var_i0;
   var_i0 = var_p5;
   var_l31 = var_i0;
-  var_L71: 
+  var_L70: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -204960,7 +204920,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l30 = var_i0;
     var_i1 = 2u;
     var_i0 = var_i0 == var_i1;
-    if (var_i0) {goto var_B73;}
+    if (var_i0) {goto var_B72;}
     var_i0 = var_l32;
     var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
     var_f1 = 0.0f;
@@ -204986,9 +204946,9 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 += var_i2;
     var_f1 = (f32)(s32)(var_i1);
     var_f0 += var_f1;
-    var_l64 = var_f0;
+    var_l76 = var_f0;
     var_f1 = var_l16;
-    var_f2 = var_l64;
+    var_f2 = var_l76;
     var_f3 = var_l16;
     var_i2 = var_f2 < var_f3;
     var_l30 = var_i2;
@@ -204999,7 +204959,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i2 = var_l30;
     var_i0 = var_i2 ? var_i0 : var_i1;
     var_l31 = var_i0;
-    var_B73:;
+    var_B72:;
     var_i0 = var_l15;
     var_i1 = 4u;
     var_i0 += var_i1;
@@ -205014,14 +204974,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l17 = var_i0;
     var_i1 = 4294967295u;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_L71;}
+    if (var_i0) {goto var_L70;}
   var_i0 = var_p5;
   var_i1 = 4294967295u;
   var_i0 += var_i1;
   var_l30 = var_i0;
   var_i1 = 0u;
   var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
-  if (var_i0) {goto var_B74;}
+  if (var_i0) {goto var_B73;}
   var_i0 = var_l21;
   var_i1 = 1u;
   var_i0 += var_i1;
@@ -205048,7 +205008,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i1 = 4u;
   var_i0 = var_i0 < var_i1;
   var_p0 = var_i0;
-  var_L75: 
+  var_L74: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -205063,12 +205023,12 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = var_l30;
     var_i1 = var_l31;
     var_i0 = (u32)((s32)var_i0 >= (s32)var_i1);
-    if (var_i0) {goto var_B78;}
+    if (var_i0) {goto var_B77;}
     var_i0 = var_l30;
     var_l17 = var_i0;
-    goto var_B77;
-    var_B78:;
-    var_L79: 
+    goto var_B76;
+    var_B77:;
+    var_L78: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -205089,12 +205049,12 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i0 = var_l22;
       var_l15 = var_i0;
       var_i0 = var_p0;
-      if (var_i0) {goto var_B82;}
+      if (var_i0) {goto var_B81;}
       var_i0 = var_l32;
       var_l28 = var_i0;
       var_i0 = var_l29;
       var_l15 = var_i0;
-      var_L83: 
+      var_L82: 
         var_i0 = var_0x5F_f;
         var_i1 = 1u;
         var_i0 -= var_i1;
@@ -205152,14 +205112,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i1 = 4294967292u;
         var_i0 += var_i1;
         var_l28 = var_i0;
-        if (var_i0) {goto var_L83;}
+        if (var_i0) {goto var_L82;}
       var_i0 = var_p2;
       var_l15 = var_i0;
       var_i0 = var_l34;
       var_i1 = var_l32;
       var_i0 = var_i0 == var_i1;
-      if (var_i0) {goto var_B81;}
-      var_B82:;
+      if (var_i0) {goto var_B80;}
+      var_B81:;
       var_i0 = var_l33;
       var_i1 = var_l15;
       var_i0 -= var_i1;
@@ -205170,7 +205130,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_i1 <<= (var_i2 & 31);
       var_i0 += var_i1;
       var_l15 = var_i0;
-      var_L85: 
+      var_L84: 
         var_i0 = var_0x5F_f;
         var_i1 = 1u;
         var_i0 -= var_i1;
@@ -205198,8 +205158,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
         var_i1 = 4294967295u;
         var_i0 += var_i1;
         var_l28 = var_i0;
-        if (var_i0) {goto var_L85;}
-      var_B81:;
+        if (var_i0) {goto var_L84;}
+      var_B80:;
       var_i0 = var_l30;
       var_i1 = var_l31;
       var_i0 = (u32)((s32)var_i0 > (s32)var_i1);
@@ -205210,8 +205170,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l17 = var_i0;
       var_l30 = var_i0;
       var_i0 = var_l15;
-      if (var_i0) {goto var_L79;}
-    var_B77:;
+      if (var_i0) {goto var_L78;}
+    var_B76:;
     var_i0 = var_l25;
     var_i1 = var_l17;
     var_i2 = 2u;
@@ -205225,8 +205185,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l30 = var_i0;
     var_i1 = 4294967295u;
     var_i0 = (u32)((s32)var_i0 > (s32)var_i1);
-    if (var_i0) {goto var_L75;}
-  var_B74:;
+    if (var_i0) {goto var_L74;}
+  var_B73:;
   var_i0 = var_l27;
   var_i1 = var_0x5F_f;
   instance->w2c_0x5F_fuel = var_i1;
@@ -205255,14 +205215,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   wasm_rt_local_memory_size = (instance->w2c_env_memory)->size;
   var_i0 = instance->w2c_0x5F_fuel;
   var_0x5F_f = var_i0;
-  var_B70:;
+  var_B69:;
   var_i0 = var_l39;
   var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 52u);
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B87;}
+  if (var_i0) {goto var_B86;}
   var_i0 = var_p5;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B87;}
+  if (var_i0) {goto var_B86;}
   var_i0 = var_p7;
   var_i1 = 8u;
   var_i0 += var_i1;
@@ -205293,7 +205253,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_l33 = var_i0;
   var_i0 = var_p3;
   var_l31 = var_i0;
-  var_L88: 
+  var_L87: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -205308,14 +205268,14 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = 1u;
     var_l17 = var_i0;
     var_i0 = var_l34;
-    if (var_i0) {goto var_B90;}
+    if (var_i0) {goto var_B89;}
     var_i0 = 0u;
     var_l15 = var_i0;
     var_i0 = var_p2;
     var_l17 = var_i0;
     var_i0 = var_l29;
     var_l28 = var_i0;
-    var_L91: 
+    var_L90: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -205368,10 +205328,10 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l15 = var_i0;
       var_i1 = 124u;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L91;}
+      if (var_i0) {goto var_L90;}
     var_i0 = 63u;
     var_l17 = var_i0;
-    var_B90:;
+    var_B89:;
     var_i0 = var_l17;
     var_i1 = 1u;
     var_i0 <<= (var_i1 & 31);
@@ -205387,7 +205347,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 = var_l28;
     var_i0 += var_i1;
     var_l28 = var_i0;
-    var_L93: 
+    var_L92: 
       var_i0 = var_0x5F_f;
       var_i1 = 1u;
       var_i0 -= var_i1;
@@ -205440,7 +205400,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
       var_l15 = var_i0;
       var_i1 = 128u;
       var_i0 = var_i0 != var_i1;
-      if (var_i0) {goto var_L93;}
+      if (var_i0) {goto var_L92;}
     var_i0 = var_l31;
     var_i1 = 128u;
     var_i0 += var_i1;
@@ -205463,8 +205423,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_l33 = var_i0;
     var_i1 = var_p5;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_L88;}
-  var_B87:;
+    if (var_i0) {goto var_L87;}
+  var_B86:;
   var_i0 = var_l39;
   var_i0 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 28u);
   var_i0 = !(var_i0);
@@ -205502,7 +205462,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_l28 = var_i0;
   var_i0 = 1u;
   var_l17 = var_i0;
-  var_L95: 
+  var_L94: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -205521,21 +205481,21 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 = var_l30;
     var_i0 += var_i1;
     var_f0 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0));
-    var_l64 = var_f0;
+    var_l76 = var_f0;
     var_i1 = var_l15;
     var_i1 = i32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
     var_i2 = var_l30;
     var_i1 += var_i2;
     var_f1 = f32_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i1));
-    var_l67 = var_f1;
+    var_l75 = var_f1;
     var_f2 = var_l16;
-    var_f3 = var_l67;
+    var_f3 = var_l75;
     var_f4 = var_l16;
     var_i3 = var_f3 < var_f4;
     var_l31 = var_i3;
     var_f1 = var_i3 ? var_f1 : var_f2;
     var_l16 = var_f1;
-    var_f2 = var_l64;
+    var_f2 = var_l76;
     var_f3 = var_l16;
     var_i2 = var_f2 < var_f3;
     var_l32 = var_i2;
@@ -205563,10 +205523,10 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i0 = var_p0;
     var_i1 = var_l33;
     var_i0 = var_i0 != var_i1;
-    if (var_i0) {goto var_L95;}
+    if (var_i0) {goto var_L94;}
   var_i0 = var_l29;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B97;}
+  if (var_i0) {goto var_B96;}
   var_i0 = var_l17;
   var_i1 = var_l28;
   var_i2 = var_l15;
@@ -205580,19 +205540,19 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i2 = var_f2 < var_f3;
   var_i0 = var_i2 ? var_i0 : var_i1;
   var_l28 = var_i0;
-  var_B97:;
+  var_B96:;
   var_i0 = var_l34;
   var_i1 = 0u;
   var_i0 = (u32)((s32)var_i0 < (s32)var_i1);
-  if (var_i0) {goto var_B98;}
+  if (var_i0) {goto var_B97;}
   var_i0 = var_p5;
   var_i1 = 1u;
   var_i0 &= var_i1;
-  if (var_i0) {goto var_B100;}
+  if (var_i0) {goto var_B99;}
   var_i0 = var_l34;
   var_l30 = var_i0;
-  goto var_B99;
-  var_B100:;
+  goto var_B98;
+  var_B99:;
   var_i0 = var_p3;
   var_i1 = var_l34;
   var_i2 = 7u;
@@ -205629,10 +205589,10 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i1 = 4294967294u;
   var_i0 += var_i1;
   var_l30 = var_i0;
-  var_B99:;
+  var_B98:;
   var_i0 = var_l34;
   var_i0 = !(var_i0);
-  if (var_i0) {goto var_B98;}
+  if (var_i0) {goto var_B97;}
   var_i0 = var_l30;
   var_i1 = 1u;
   var_i0 <<= (var_i1 & 31);
@@ -205653,7 +205613,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i1 = 4294967168u;
   var_i0 += var_i1;
   var_l30 = var_i0;
-  var_L101: 
+  var_L100: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -205733,8 +205693,8 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 = 4294967294u;
     var_i0 += var_i1;
     var_l31 = var_i0;
-    if (var_i0) {goto var_L101;}
-  var_B98:;
+    if (var_i0) {goto var_L100;}
+  var_B97:;
   var_i0 = var_p9;
   var_i1 = var_p3;
   var_i2 = var_l34;
@@ -205755,7 +205715,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
   var_i1 = 384u;
   var_i0 += var_i1;
   var_l28 = var_i0;
-  var_L103: 
+  var_L102: 
     var_i0 = var_0x5F_f;
     var_i1 = 1u;
     var_i0 -= var_i1;
@@ -205807,7 +205767,7 @@ void w2c_image_quantize_trellis(w2c_image* instance, u32 var_p0, u32 var_p1, u32
     var_i1 = 4294967295u;
     var_i0 += var_i1;
     var_l18 = var_i0;
-    if (var_i0) {goto var_L103;}
+    if (var_i0) {goto var_L102;}
   var_B2:;
   var_i0 = var_l12;
   var_i1 = 1808u;
