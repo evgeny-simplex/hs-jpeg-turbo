@@ -40,7 +40,9 @@ extra-source-files:
     cbits/wasm2c/simde/wasm/*.h
     guest/*.c
     guest/*.h
+    guest/mozjpeg/*.patch
     guest/stb/*.h
+    guest/stb/*.patch
 
 source-repository head
   type: git
