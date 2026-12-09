@@ -1,6 +1,9 @@
 name: mozjpeg forward DCT overflow
 
 on:
+  push:
+    branches:
+      - ep/mozjpeg-fdct-overflow
   workflow_dispatch:
 
 defaults:
