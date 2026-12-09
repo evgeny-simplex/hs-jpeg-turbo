@@ -20,6 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - platform: Linux x86-64, Ubuntu 22.04
+            os: ubuntu-22.04
+          - platform: Linux aarch64, Ubuntu 22.04
+            os: ubuntu-22.04-arm
           - platform: Linux x86-64
             os: ubuntu-24.04
           - platform: Linux aarch64
@@ -46,7 +50,7 @@ jobs:
       - name: Time each module
         env:
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
-        run: bash .github/scripts/sandbox-steps.sh "$RUNNER_TEMP/steps" 957f961 356c4ee 4abb0cc
+        run: bash .github/scripts/sandbox-steps.sh "$RUNNER_TEMP/steps" e436fe7
 
       - uses: actions/upload-artifact@v4
         if: always()
