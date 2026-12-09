@@ -70,7 +70,7 @@ build() {
   fi
   pick "$work/build/$name" cjpeg
   pick "$work/build/$name" djpeg
-  cc -O2 -I "$work/build/$name" -I "$src" "$here/repro.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/repro"
+  cc -O2 -I "$work/build/$name" -I "$src" -I "$src/src" "$here/repro.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/repro"
   if [ "$simd" = 1 ]; then
     cc -O2 "$here/dctcheck.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/dctcheck"
   fi
