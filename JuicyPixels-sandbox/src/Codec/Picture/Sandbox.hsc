@@ -9,6 +9,8 @@ module Codec.Picture.Sandbox
   , bmpFromDib
   , Input(..)
   , handleInput
+  , readImageHeader
+  , readImageHeaderFrom
   , decodeImage
   , decodeImageFrom
   , Playback(..)
@@ -170,6 +172,20 @@ data Counted = Counted
   { decoded :: Either String (ImageHeader, DynamicImage, Metadata)
   , iterations :: Word64
   }
+
+readImageHeader :: Limits -> ByteString -> IO (Either String ImageHeader)
+readImageHeader limits = headerSource limits . Bytes
+
+readImageHeaderFrom :: Limits -> Input -> IO (Either String ImageHeader)
+readImageHeaderFrom limits = headerSource limits . Reader
+
+headerSource :: Limits -> Source -> IO (Either String ImageHeader)
+headerSource limits source =
+  withSource source \open -> withLimits limits defaultBudget \l ->
+    with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
+      bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
+        session <- peek sessionPtr
+        runExceptT $ checkStatus session status >> ExceptT (readHeader header)
 
 decodeImage :: DecodeOptions -> ByteString -> IO (Either String (ImageHeader, DynamicImage, Metadata))
 decodeImage options input = decoded <$> decodeImageCounted defaultBudget options input

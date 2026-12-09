@@ -1112,6 +1112,11 @@ unit_readerSameAsBytes = do
   forM_ inputs \(name, input) -> do
     readCalls <- newIORef (0 :: Int)
     let reader = (bytesInput input) {inputRead = \offset p n -> modifyIORef' readCalls (+ 1) >> inputRead (bytesInput input) offset p n}
+    decodedHeader <- fmap (\(header, _, _) -> header) <$> decodeImage (options defaultLimits Right) input
+    headerFromBytes <- readImageHeader defaultLimits input
+    headerFromReader <- readImageHeaderFrom defaultLimits reader
+    assertEqual (name <> " header") decodedHeader headerFromBytes
+    assertEqual (name <> " header from a reader") headerFromBytes headerFromReader
     forM_ [Right, half] \size -> do
       fromBytes <- fmap described <$> decodeImage (options defaultLimits size) input
       fromReader <- fmap described <$> decodeImageFrom (options defaultLimits size) reader
