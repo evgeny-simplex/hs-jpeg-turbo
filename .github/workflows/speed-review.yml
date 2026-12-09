@@ -131,6 +131,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
+      - name: Show the CPU, and run armv7 programs in qemu where the CPU has no 32-bit mode
+        if: runner.os == 'Linux'
+        env:
+          ARMV7: ${{ matrix.size }}
+        run: |
+          lscpu
+          if [ -n "$ARMV7" ] && ! lscpu | grep -q '32-bit'; then
+            sudo apt-get install -y qemu-user-static binfmt-support
+            echo "armv7 programs run in qemu-user-static, as the CPU has no 32-bit mode" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Prepare pictures with the committed module and with the unpatched native code, and compare the outputs
         env:
           PLATFORM: ${{ matrix.platform }}

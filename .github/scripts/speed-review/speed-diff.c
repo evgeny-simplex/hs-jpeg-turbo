@@ -905,6 +905,21 @@ int main(int argc, char **argv)
 
       encode_case(&c);
     }
+  } else if (argc >= 3 && !strcmp(argv[1], "list")) {
+    FILE *in = fopen(argv[2], "r");
+    unsigned long index;
+
+    if (!in) {
+      perror(argv[2]);
+      return 1;
+    }
+    load_photos(argc, argv, 3);
+    while (fscanf(in, "%lu", &index) == 1) {
+      const Case c = case_of((uint32_t)index);
+
+      encode_case(&c);
+    }
+    fclose(in);
   } else if (argc >= 2 && !strcmp(argv[1], "large")) {
     load_photos(argc, argv, 2);
     encode_large();
@@ -926,7 +941,7 @@ int main(int argc, char **argv)
     return transforms((uint32_t)strtoul(argv[2], NULL, 10)) | colour_failure;
 #endif
   } else {
-    fprintf(stderr, "usage: %s encode START COUNT PHOTO... | large PHOTO... | images DIR START COUNT PHOTO... | input INDEX FILE PHOTO... | "
+    fprintf(stderr, "usage: %s encode START COUNT PHOTO... | list FILE PHOTO... | large PHOTO... | images DIR START COUNT PHOTO... | input INDEX FILE PHOTO... | "
                     "ppm JPEG PPM | units BLOCKS\n",
             argv[0]);
     return 2;

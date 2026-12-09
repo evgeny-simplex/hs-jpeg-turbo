@@ -223,7 +223,35 @@ neon() {
   done
   echo "### Neon functions of master's native aarch64 build against the C code" | tee -a "$summary"
   "$work/native-neon" units 2000000 | tee -a "$summary" || true
+  neon_functions
   exit $failed
+}
+
+neon_functions() {
+  local neon=$jpeg/mozjpeg/simd/arm/aarch64/jsimd.c function source objects=$root/$work/neon-obj
+  local functions=(rgb_ycc h2v2_downsample h2v1_downsample convsamp fdct_islow quantize huff_encode_one_block encode_mcu_AC_first_prepare
+    encode_mcu_AC_refine_prepare)
+  diff "$work/out/native-ref.txt" "$work/out/native-neon.txt" | awk '/^>/ { print $2 }' > "$work/out/neon-cases"
+  if [ ! -s "$work/out/neon-cases" ]; then
+    return
+  fi
+  mkdir -p "$objects"
+  for source in $(mozjpeg_sources $jpeg/mozjpeg) $(sed -n '/if arch(aarch64)/,/if arch(arm)/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p" | grep -vx "$neon") \
+    $jpeg/encode.c $here/speed-diff.c; do
+    ${CC:-gcc} -O2 -ffp-contract=off -DNEON_INTRINSICS -DSPEED_DIFF_UNITS -DBMP_SUPPORTED -DPPM_SUPPORTED -I $jpeg -I $jpeg/mozjpeg -c "$source" \
+      -o "$objects/$(basename "${source%.c}").o"
+  done
+  "$work/native-ref" list "$work/out/neon-cases" $(photo_arguments "") > "$work/out/neon-ref.cases"
+  echo "### Master's Neon encoder with one Neon function at a time replaced by the C code, on the $(wc -l < "$work/out/neon-cases") differing encodes" | tee -a "$summary"
+  for function in "${functions[@]}"; do
+    mkdir -p "$work/neon-$function"
+    ${CC:-gcc} -O2 -ffp-contract=off -DNEON_INTRINSICS -Djsimd_can_$function=speed_diff_replaced -I $jpeg -I $jpeg/mozjpeg -c $neon \
+      -o "$work/neon-$function/jsimd.o"
+    printf 'int jsimd_can_%s(void)\n{\n  return 0;\n}\n' "$function" > "$work/neon-$function/stub.c"
+    ${CC:-gcc} -O2 "$objects"/*.o "$work/neon-$function/jsimd.o" "$work/neon-$function/stub.c" -lm -o "$work/neon-$function/speed-diff"
+    "$work/neon-$function/speed-diff" list "$work/out/neon-cases" $(photo_arguments "") > "$work/out/neon-$function.cases"
+    echo "- without the Neon $function: $(diff "$work/out/neon-ref.cases" "$work/out/neon-$function.cases" | grep -c '^>' || true) of $(wc -l < "$work/out/neon-cases") encodes still differ from the C code" | tee -a "$summary"
+  done
 }
 
 bench_build() {
