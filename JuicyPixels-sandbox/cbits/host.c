@@ -417,13 +417,18 @@ static int trapped(sandbox *session)
 }
 
 #ifdef _WIN32
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 static struct {
   SRWLOCK lock;
-  CONDITION_VARIABLE changed;
+  HANDLE changed;
+  HANDLE timer;
   sandbox *armed;
   uint64_t wake_ns;
   int started;
-} watchdog = {SRWLOCK_INIT, CONDITION_VARIABLE_INIT, NULL, UINT64_MAX, 0};
+} watchdog = {SRWLOCK_INIT, NULL, NULL, NULL, UINT64_MAX, 0};
 
 static INIT_ONCE watchdog_once = INIT_ONCE_STATIC_INIT;
 
@@ -439,14 +444,28 @@ static void unlock_watchdog(void)
 
 static void wake_watchdog(void)
 {
-  WakeConditionVariable(&watchdog.changed);
+  SetEvent(watchdog.changed);
 }
 
 static void wait_until(uint64_t ns)
 {
+  const HANDLE events[2] = {watchdog.changed, watchdog.timer};
   const uint64_t now = sandbox_now_ns(), ms = ns <= now ? 0 : (ns - now) / 1000000u + 1;
+  LARGE_INTEGER due;
 
-  SleepConditionVariableSRW(&watchdog.changed, &watchdog.lock, ns == UINT64_MAX ? INFINITE : ms < INFINITE ? (DWORD)ms : INFINITE - 1, 0);
+  if (ns != UINT64_MAX && ns <= now)
+    return;
+  unlock_watchdog();
+  if (ns == UINT64_MAX) {
+    WaitForSingleObject(watchdog.changed, INFINITE);
+  } else {
+    due.QuadPart = -(LONGLONG)((ns - now + 99) / 100);
+    if (SetWaitableTimer(watchdog.timer, &due, 0, NULL, NULL, FALSE))
+      WaitForMultipleObjects(2, events, FALSE, INFINITE);
+    else
+      WaitForSingleObject(watchdog.changed, ms < INFINITE ? (DWORD)ms : INFINITE - 1);
+  }
+  lock_watchdog();
 }
 
 static void interrupt(sandbox *session)
@@ -494,7 +513,12 @@ static BOOL CALLBACK start_watchdog(PINIT_ONCE once, PVOID parameter, PVOID *con
   (void)once;
   (void)parameter;
   (void)context;
-  if (AddVectoredExceptionHandler(1, deadline_exception) && (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
+  watchdog.changed = CreateEventW(NULL, FALSE, FALSE, NULL);
+  watchdog.timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  if (!watchdog.timer)
+    watchdog.timer = CreateWaitableTimerW(NULL, FALSE, NULL);
+  if (watchdog.changed && watchdog.timer && AddVectoredExceptionHandler(1, deadline_exception) &&
+      (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
     CloseHandle(thread);
     watchdog.started = 1;
   }
