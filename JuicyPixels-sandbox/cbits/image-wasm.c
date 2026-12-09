@@ -455631,7 +455631,7 @@ u32 w2c_image_EstimateStripByteCounts(w2c_image* instance, u32 var_p0, u32 var_p
   goto var_B9;
   var_B11:;
   var_i0 = var_l10;
-  var_j0 = i64_load_default32(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 4294967288u);
+  var_j0 = i64_load(wasm_rt_local_memory_base, wasm_rt_local_memory_size, instance->w2c_env_memory, (u64)(var_i0) + 4294967288u);
   var_l6 = var_j0;
   var_i0 = 4294967295u;
   var_p1 = var_i0;
