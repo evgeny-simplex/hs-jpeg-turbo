@@ -61,7 +61,7 @@ pick() {
 }
 
 build() {
-  local name=$1 src=$2 simd=$3 log=$work/build-$1.log
+  local name=$1 src=$2 simd=$3 log=$work/build-$1.log library
   if ! cmake -S "$src" -B "$work/build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=0 -DENABLE_SHARED=0 \
     -DENABLE_STATIC=1 -DWITH_SIMD=$simd -DWITH_TURBOJPEG=0 -DPNG_SUPPORTED=0 > "$log" 2>&1 ||
     ! cmake --build "$work/build/$name" --parallel "$jobs" >> "$log" 2>&1; then
@@ -70,9 +70,10 @@ build() {
   fi
   pick "$work/build/$name" cjpeg
   pick "$work/build/$name" djpeg
-  cc -O2 -I "$work/build/$name" -I "$src" -I "$src/src" "$here/repro.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/repro"
+  library=$(find "$work/build/$name" -name libjpeg.a | head -n 1)
+  cc -O2 -I "$work/build/$name" -I "$work/build/$name/src" -I "$src" -I "$src/src" "$here/repro.c" "$library" -lm -o "$work/build/$name/repro"
   if [ "$simd" = 1 ]; then
-    cc -O2 "$here/dctcheck.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/dctcheck"
+    cc -O2 "$here/dctcheck.c" "$library" -lm -o "$work/build/$name/dctcheck"
   fi
   say "- built $name with WITH_SIMD=$simd: $(grep -m1 -i 'SIMD extensions' "$log" || echo 'no SIMD message')"
 }
