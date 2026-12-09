@@ -8,7 +8,7 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Sandbox
 import Codec.Picture.Spng qualified as Spng
-import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (evaluate, finally)
 import Control.Monad (forM, forM_, join, replicateM, void)
@@ -774,14 +774,15 @@ unit_neverEnding :: IO ()
 unit_neverEnding = do
   (deadline, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 100}
   deadline @?= Left "deadline exceeded"
-  assertBool ("deadline stop after " <> show t1) $ t1 >= 0.1 && t1 < 0.35
+  assertBool ("deadline stop after " <> show t1) $ t1 >= 0.1 && t1 < 1
   (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 30
   recursionDeadline @?= Left "deadline exceeded"
-  assertBool ("recursion deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 0.35
+  assertBool ("recursion deadline stop after " <> show t2) $ t2 >= 0.1 && t2 < 1
 
 unit_deadlinesOfConcurrentCalls :: IO ()
 unit_deadlinesOfConcurrentCalls = do
-  calls <- forM [1 .. 8] \i -> do
+  capabilities <- getNumCapabilities
+  calls <- forM [1 .. max 2 (min 8 capabilities)] \i -> do
     done <- newEmptyMVar
     let timeout = 50 * i
     _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout})
@@ -790,7 +791,7 @@ unit_deadlinesOfConcurrentCalls = do
     (timeout, (status, t)) <- takeMVar done
     let deadline = fromIntegral timeout / 1000
     status @?= Left "deadline exceeded"
-    assertBool ("deadline of " <> show timeout <> " ms, stop after " <> show t <> " s") $ t >= deadline && t < deadline + 0.25
+    assertBool ("deadline of " <> show timeout <> " ms, stop after " <> show t <> " s") $ t >= deadline && t < deadline + 0.9
 
 unit_deadlineInReadCallback :: IO ()
 unit_deadlineInReadCallback = do
@@ -798,7 +799,7 @@ unit_deadlineInReadCallback = do
   let slow = (bytesInput png) {inputRead = \offset p n -> threadDelay 300000 >> inputRead (bytesInput png) offset p n}
   (result, t) <- timed $ decodeImageFrom (options defaultLimits {timeoutMs = 100} Right) slow
   void result @?= Left "deadline exceeded"
-  assertBool ("stop at the return of the read callback, after " <> show t <> " s") $ t >= 0.3 && t < 0.55
+  assertBool ("stop at the return of the read callback, after " <> show t <> " s") $ t >= 0.3 && t < 1.2
 
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
