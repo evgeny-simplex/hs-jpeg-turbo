@@ -620460,7 +620460,7 @@ u32 w2c_image_reads_scanlines(w2c_image* instance, u32 var_p0) {
   var_i0 = 1u;
   var_i1 = var_l3;
   var_i0 <<= (var_i1 & 31);
-  var_i1 = 318u;
+  var_i1 = 302u;
   var_i0 &= var_i1;
   if (var_i0) {goto var_B3;}
   goto var_B1;
