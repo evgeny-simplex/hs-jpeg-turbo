@@ -1,0 +1,68 @@
+name: mozjpeg forward DCT fix
+
+on:
+  push:
+    branches:
+      - ep/mozjpeg-fdct-fix
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86-64
+            os: ubuntu-24.04
+            packages: nasm
+          - platform: i386
+            os: ubuntu-24.04
+            packages: nasm gcc-multilib
+          - platform: aarch64
+            os: ubuntu-24.04-arm
+          - platform: aarch64-gas
+            os: ubuntu-24.04-arm
+          - platform: armv7
+            os: ubuntu-24.04-arm
+            packages: gcc-arm-linux-gnueabihf
+          - platform: ppc64le
+            os: ubuntu-24.04
+            packages: gcc-powerpc64le-linux-gnu qemu-user-static
+          - platform: mips64el
+            os: ubuntu-24.04
+            packages: gcc-mips64el-linux-gnuabi64 qemu-user-static
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the compilers and emulators
+        if: matrix.packages
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $PACKAGES
+
+      - name: Show the CPU, and run armv7 programs in qemu where the CPU has no 32-bit mode
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          lscpu
+          if [ "$PLATFORM" = armv7 ] && ! lscpu | grep -q '32-bit'; then
+            sudo apt-get install -y qemu-user-static binfmt-support
+          fi
+
+      - name: Build mozjpeg master with the new test, with the fix, and without SIMD, and compare their outputs and tests
+        run: bash .github/scripts/mozjpeg-report/fix.sh ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mozjpeg-fix-${{ matrix.platform }}
+          path: dist-newstyle/mozjpeg-fix/out

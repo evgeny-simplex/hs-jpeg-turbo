@@ -1,0 +1,38 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a2a09da2..7386994a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1756,6 +1756,22 @@ foreach(libtype ${TEST_LIBTYPES})
+     set_tests_properties(example-${sample_bits}bit-${libtype}-decompress-cmp
+       PROPERTIES DEPENDS example-${sample_bits}bit-${libtype}-decompress)
+ 
++    if(sample_bits EQUAL 8)
++      add_test(NAME ${cjpeg}-${libtype}-dering
++        COMMAND cjpeg${suffix} -outfile ${testout}_dering.jpg
++          ${TESTIMAGES}/dering.ppm)
++      add_test(NAME ${cjpeg}-${libtype}-dering-nosimd
++        COMMAND cjpeg${suffix} -outfile ${testout}_dering_nosimd.jpg
++          ${TESTIMAGES}/dering.ppm)
++      set_tests_properties(${cjpeg}-${libtype}-dering-nosimd PROPERTIES
++        ENVIRONMENT JSIMD_FORCENONE=1)
++      add_test(NAME ${cjpeg}-${libtype}-dering-cmp
++        COMMAND ${CMAKE_COMMAND} -E compare_files ${testout}_dering.jpg
++          ${testout}_dering_nosimd.jpg)
++      set_tests_properties(${cjpeg}-${libtype}-dering-cmp PROPERTIES
++        DEPENDS "${cjpeg}-${libtype}-dering;${cjpeg}-${libtype}-dering-nosimd")
++    endif()
++
+   endforeach()
+ 
+ endforeach()
+diff --git a/testimages/dering.ppm b/testimages/dering.ppm
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3a6c273543a7a841c5cec18e4fc200c9047e706
+GIT binary patch
+literal 396
+zcmWGA<1#c;u;4N>HRbyM|33p502yd(hzKT074;B9FiA8w!0p0Ri6#YcCz>FpE^3*N
+R87y!SxEs*yf-68~008Dz!9V~2
+
+literal 0
+HcmV?d00001
+

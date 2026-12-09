@@ -1,0 +1,473 @@
+diff --git a/simd/arm/aarch64/jsimd_neon.S b/simd/arm/aarch64/jsimd_neon.S
+index 738a4f06..1f009269 100644
+--- a/simd/arm/aarch64/jsimd_neon.S
++++ b/simd/arm/aarch64/jsimd_neon.S
+@@ -1714,16 +1714,20 @@ asm_function jsimd_fdct_islow_neon
+     add             v10.8h, v25.8h, v26.8h  /* tmp11 = tmp1 + tmp2; */
+     sub             v11.8h, v25.8h, v26.8h  /* tmp12 = tmp1 - tmp2; */
+ 
+-    add             v16.8h, v8.8h, v10.8h  /* tmp10 + tmp11 */
+-    sub             v20.8h, v8.8h, v10.8h  /* tmp10 - tmp11 */
+-
+-    add             v18.8h, v11.8h, v9.8h  /* tmp12 + tmp13 */
+-
+-    srshr           v16.8h, v16.8h, #PASS1_BITS  /* dataptr[0] = (DCTELEM)DESCALE(tmp10 + tmp11, PASS1_BITS); */
+-    srshr           v20.8h, v20.8h, #PASS1_BITS  /* dataptr[4] = (DCTELEM)DESCALE(tmp10 - tmp11, PASS1_BITS); */
+-
+-    smull2          v24.4s, v18.8h, XFIX_P_0_541  /* z1 hi = MULTIPLY(tmp12 + tmp13, XFIX_P_0_541); */
+-    smull           v18.4s, v18.4h, XFIX_P_0_541  /* z1 lo = MULTIPLY(tmp12 + tmp13, XFIX_P_0_541); */
++    saddl           v16.4s, v8.4h, v10.4h   /* tmp10 + tmp11 lo */
++    saddl2          v26.4s, v8.8h, v10.8h   /* tmp10 + tmp11 hi */
++    ssubl           v20.4s, v8.4h, v10.4h   /* tmp10 - tmp11 lo */
++    ssubl2          v27.4s, v8.8h, v10.8h   /* tmp10 - tmp11 hi */
++
++    rshrn           v16.4h, v16.4s, #PASS1_BITS
++    rshrn           v20.4h, v20.4s, #PASS1_BITS
++    rshrn2          v16.8h, v26.4s, #PASS1_BITS  /* dataptr[0] = (DCTELEM)DESCALE(tmp10 + tmp11, PASS1_BITS); */
++    rshrn2          v20.8h, v27.4s, #PASS1_BITS  /* dataptr[4] = (DCTELEM)DESCALE(tmp10 - tmp11, PASS1_BITS); */
++
++    smull2          v24.4s, v11.8h, XFIX_P_0_541
++    smull           v18.4s, v11.4h, XFIX_P_0_541
++    smlal2          v24.4s, v9.8h, XFIX_P_0_541   /* z1 hi = MULTIPLY(tmp12 + tmp13, XFIX_P_0_541); */
++    smlal           v18.4s, v9.4h, XFIX_P_0_541   /* z1 lo = MULTIPLY(tmp12 + tmp13, XFIX_P_0_541); */
+     mov             v22.16b, v18.16b
+     mov             v25.16b, v24.16b
+ 
+diff --git a/simd/arm/jfdctint-neon.c b/simd/arm/jfdctint-neon.c
+index ccfc07b1..2fe69ea9 100644
+--- a/simd/arm/jfdctint-neon.c
++++ b/simd/arm/jfdctint-neon.c
+@@ -274,12 +274,19 @@ void jsimd_fdct_islow_neon(DCTELEM *data)
+   tmp11 = vaddq_s16(tmp1, tmp2);
+   tmp12 = vsubq_s16(tmp1, tmp2);
+ 
+-  row0 = vrshrq_n_s16(vaddq_s16(tmp10, tmp11), PASS1_BITS);
+-  row4 = vrshrq_n_s16(vsubq_s16(tmp10, tmp11), PASS1_BITS);
+-
+-  tmp12_add_tmp13 = vaddq_s16(tmp12, tmp13);
+-  z1_l = vmull_lane_s16(vget_low_s16(tmp12_add_tmp13), consts.val[0], 2);
+-  z1_h = vmull_lane_s16(vget_high_s16(tmp12_add_tmp13), consts.val[0], 2);
++  int32x4_t row0_l = vaddl_s16(vget_low_s16(tmp10), vget_low_s16(tmp11));
++  int32x4_t row0_h = vaddl_s16(vget_high_s16(tmp10), vget_high_s16(tmp11));
++  int32x4_t row4_l = vsubl_s16(vget_low_s16(tmp10), vget_low_s16(tmp11));
++  int32x4_t row4_h = vsubl_s16(vget_high_s16(tmp10), vget_high_s16(tmp11));
++  row0 = vcombine_s16(vrshrn_n_s32(row0_l, PASS1_BITS),
++                      vrshrn_n_s32(row0_h, PASS1_BITS));
++  row4 = vcombine_s16(vrshrn_n_s32(row4_l, PASS1_BITS),
++                      vrshrn_n_s32(row4_h, PASS1_BITS));
++
++  z1_l = vmull_lane_s16(vget_low_s16(tmp12), consts.val[0], 2);
++  z1_h = vmull_lane_s16(vget_high_s16(tmp12), consts.val[0], 2);
++  z1_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp13), consts.val[0], 2);
++  z1_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp13), consts.val[0], 2);
+ 
+   int32x4_t row2_scaled_l =
+     vmlal_lane_s16(z1_l, vget_low_s16(tmp13), consts.val[0], 3);
+diff --git a/simd/i386/jfdctint-avx2.asm b/simd/i386/jfdctint-avx2.asm
+index 05ea8654..dff49c34 100644
+--- a/simd/i386/jfdctint-avx2.asm
++++ b/simd/i386/jfdctint-avx2.asm
+@@ -118,12 +118,21 @@ F_3_072 equ DESCALE(3299298341, 30 - CONST_BITS)  ; FIX(3.072711026)
+ 
+     vperm2i128  %7, %1, %1, 0x01        ; %7=tmp11_10
+     vpsignw     %1, %1, [GOTOFF(ebx, PW_1_NEG1)]  ; %1=tmp10_neg11
+-    vpaddw      %7, %7, %1              ; %7=(tmp10+tmp11)_(tmp10-tmp11)
+ %if %9 == 1
++    vpaddw      %7, %7, %1              ; %7=(tmp10+tmp11)_(tmp10-tmp11)
+     vpsllw      %1, %7, PASS1_BITS      ; %1=data0_4
+ %else
+-    vpaddw      %7, %7, [GOTOFF(ebx, PW_DESCALE_P2X)]
+-    vpsraw      %1, %7, PASS1_BITS      ; %1=data0_4
++    vpunpcklwd  %2, %7, %1
++    vpunpckhwd  %3, %7, %1
++    vpmaddwd    %2, %2, [GOTOFF(ebx, PW_1_1)]  ; %2=data0_4L
++    vpmaddwd    %3, %3, [GOTOFF(ebx, PW_1_1)]  ; %3=data0_4H
++
++    vpaddd      %2, %2, [GOTOFF(ebx, PD_DESCALE_P2X)]
++    vpaddd      %3, %3, [GOTOFF(ebx, PD_DESCALE_P2X)]
++    vpsrad      %2, %2, PASS1_BITS
++    vpsrad      %3, %3, PASS1_BITS
++
++    vpackssdw   %1, %2, %3              ; %1=data0_4
+ %endif
+ 
+     ; (Original)
+@@ -234,7 +243,8 @@ PW_F050_MF256_F060_MF089   times 4  dw  (F_3_072 - F_2_562), -F_2_562
+                            times 4  dw  (F_1_501 - F_0_899), -F_0_899
+ PD_DESCALE_P1              times 8  dd  1 << (DESCALE_P1 - 1)
+ PD_DESCALE_P2              times 8  dd  1 << (DESCALE_P2 - 1)
+-PW_DESCALE_P2X             times 16 dw  1 << (PASS1_BITS - 1)
++PD_DESCALE_P2X             times 8  dd  1 << (PASS1_BITS - 1)
++PW_1_1                     times 16 dw  1
+ PW_1_NEG1                  times 8  dw  1
+                            times 8  dw -1
+ 
+diff --git a/simd/i386/jfdctint-mmx.asm b/simd/i386/jfdctint-mmx.asm
+index 7d4c61cd..503f5955 100644
+--- a/simd/i386/jfdctint-mmx.asm
++++ b/simd/i386/jfdctint-mmx.asm
+@@ -72,9 +72,11 @@ PW_MF060_MF089 times 2 dw  (F_0_298 - F_0_899), -F_0_899
+ PW_MF089_F060  times 2 dw -F_0_899, (F_1_501 - F_0_899)
+ PW_MF050_MF256 times 2 dw  (F_2_053 - F_2_562), -F_2_562
+ PW_MF256_F050  times 2 dw -F_2_562, (F_3_072 - F_2_562)
++PW_1_1         times 2 dw  1,  1
++PW_1_NEG1      times 2 dw  1, -1
+ PD_DESCALE_P1  times 2 dd  1 << (DESCALE_P1 - 1)
+ PD_DESCALE_P2  times 2 dd  1 << (DESCALE_P2 - 1)
+-PW_DESCALE_P2X times 4 dw  1 << (PASS1_BITS - 1)
++PD_DESCALE_P2X times 2 dd  1 << (PASS1_BITS - 1)
+ 
+     ALIGNZ      32
+ 
+@@ -437,17 +439,31 @@ EXTN(jsimd_fdct_islow_mmx):
+     psubw       mm1, mm7                ; mm1=tmp13
+     psubw       mm6, mm4                ; mm6=tmp12
+ 
++    movq        mm4, mm5                ; mm5=tmp10
+     movq        mm7, mm5
+-    paddw       mm5, mm0                ; mm5=tmp10+tmp11
+-    psubw       mm7, mm0                ; mm7=tmp10-tmp11
+-
+-    paddw       mm5, [GOTOFF(ebx,PW_DESCALE_P2X)]
+-    paddw       mm7, [GOTOFF(ebx,PW_DESCALE_P2X)]
+-    psraw       mm5, PASS1_BITS         ; mm5=data0
+-    psraw       mm7, PASS1_BITS         ; mm7=data4
+-
+-    movq        MMWORD [MMBLOCK(0,0,edx,SIZEOF_DCTELEM)], mm5
+-    movq        MMWORD [MMBLOCK(4,0,edx,SIZEOF_DCTELEM)], mm7
++    punpcklwd   mm4, mm0                ; mm0=tmp11
++    punpckhwd   mm7, mm0
++    movq        mm5, mm4
++    movq        mm0, mm7
++    pmaddwd     mm4, [GOTOFF(ebx,PW_1_1)]     ; mm4=data0L
++    pmaddwd     mm7, [GOTOFF(ebx,PW_1_1)]     ; mm7=data0H
++    pmaddwd     mm5, [GOTOFF(ebx,PW_1_NEG1)]  ; mm5=data4L
++    pmaddwd     mm0, [GOTOFF(ebx,PW_1_NEG1)]  ; mm0=data4H
++
++    paddd       mm4, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    paddd       mm7, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    psrad       mm4, PASS1_BITS
++    psrad       mm7, PASS1_BITS
++    paddd       mm5, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    paddd       mm0, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    psrad       mm5, PASS1_BITS
++    psrad       mm0, PASS1_BITS
++
++    packssdw    mm4, mm7                ; mm4=data0
++    packssdw    mm5, mm0                ; mm5=data4
++
++    movq        MMWORD [MMBLOCK(0,0,edx,SIZEOF_DCTELEM)], mm4
++    movq        MMWORD [MMBLOCK(4,0,edx,SIZEOF_DCTELEM)], mm5
+ 
+     ; (Original)
+     ; z1 = (tmp12 + tmp13) * 0.541196100;
+diff --git a/simd/i386/jfdctint-sse2.asm b/simd/i386/jfdctint-sse2.asm
+index 7ed5c950..0e401ab0 100644
+--- a/simd/i386/jfdctint-sse2.asm
++++ b/simd/i386/jfdctint-sse2.asm
+@@ -72,9 +72,11 @@ PW_MF060_MF089 times 4 dw  (F_0_298 - F_0_899), -F_0_899
+ PW_MF089_F060  times 4 dw -F_0_899, (F_1_501 - F_0_899)
+ PW_MF050_MF256 times 4 dw  (F_2_053 - F_2_562), -F_2_562
+ PW_MF256_F050  times 4 dw -F_2_562, (F_3_072 - F_2_562)
++PW_1_1         times 4 dw  1,  1
++PW_1_NEG1      times 4 dw  1, -1
+ PD_DESCALE_P1  times 4 dd  1 << (DESCALE_P1 - 1)
+ PD_DESCALE_P2  times 4 dd  1 << (DESCALE_P2 - 1)
+-PW_DESCALE_P2X times 8 dw  1 << (PASS1_BITS - 1)
++PD_DESCALE_P2X times 4 dd  1 << (PASS1_BITS - 1)
+ 
+     ALIGNZ      32
+ 
+@@ -456,17 +458,31 @@ EXTN(jsimd_fdct_islow_sse2):
+     psubw       xmm1, xmm5              ; xmm1=tmp13
+     psubw       xmm6, xmm4              ; xmm6=tmp12
+ 
++    movdqa      xmm4, xmm7              ; xmm7=tmp10
+     movdqa      xmm5, xmm7
+-    paddw       xmm7, xmm2              ; xmm7=tmp10+tmp11
+-    psubw       xmm5, xmm2              ; xmm5=tmp10-tmp11
+-
+-    paddw       xmm7, [GOTOFF(ebx,PW_DESCALE_P2X)]
+-    paddw       xmm5, [GOTOFF(ebx,PW_DESCALE_P2X)]
+-    psraw       xmm7, PASS1_BITS        ; xmm7=data0
+-    psraw       xmm5, PASS1_BITS        ; xmm5=data4
+-
+-    movdqa      XMMWORD [XMMBLOCK(0,0,edx,SIZEOF_DCTELEM)], xmm7
+-    movdqa      XMMWORD [XMMBLOCK(4,0,edx,SIZEOF_DCTELEM)], xmm5
++    punpcklwd   xmm4, xmm2              ; xmm2=tmp11
++    punpckhwd   xmm5, xmm2
++    movdqa      xmm7, xmm4
++    movdqa      xmm2, xmm5
++    pmaddwd     xmm4, [GOTOFF(ebx,PW_1_1)]     ; xmm4=data0L
++    pmaddwd     xmm5, [GOTOFF(ebx,PW_1_1)]     ; xmm5=data0H
++    pmaddwd     xmm7, [GOTOFF(ebx,PW_1_NEG1)]  ; xmm7=data4L
++    pmaddwd     xmm2, [GOTOFF(ebx,PW_1_NEG1)]  ; xmm2=data4H
++
++    paddd       xmm4, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    paddd       xmm5, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    psrad       xmm4, PASS1_BITS
++    psrad       xmm5, PASS1_BITS
++    paddd       xmm7, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    paddd       xmm2, [GOTOFF(ebx,PD_DESCALE_P2X)]
++    psrad       xmm7, PASS1_BITS
++    psrad       xmm2, PASS1_BITS
++
++    packssdw    xmm4, xmm5              ; xmm4=data0
++    packssdw    xmm7, xmm2              ; xmm7=data4
++
++    movdqa      XMMWORD [XMMBLOCK(0,0,edx,SIZEOF_DCTELEM)], xmm4
++    movdqa      XMMWORD [XMMBLOCK(4,0,edx,SIZEOF_DCTELEM)], xmm7
+ 
+     ; (Original)
+     ; z1 = (tmp12 + tmp13) * 0.541196100;
+diff --git a/simd/mips64/jfdctint-mmi.c b/simd/mips64/jfdctint-mmi.c
+index 7f4dfe91..8d66fd7b 100644
+--- a/simd/mips64/jfdctint-mmi.c
++++ b/simd/mips64/jfdctint-mmi.c
+@@ -60,9 +60,11 @@ enum const_index {
+   index_PW_MF089_F060,
+   index_PW_MF050_MF256,
+   index_PW_MF256_F050,
++  index_PW_1_1,
++  index_PW_1_NEG1,
+   index_PD_DESCALE_P1,
+   index_PD_DESCALE_P2,
+-  index_PW_DESCALE_P2X
++  index_PD_DESCALE_P2X
+ };
+ 
+ static uint64_t const_value[] = {
+@@ -82,10 +84,11 @@ static uint64_t const_value[] = {
+                    -FIX_2_562, (FIX_2_053 - FIX_2_562)),
+   _uint64_set_pi16((FIX_3_072 - FIX_2_562), -FIX_2_562,
+                    (FIX_3_072 - FIX_2_562), -FIX_2_562),
++  _uint64_set_pi16(1, 1, 1, 1),
++  _uint64_set_pi16(-1, 1, -1, 1),
+   _uint64_set_pi32((1 << (DESCALE_P1 - 1)), (1 << (DESCALE_P1 - 1))),
+   _uint64_set_pi32((1 << (DESCALE_P2 - 1)), (1 << (DESCALE_P2 - 1))),
+-  _uint64_set_pi16((1 << (PASS1_BITS - 1)), (1 << (PASS1_BITS - 1)),
+-                   (1 << (PASS1_BITS - 1)), (1 << (PASS1_BITS - 1)))
++  _uint64_set_pi32((1 << (PASS1_BITS - 1)), (1 << (PASS1_BITS - 1)))
+ };
+ 
+ #define PW_F130_F054    get_const_value(index_PW_F130_F054)
+@@ -96,9 +99,11 @@ static uint64_t const_value[] = {
+ #define PW_MF089_F060   get_const_value(index_PW_MF089_F060)
+ #define PW_MF050_MF256  get_const_value(index_PW_MF050_MF256)
+ #define PW_MF256_F050   get_const_value(index_PW_MF256_F050)
++#define PW_1_1          get_const_value(index_PW_1_1)
++#define PW_1_NEG1       get_const_value(index_PW_1_NEG1)
+ #define PD_DESCALE_P1   get_const_value(index_PD_DESCALE_P1)
+ #define PD_DESCALE_P2   get_const_value(index_PD_DESCALE_P2)
+-#define PW_DESCALE_P2X  get_const_value(index_PW_DESCALE_P2X)
++#define PD_DESCALE_P2X  get_const_value(index_PD_DESCALE_P2X)
+ 
+ 
+ #define DO_FDCT_COMMON(PASS) { \
+@@ -306,7 +311,7 @@ static uint64_t const_value[] = {
+   __m64 col0l, col0h, col1l, col1h, col2l, col2h, col3l, col3h; \
+   __m64 col01a, col01b, col01c, col01d, col23a, col23b, col23c, col23d; \
+   __m64 row0, row1, row2, row3, row4, row5, row6, row7; \
+-  __m64 tmp10, tmp11; \
++  __m64 tmp10, tmp11, tmp1011l, tmp1011h, out0l, out0h, out4l, out4h; \
+   \
+   col0l = _mm_load_si64((__m64 *)&dataptr[DCTSIZE * 0]);  /* (00 10 20 30) */ \
+   col1l = _mm_load_si64((__m64 *)&dataptr[DCTSIZE * 1]);  /* (01 11 21 31) */ \
+@@ -356,13 +361,26 @@ static uint64_t const_value[] = {
+   tmp11 = _mm_add_pi16(tmp1, tmp2);           /* tmp11=tmp1+tmp2 */ \
+   tmp12 = _mm_sub_pi16(tmp1, tmp2);           /* tmp12=tmp1-tmp2 */ \
+   \
+-  out0 = _mm_add_pi16(tmp10, tmp11);          /* out0=tmp10+tmp11 */ \
+-  out4 = _mm_sub_pi16(tmp10, tmp11);          /* out4=tmp10-tmp11 */ \
++  tmp1011l = _mm_unpacklo_pi16(tmp10, tmp11); \
++  tmp1011h = _mm_unpackhi_pi16(tmp10, tmp11); \
++  \
++  out0l = _mm_madd_pi16(tmp1011l, PW_1_1); \
++  out0h = _mm_madd_pi16(tmp1011h, PW_1_1); \
++  out4l = _mm_madd_pi16(tmp1011l, PW_1_NEG1); \
++  out4h = _mm_madd_pi16(tmp1011h, PW_1_NEG1); \
++  \
++  out0l = _mm_add_pi32(out0l, PD_DESCALE_P2X); \
++  out0h = _mm_add_pi32(out0h, PD_DESCALE_P2X); \
++  out0l = _mm_srai_pi32(out0l, PASS1_BITS); \
++  out0h = _mm_srai_pi32(out0h, PASS1_BITS); \
++  \
++  out4l = _mm_add_pi32(out4l, PD_DESCALE_P2X); \
++  out4h = _mm_add_pi32(out4h, PD_DESCALE_P2X); \
++  out4l = _mm_srai_pi32(out4l, PASS1_BITS); \
++  out4h = _mm_srai_pi32(out4h, PASS1_BITS); \
+   \
+-  out0 = _mm_add_pi16(out0, PW_DESCALE_P2X); \
+-  out4 = _mm_add_pi16(out4, PW_DESCALE_P2X); \
+-  out0 = _mm_srai_pi16(out0, PASS1_BITS); \
+-  out4 = _mm_srai_pi16(out4, PASS1_BITS); \
++  out0 = _mm_packs_pi32(out0l, out0h); \
++  out4 = _mm_packs_pi32(out4l, out4h); \
+   \
+   DO_FDCT_COMMON(2) \
+   \
+diff --git a/simd/powerpc/jfdctint-altivec.c b/simd/powerpc/jfdctint-altivec.c
+index 3d4f0171..4c9e410d 100644
+--- a/simd/powerpc/jfdctint-altivec.c
++++ b/simd/powerpc/jfdctint-altivec.c
+@@ -168,12 +168,21 @@
+   tmp11 = vec_add(tmp1, tmp2); \
+   tmp12 = vec_sub(tmp1, tmp2); \
+   \
+-  out0  = vec_add(tmp10, tmp11); \
+-  out0  = vec_add(out0, pw_descale_p2x); \
+-  out0  = vec_sra(out0, pass1_bits); \
+-  out4  = vec_sub(tmp10, tmp11); \
+-  out4  = vec_add(out4, pw_descale_p2x); \
+-  out4  = vec_sra(out4, pass1_bits); \
++  tmp1011l = vec_mergeh(tmp10, tmp11); \
++  tmp1011h = vec_mergel(tmp10, tmp11); \
++  \
++  out0l = vec_msums(tmp1011l, pw_1_1, pd_descale_p2x); \
++  out0h = vec_msums(tmp1011h, pw_1_1, pd_descale_p2x); \
++  out4l = vec_msums(tmp1011l, pw_1_neg1, pd_descale_p2x); \
++  out4h = vec_msums(tmp1011h, pw_1_neg1, pd_descale_p2x); \
++  \
++  out0l = vec_sra(out0l, descale_p2x); \
++  out0h = vec_sra(out0h, descale_p2x); \
++  out4l = vec_sra(out4l, descale_p2x); \
++  out4h = vec_sra(out4h, descale_p2x); \
++  \
++  out0 = vec_pack(out0l, out0h); \
++  out4 = vec_pack(out4l, out4h); \
+   \
+   DO_FDCT_COMMON(2); \
+ }
+@@ -184,12 +193,12 @@ void jsimd_fdct_islow_altivec(DCTELEM *data)
+   __vector short row0, row1, row2, row3, row4, row5, row6, row7,
+     col0, col1, col2, col3, col4, col5, col6, col7,
+     tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7, tmp10, tmp11, tmp12, tmp13,
+-    tmp47l, tmp47h, tmp56l, tmp56h, tmp1312l, tmp1312h,
++    tmp47l, tmp47h, tmp56l, tmp56h, tmp1011l, tmp1011h, tmp1312l, tmp1312h,
+     z3, z4, z34l, z34h,
+     out0, out1, out2, out3, out4, out5, out6, out7;
+   __vector int z3l, z3h, z4l, z4h,
+-    out1l, out1h, out2l, out2h, out3l, out3h, out5l, out5h, out6l, out6h,
+-    out7l, out7h;
++    out0l, out0h, out1l, out1h, out2l, out2h, out3l, out3h, out4l, out4h,
++    out5l, out5h, out6l, out6h, out7l, out7h;
+ 
+   /* Constants */
+   __vector short
+@@ -201,12 +210,15 @@ void jsimd_fdct_islow_altivec(DCTELEM *data)
+     pw_mf089_f060 = { __4X2(-F_0_899, F_1_501 - F_0_899) },
+     pw_mf050_mf256 = { __4X2(F_2_053 - F_2_562, -F_2_562) },
+     pw_mf256_f050 = { __4X2(-F_2_562, F_3_072 - F_2_562) },
+-    pw_descale_p2x = { __8X(1 << (PASS1_BITS - 1)) };
++    pw_1_1 = { __8X(1) },
++    pw_1_neg1 = { __4X2(1, -1) };
+   __vector unsigned short pass1_bits = { __8X(PASS1_BITS) };
+   __vector int pd_descale_p1 = { __4X(1 << (DESCALE_P1 - 1)) },
+-    pd_descale_p2 = { __4X(1 << (DESCALE_P2 - 1)) };
++    pd_descale_p2 = { __4X(1 << (DESCALE_P2 - 1)) },
++    pd_descale_p2x = { __4X(1 << (PASS1_BITS - 1)) };
+   __vector unsigned int descale_p1 = { __4X(DESCALE_P1) },
+-    descale_p2 = { __4X(DESCALE_P2) };
++    descale_p2 = { __4X(DESCALE_P2) },
++    descale_p2x = { __4X(PASS1_BITS) };
+ 
+   /* Pass 1: process rows */
+ 
+diff --git a/simd/x86_64/jfdctint-avx2.asm b/simd/x86_64/jfdctint-avx2.asm
+index 0c452861..59425439 100644
+--- a/simd/x86_64/jfdctint-avx2.asm
++++ b/simd/x86_64/jfdctint-avx2.asm
+@@ -118,12 +118,21 @@ F_3_072 equ DESCALE(3299298341, 30 - CONST_BITS)  ; FIX(3.072711026)
+ 
+     vperm2i128  %7, %1, %1, 0x01        ; %7=tmp11_10
+     vpsignw     %1, %1, [rel PW_1_NEG1]  ; %1=tmp10_neg11
+-    vpaddw      %7, %7, %1              ; %7=(tmp10+tmp11)_(tmp10-tmp11)
+ %if %9 == 1
++    vpaddw      %7, %7, %1              ; %7=(tmp10+tmp11)_(tmp10-tmp11)
+     vpsllw      %1, %7, PASS1_BITS      ; %1=data0_4
+ %else
+-    vpaddw      %7, %7, [rel PW_DESCALE_P2X]
+-    vpsraw      %1, %7, PASS1_BITS      ; %1=data0_4
++    vpunpcklwd  %2, %7, %1
++    vpunpckhwd  %3, %7, %1
++    vpmaddwd    %2, %2, [rel PW_1_1]    ; %2=data0_4L
++    vpmaddwd    %3, %3, [rel PW_1_1]    ; %3=data0_4H
++
++    vpaddd      %2, %2, [rel PD_DESCALE_P2X]
++    vpaddd      %3, %3, [rel PD_DESCALE_P2X]
++    vpsrad      %2, %2, PASS1_BITS
++    vpsrad      %3, %3, PASS1_BITS
++
++    vpackssdw   %1, %2, %3              ; %1=data0_4
+ %endif
+ 
+     ; (Original)
+@@ -234,7 +243,8 @@ PW_F050_MF256_F060_MF089   times 4  dw  (F_3_072 - F_2_562), -F_2_562
+                            times 4  dw  (F_1_501 - F_0_899), -F_0_899
+ PD_DESCALE_P1              times 8  dd  1 << (DESCALE_P1 - 1)
+ PD_DESCALE_P2              times 8  dd  1 << (DESCALE_P2 - 1)
+-PW_DESCALE_P2X             times 16 dw  1 << (PASS1_BITS - 1)
++PD_DESCALE_P2X             times 8  dd  1 << (PASS1_BITS - 1)
++PW_1_1                     times 16 dw  1
+ PW_1_NEG1                  times 8  dw  1
+                            times 8  dw -1
+ 
+diff --git a/simd/x86_64/jfdctint-sse2.asm b/simd/x86_64/jfdctint-sse2.asm
+index 3a6be020..1ff9ecc5 100644
+--- a/simd/x86_64/jfdctint-sse2.asm
++++ b/simd/x86_64/jfdctint-sse2.asm
+@@ -73,9 +73,11 @@ PW_MF060_MF089 times 4 dw  (F_0_298 - F_0_899), -F_0_899
+ PW_MF089_F060  times 4 dw -F_0_899, (F_1_501 - F_0_899)
+ PW_MF050_MF256 times 4 dw  (F_2_053 - F_2_562), -F_2_562
+ PW_MF256_F050  times 4 dw -F_2_562, (F_3_072 - F_2_562)
++PW_1_1         times 4 dw  1,  1
++PW_1_NEG1      times 4 dw  1, -1
+ PD_DESCALE_P1  times 4 dd  1 << (DESCALE_P1 - 1)
+ PD_DESCALE_P2  times 4 dd  1 << (DESCALE_P2 - 1)
+-PW_DESCALE_P2X times 8 dw  1 << (PASS1_BITS - 1)
++PD_DESCALE_P2X times 4 dd  1 << (PASS1_BITS - 1)
+ 
+     ALIGNZ      32
+ 
+@@ -448,17 +450,31 @@ EXTN(jsimd_fdct_islow_sse2):
+     psubw       xmm1, xmm5              ; xmm1=tmp13
+     psubw       xmm6, xmm4              ; xmm6=tmp12
+ 
++    movdqa      xmm4, xmm7              ; xmm7=tmp10
+     movdqa      xmm5, xmm7
+-    paddw       xmm7, xmm2              ; xmm7=tmp10+tmp11
+-    psubw       xmm5, xmm2              ; xmm5=tmp10-tmp11
+-
+-    paddw       xmm7, [rel PW_DESCALE_P2X]
+-    paddw       xmm5, [rel PW_DESCALE_P2X]
+-    psraw       xmm7, PASS1_BITS        ; xmm7=data0
+-    psraw       xmm5, PASS1_BITS        ; xmm5=data4
+-
+-    movdqa      XMMWORD [XMMBLOCK(0,0,rdx,SIZEOF_DCTELEM)], xmm7
+-    movdqa      XMMWORD [XMMBLOCK(4,0,rdx,SIZEOF_DCTELEM)], xmm5
++    punpcklwd   xmm4, xmm2              ; xmm2=tmp11
++    punpckhwd   xmm5, xmm2
++    movdqa      xmm7, xmm4
++    movdqa      xmm2, xmm5
++    pmaddwd     xmm4, [rel PW_1_1]      ; xmm4=data0L
++    pmaddwd     xmm5, [rel PW_1_1]      ; xmm5=data0H
++    pmaddwd     xmm7, [rel PW_1_NEG1]   ; xmm7=data4L
++    pmaddwd     xmm2, [rel PW_1_NEG1]   ; xmm2=data4H
++
++    paddd       xmm4, [rel PD_DESCALE_P2X]
++    paddd       xmm5, [rel PD_DESCALE_P2X]
++    psrad       xmm4, PASS1_BITS
++    psrad       xmm5, PASS1_BITS
++    paddd       xmm7, [rel PD_DESCALE_P2X]
++    paddd       xmm2, [rel PD_DESCALE_P2X]
++    psrad       xmm7, PASS1_BITS
++    psrad       xmm2, PASS1_BITS
++
++    packssdw    xmm4, xmm5              ; xmm4=data0
++    packssdw    xmm7, xmm2              ; xmm7=data4
++
++    movdqa      XMMWORD [XMMBLOCK(0,0,rdx,SIZEOF_DCTELEM)], xmm4
++    movdqa      XMMWORD [XMMBLOCK(4,0,rdx,SIZEOF_DCTELEM)], xmm7
+ 
+     ; (Original)
+     ; z1 = (tmp12 + tmp13) * 0.541196100;

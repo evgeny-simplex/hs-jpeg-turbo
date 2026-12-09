@@ -79,12 +79,12 @@ int main(void)
 {
   short block[64], simd[64], c[64];
   size_t p;
-  int white, i, first, shown, high;
+  int white, i, first, shown, high, failed = 0;
   long blocks, differing;
 
   if (!jsimd_can_fdct_islow()) {
     printf("this build has no SIMD forward DCT\n");
-    return 0;
+    return 2;
   }
   for (p = 0; p < sizeof(patterns) / sizeof(patterns[0]); p++) {
     first = 0;
@@ -99,6 +99,7 @@ int main(void)
       printf(" SIMD equals C for white levels 127 to 158\n");
       continue;
     }
+    failed = 1;
     printf(" SIMD differs from C from white level %d (sample %d); at that level, coefficient (row, column) C -> SIMD:", first, first + 128);
     for (i = 0, shown = 0; i < 64 && shown < 6; i++)
       if (simd[i] != c[i]) {
@@ -114,7 +115,16 @@ int main(void)
         block[i] = (short)(below(4) ? 127 + (int)below((uint32_t)(high - 126)) : -128 + (int)below((uint32_t)(high + 129)));
       differing += differences(block, simd, c) != 0;
     }
+    failed |= differing != 0;
     printf("random blocks with samples in [-128, %d], most at or above 127: %ld of %ld differ\n", high, differing, blocks);
   }
-  return 0;
+  differing = 0;
+  for (blocks = 0; blocks < 4000000; blocks++) {
+    for (i = 0; i < 64; i++)
+      block[i] = (short)(-128 + (int)below(256));
+    differing += differences(block, simd, c) != 0;
+  }
+  failed |= differing != 0;
+  printf("random blocks with samples uniform in [-128, 127]: %ld of %ld differ\n", differing, blocks);
+  return failed;
 }
