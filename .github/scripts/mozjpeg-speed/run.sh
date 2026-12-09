@@ -234,6 +234,7 @@ corpus
 case $command in
   timing)
     timing
+    unit_tests
     ;;
   identity)
     inputs
