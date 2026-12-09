@@ -1,0 +1,54 @@
+name: profile
+
+on:
+  push:
+    branches:
+      - ep/sandbox-profile-speed
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  steps:
+    name: the module built by clang and gcc on one runner, ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64, Ubuntu 22.04
+            os: ubuntu-22.04
+          - platform: Linux aarch64, Ubuntu 22.04
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48107589698
+          github-token: ${{ github.token }}
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Time the module built by each compiler
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: bash .github/scripts/sandbox-steps.sh "$RUNNER_TEMP/steps" 3
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: steps-${{ matrix.os }}
+          path: ${{ runner.temp }}/steps
