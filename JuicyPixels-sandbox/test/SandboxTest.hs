@@ -1202,6 +1202,16 @@ unit_preparedMemory = do
     mb <- least input box 1 512
     putStrLn $ name <> ", " <> show box <> ": prepared within " <> show mb <> " MiB of sandbox memory"
 
+unit_sharedDecodeWithinMemory :: IO ()
+unit_sharedDecodeWithinMemory = do
+  progressive <- sampledJpeg (3, 2, 2) True $ photo (4032, 3024)
+  let shared mb = prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels (FittedWithin 2000) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) progressive
+  within <- shared 48
+  roomy <- shared 256
+  assertBool "prepared within 48 MiB at half the size" $ either (const False) (all isRight) within
+  assertBool "prepared within 256 MiB" $ either (const False) (all isRight) roomy
+  assertBool "decoded at the full size within 256 MiB" $ within /= roomy
+
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
 pngDir = "../JuicyPixels-spng/cbits/libspng/tests/images"

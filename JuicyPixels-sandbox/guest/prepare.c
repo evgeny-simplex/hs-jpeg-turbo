@@ -18,6 +18,8 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #define SHARPEN_TAPS 5
 #define SHARPEN_RADIUS 2
 #define SHARPEN_AMOUNT 0.5
+#define DECODE_RESERVE (3u << 20)
+#define FIT_BYTES 9
 
 static const char *const does_not_fit = "image does not fit";
 
@@ -102,24 +104,49 @@ static int64_t dct_scaled(int64_t side, int64_t scale)
   return (side + scale - 1) / scale;
 }
 
-const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, int fitted, uint32_t memory_mb, uint32_t *decode_width,
-                         uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height)
+static int64_t covering_scale(int64_t width, int64_t height, Size size)
+{
+  int64_t scale = 1;
+
+  while (scale < 8 && dct_scaled(width, scale * 2) >= size.width && dct_scaled(height, scale * 2) >= size.height)
+    scale *= 2;
+  return scale;
+}
+
+static int decodes_within(int64_t width, int64_t height, Size size, const DecodeMemory *memory, uint32_t memory_mb)
+{
+  const uint64_t pixel_bytes = channels(memory->layout) + (memory->layout == LAYOUT_RGB8 || memory->layout == LAYOUT_RGBA8 ? 0 : 3),
+                 decoded = (uint64_t)width * height * pixel_bytes, resized = (uint64_t)size.width * size.height, fit = resized * FIT_BYTES;
+
+  return memory->held + resized * pixel_bytes + (decoded > fit ? decoded : fit) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
+}
+
+const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
+                         uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height)
 {
   int halvings;
-  Size size;
+  Size size, decoded;
   int64_t scale = 1;
 
   if (fitted) {
     size = fitted_size(width, height, max_side);
-    while (scale < 8 && dct_scaled(width, scale * 2) >= size.width && dct_scaled(height, scale * 2) >= size.height)
-      scale *= 2;
+    decoded = fitted_size(width, height, 2 * (int64_t)max_side);
+    if (format == FORMAT_JPEG) {
+      scale = covering_scale(width, height, decoded);
+      while (scale < covering_scale(width, height, size) && !decodes_within(dct_scaled(width, scale), dct_scaled(height, scale), size, memory, memory_mb))
+        scale *= 2;
+    } else if (!decodes_within(decoded.width, decoded.height, size, memory, memory_mb)) {
+      decoded = size;
+    }
   } else if (format == FORMAT_PNG && (uint64_t)width * height * 16 <= (uint64_t)memory_mb << 20) {
     size.width = width;
     size.height = height;
+    decoded = size;
   } else if (!display_size(width, height, max_side, &halvings, &size)) {
     return does_not_fit;
   } else {
     scale = (int64_t)1 << (halvings < 3 ? halvings : 3);
+    decoded = size;
   }
   *display_width = (uint32_t)size.width;
   *display_height = (uint32_t)size.height;
@@ -127,8 +154,8 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint3
     *decode_width = (uint32_t)dct_scaled(width, scale);
     *decode_height = (uint32_t)dct_scaled(height, scale);
   } else {
-    *decode_width = *display_width;
-    *decode_height = *display_height;
+    *decode_width = (uint32_t)decoded.width;
+    *decode_height = (uint32_t)decoded.height;
   }
   return NULL;
 }
@@ -192,31 +219,32 @@ static int resize(const uint8_t *input, Size from, uint8_t *output, Size to, int
                              alpha, flags, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, filter, filter, STBIR_COLORSPACE_LINEAR, NULL, 0, 0, 1, 1);
 }
 
-static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *height, uint32_t display_width, uint32_t display_height)
+static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *height, uint32_t display_width, uint32_t display_height, stbir_filter filter)
 {
   const Size from = {*width, *height}, to = {display_width, display_height};
-  uint8_t *rgb, *output;
+  const int alpha = image->layout == LAYOUT_RGBA8, n = alpha ? 4 : 3;
+  uint8_t *pixels, *output;
   int resized;
 
   if (*width == display_width && *height == display_height)
     return NULL;
-  if (!(rgb = image->layout == LAYOUT_RGB8 ? image->pixels : to_rgb(image, *width, *height)))
+  if (!(pixels = image->layout == LAYOUT_RGB8 || alpha ? image->pixels : to_rgb(image, *width, *height)))
     return "out of memory";
-  if (!(output = malloc((size_t)display_width * display_height * 3 + 1))) {
-    if (rgb != image->pixels)
-      free(rgb);
+  if (!(output = malloc((size_t)display_width * display_height * n + 1))) {
+    if (pixels != image->pixels)
+      free(pixels);
     return "out of memory";
   }
-  resized = resize(rgb, from, output, to, 3, STBIR_ALPHA_CHANNEL_NONE, 0, STBIR_FILTER_DEFAULT);
-  if (rgb != image->pixels)
-    free(rgb);
+  resized = resize(pixels, from, output, to, n, alpha ? 3 : STBIR_ALPHA_CHANNEL_NONE, 0, filter);
+  if (pixels != image->pixels)
+    free(pixels);
   if (!resized) {
     free(output);
     return "Codec.Picture.STBIR.resize returned an error";
   }
   free(image->pixels);
   image->pixels = output;
-  image->layout = LAYOUT_RGB8;
+  image->layout = alpha ? LAYOUT_RGBA8 : LAYOUT_RGB8;
   *width = display_width;
   *height = display_height;
   return NULL;
@@ -850,8 +878,8 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   return NULL;
 }
 
-const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, uint32_t count,
-                          const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
+                          uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
 {
   size_t n;
   int orientation, p3;
@@ -861,7 +889,7 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 
   if (!channels(image->layout))
     return "unsupported pixel layout";
-  if ((error = resize_to_size(image, &width, &height, display_width, display_height)))
+  if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
   orientation = exif_orientation(image->exif, image->exif_size);
   n = channels(image->layout);

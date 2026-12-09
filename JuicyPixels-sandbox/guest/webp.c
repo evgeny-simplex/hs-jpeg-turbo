@@ -42,7 +42,21 @@ static const char *open_demuxer(const uint8_t *data, size_t size, WebPDemuxer **
   return NULL;
 }
 
-const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops)
+static uint64_t held_bytes(const WebPDemuxer *demux, uint32_t width, uint32_t height)
+{
+  WebPIterator iter;
+  WebPBitstreamFeatures features;
+  int bytes = 4;
+
+  if (WebPDemuxGetFrame(demux, 1, &iter)) {
+    if (WebPGetFeatures(iter.fragment.bytes, iter.fragment.size, &features) == VP8_STATUS_OK && features.format == 1)
+      bytes = features.has_alpha;
+    WebPDemuxReleaseIterator(&iter);
+  }
+  return (uint64_t)width * height * bytes;
+}
+
+const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, DecodeMemory *memory)
 {
   WebPDemuxer *demux;
   const char *error = open_demuxer(data, size, &demux, width, height);
@@ -50,6 +64,8 @@ const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint3
   if (!error) {
     *frames = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT);
     *loops = WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG ? WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT) : 1;
+    memory->held = held_bytes(demux, *width, *height);
+    memory->layout = LAYOUT_RGBA8;
   }
   WebPDemuxDelete(demux);
   return error;

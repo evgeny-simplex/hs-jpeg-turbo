@@ -151,7 +151,20 @@ static const char *read_header(Decoder *d, int require_image)
   return NULL;
 }
 
-const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height)
+static uint64_t coefficient_bytes(j_decompress_ptr cinfo)
+{
+  const jpeg_component_info *c;
+  uint64_t bytes = 0;
+  int i;
+
+  if (!cinfo->inputctl->has_multiple_scans)
+    return 0;
+  for (i = 0, c = cinfo->comp_info; i < cinfo->num_components; i++, c++)
+    bytes += (uint64_t)jround_up(c->width_in_blocks, c->h_samp_factor) * jround_up(c->height_in_blocks, c->v_samp_factor) * sizeof(JBLOCK);
+  return bytes;
+}
+
+const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory)
 {
   Decoder *d = calloc(1, sizeof(Decoder));
   const char *error;
@@ -167,6 +180,12 @@ const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height)
   error = read_header(d, FALSE);
   *width = d->cinfo.image_width;
   *height = d->cinfo.image_height;
+  if (!error) {
+    memory->held = coefficient_bytes(&d->cinfo);
+    memory->layout = d->cinfo.jpeg_color_space == JCS_GRAYSCALE                                      ? LAYOUT_Y8
+                     : d->cinfo.jpeg_color_space == JCS_CMYK || d->cinfo.jpeg_color_space == JCS_YCCK ? LAYOUT_CMYK8
+                                                                                                      : LAYOUT_RGB8;
+  }
   close_decoder(d);
   return error;
 }

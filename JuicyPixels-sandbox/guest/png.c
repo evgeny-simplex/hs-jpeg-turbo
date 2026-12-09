@@ -38,7 +38,7 @@ static const char *open_decoder(Stream *stream, spng_ctx **ctx, struct spng_ihdr
   return NULL;
 }
 
-const char *png_header(size_t size, uint32_t *width, uint32_t *height)
+const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory)
 {
   Stream stream = {0, size};
   spng_ctx *ctx;
@@ -48,6 +48,8 @@ const char *png_header(size_t size, uint32_t *width, uint32_t *height)
   if (!error) {
     *width = ihdr.width;
     *height = ihdr.height;
+    memory->held = ihdr.interlace_method ? (uint64_t)ihdr.width * ihdr.height * 4 : 0;
+    memory->layout = LAYOUT_RGBA8;
   }
   spng_ctx_free(ctx);
   return error;

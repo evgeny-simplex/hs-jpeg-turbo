@@ -25,6 +25,11 @@ typedef struct {
 } PreparedImage;
 
 typedef struct {
+  uint64_t held;
+  uint32_t layout;
+} DecodeMemory;
+
+typedef struct {
   void *state;
   uint32_t width;
   uint32_t height;
@@ -35,15 +40,15 @@ typedef struct {
 
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
-const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height);
+const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
 
 const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image);
 
-const char *png_header(size_t size, uint32_t *width, uint32_t *height);
+const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
 
 const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
-const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops);
+const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, DecodeMemory *memory);
 
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
@@ -77,11 +82,11 @@ void colour_convert(Image *image, size_t count);
 
 const uint8_t *colour_display_p3(size_t *size);
 
-const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, uint32_t max_side, int fitted, uint32_t memory_mb, uint32_t *decode_width,
-                         uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
+const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
+                         uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 
-const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, uint32_t count,
-                          const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
+                          uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
 void frames_still(Image *image, uint32_t width, uint32_t height);
 

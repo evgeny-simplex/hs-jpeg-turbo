@@ -52,7 +52,7 @@ referencePrepare decoder displayP3 limits maxPixels box square outputs input = r
       then masterJpeg
       else ExceptT $ decodeImage options input
   (_, size) <- except $ decodeSizes box header
-  let oriented = orientImage (exifOrientation exif) $ resizeToSize size img
+  let oriented = orientImage (exifOrientation exif) $ resizeToSize box size img
       picture = if square then cropToSquare oriented else oriented
       profile = maybe CPNone (colourProfile displayP3) iccProfile
   lift $ mapM (\(kind, maxSize) -> fitOutput kind maxSize picture profile) outputs
@@ -147,7 +147,7 @@ decodeSizes box ImageHeader {format, width, height} = case box of
   HalvedWithin maxSide -> case format of
     PNG -> Right ((width, height), (width, height))
     _ -> maybe imageDoesNotFit (\(halvings, size) -> Right (decoded (2 ^ min 3 halvings) size, size)) $ displaySizeWithin maxSide width height
-  FittedWithin maxSide -> let size = fittedSize maxSide in Right (decoded (fittedScale size) size, size)
+  FittedWithin maxSide -> let cover = fittedSize (2 * maxSide) in Right (decoded (fittedScale cover) cover, fittedSize maxSide)
   where
     decoded scale size = case format of
       JPEG -> (dctScaled scale width, dctScaled scale height)
@@ -172,10 +172,15 @@ displaySizeWithin maxSide = go 0
       | w < 2 || h < 2 = Nothing
       | otherwise = go (n + 1) (scaledSide 2 w) (scaledSide 2 h)
 
-resizeToSize :: (Int, Int) -> DynamicImage -> DynamicImage
-resizeToSize size@(w, h) img
+resizeToSize :: PrepareBox -> (Int, Int) -> DynamicImage -> DynamicImage
+resizeToSize box size@(w, h) img
   | dynamicMap (hasSize size) img = img
-  | otherwise = ImageRGB8 $ stbirResize 0 3 (-1) 0 w h $ convertRGB8 img
+  | ImageRGBA8 rgba <- img = ImageRGBA8 $ stbirResize resizeFilter 4 3 0 w h rgba
+  | otherwise = ImageRGB8 $ stbirResize resizeFilter 3 (-1) 0 w h $ convertRGB8 img
+  where
+    resizeFilter = case box of
+      HalvedWithin _ -> 0
+      FittedWithin _ -> 4
 
 exifOrientation :: Maybe ByteString -> Int
 exifOrientation exif = fromMaybe 1 $ listToMaybe [v | (0x0112, 3, Just v) <- maybe [] tiffEntries exif, v >= 1 && v <= 8]

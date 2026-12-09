@@ -55,6 +55,8 @@ typedef struct {
 
 static Header header;
 
+static DecodeMemory memory;
+
 static Prepared prepared;
 
 static Output output;
@@ -101,6 +103,13 @@ static uint32_t image_format(const uint8_t *data, size_t size)
   return 0;
 }
 
+static DecodeMemory canvas_memory(void)
+{
+  const DecodeMemory canvas = {(uint64_t)header.width * header.height * 4, LAYOUT_RGBA8};
+
+  return canvas;
+}
+
 static const char *read_whole(size_t size)
 {
   if (!(whole = malloc(size ? size : 1)))
@@ -127,22 +136,25 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
   if (!error) {
     switch (header.format) {
     case FORMAT_JPEG:
-      error = jpeg_header(size, &header.width, &header.height);
+      error = jpeg_header(size, &header.width, &header.height, &memory);
       break;
     case FORMAT_PNG:
-      error = png_header(size, &header.width, &header.height);
+      error = png_header(size, &header.width, &header.height, &memory);
       break;
     case FORMAT_WEBP:
-      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
+      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops, &memory);
       break;
     case FORMAT_GIF:
       error = gif_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
+      memory = canvas_memory();
       break;
     case FORMAT_BMP:
       error = bmp_header(whole, size, &header.width, &header.height);
+      memory = canvas_memory();
       break;
     case FORMAT_TIFF:
       error = tiff_header(whole, size, &header.width, &header.height);
+      memory = canvas_memory();
       break;
     default:
       error = "unsupported image format";
@@ -216,6 +228,7 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
                                                                uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
 {
   const uint32_t requests[SANDBOX_MAX_PREPARED] = {request0, request1}, max_sizes[SANDBOX_MAX_PREPARED] = {max_size0, max_size1};
+  const DecodeMemory decode_memory = {memory.held + ((uint64_t)__builtin_wasm_memory_size(0) << 16), memory.layout};
   PreparedImage images[SANDBOX_MAX_PREPARED] = {{0}};
   const char *errors[SANDBOX_MAX_PREPARED] = {NULL};
   uint32_t decode_width, decode_height, display_width, display_height, i;
@@ -225,11 +238,11 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   memset(&prepared, 0, sizeof(prepared));
   if (count < 1 || count > SANDBOX_MAX_PREPARED)
     error = "invalid prepare options";
-  else if (!(error = prepare_size(header.format, header.width, header.height, max_side, (options & PREPARE_FITTED) != 0, memory_mb, &decode_width,
-                                  &decode_height, &display_width, &display_height)) &&
+  else if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
+                                  &decode_width, &decode_height, &display_width, &display_height)) &&
            !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (options & PREPARE_SQUARE) != 0, count, requests, max_sizes,
-                          images, errors);
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (options & PREPARE_SQUARE) != 0,
+                          (options & PREPARE_FITTED) != 0, count, requests, max_sizes, images, errors);
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {
