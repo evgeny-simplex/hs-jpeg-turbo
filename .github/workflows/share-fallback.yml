@@ -21,6 +21,7 @@ env:
 jobs:
   master-arm:
     name: master's share thumbnails (arm)
+    if: false
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -185,10 +186,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: hyb
-            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_SHARPEN=1
-          - variant: hybns
-            defines: SHARE_FALLBACK_HYBRID=1
+          - variant: hyb2
+            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_SHARPEN=1 SHARE_FALLBACK_HYBRID_RESERVE=(2u<<20)
+          - variant: hyb2ns
+            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_RESERVE=(2u<<20)
     steps:
       - uses: actions/checkout@v6
         with:
@@ -268,7 +269,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [hyb, hybns]
+        variant: [hyb2, hyb2ns]
         set: [corpus, pictures]
     steps:
       - uses: actions/checkout@v6
@@ -338,23 +339,23 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: driver-hyb
-          path: ${{ runner.temp }}/drivers/driver-hyb
+          name: driver-hyb2
+          path: ${{ runner.temp }}/drivers/driver-hyb2
 
       - uses: actions/download-artifact@v4
         with:
-          name: driver-hybns
-          path: ${{ runner.temp }}/drivers/driver-hybns
+          name: driver-hyb2ns
+          path: ${{ runner.temp }}/drivers/driver-hyb2ns
 
       - name: Show the CPU
         run: lscpu
 
-      - name: Time base, hyb and hybns on the corpus and the progressive pictures within 70 MiB, one after the other
+      - name: Time base, hyb2 and hyb2ns on the corpus and the progressive pictures within 70 MiB, one after the other
         run: |
           chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
           mkdir -p "$RUNNER_TEMP/timing"
           for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*-progressive.jpg; do
-            for variant in base hyb hybns; do
+            for variant in base hyb2 hyb2ns; do
               "$RUNNER_TEMP/drivers/driver-$variant/share-prepare" run - 70 2000 2 3 "$file" | sed "s/^/$variant\t/" >> "$RUNNER_TEMP/timing/timing.tsv"
             done
           done

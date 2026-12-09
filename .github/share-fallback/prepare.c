@@ -41,6 +41,9 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #ifndef SHARE_FALLBACK_HYBRID_SHARPEN
 #define SHARE_FALLBACK_HYBRID_SHARPEN 0
 #endif
+#ifndef SHARE_FALLBACK_HYBRID_RESERVE
+#define SHARE_FALLBACK_HYBRID_RESERVE DECODE_RESERVE
+#endif
 
 static int share_fallback;
 
@@ -162,7 +165,7 @@ static int tight_within(int64_t width, int64_t height, Size size, const DecodeMe
                  linear = (uint64_t)__builtin_wasm_memory_size(0) << 16, decoding = memory->held - linear + decoded,
                  fitting = resized * pixel_bytes + (decoded > fit ? decoded : fit);
 
-  return linear + (decoding > fitting ? decoding : fitting) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
+  return linear + (decoding > fitting ? decoding : fitting) + SHARE_FALLBACK_HYBRID_RESERVE <= (uint64_t)memory_mb << 20;
 }
 
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
