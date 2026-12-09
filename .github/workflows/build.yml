@@ -139,6 +139,12 @@ jobs:
         if: runner.os == 'Linux' && matrix.ghc == '9.6.3'
         run: cabal test --enable-tests --test-show-details=direct --test-options='-p prepareSameAsReference -j 1' JuicyPixels-sandbox
 
+      - name: Compare the prepared pictures, a near-white picture with dark detail included, with master's C code paths in place of Neon
+        if: runner.arch == 'ARM64'
+        env:
+          JSIMD_FORCENONE: 1
+        run: cabal test --enable-tests --test-show-details=direct --test-options='-p prepareSameAsReference' JuicyPixels-sandbox
+
       - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
