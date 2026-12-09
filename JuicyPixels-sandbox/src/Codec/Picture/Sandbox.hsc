@@ -46,6 +46,7 @@ module Codec.Picture.Sandbox
   ) where
 
 import Codec.Picture (DynamicImage(..), Image(..))
+import Control.Concurrent (rtsSupportsBoundThreads)
 import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (SomeException, bracket, bracketOnError, try)
 import Control.Monad (forM, forM_, when)
@@ -114,6 +115,7 @@ handleInput h = do
 withSource :: Source -> ((Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt) -> IO a) -> IO a
 withSource source action = case source of
   Bytes bytes -> BU.unsafeUseAsCStringLen bytes \(buf, len) -> action $ sandboxOpen (castPtr buf) (fromIntegral len)
+  Reader _ | not rtsSupportsBoundThreads -> action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
   Reader input@Input {inputSize} -> bracket (newStablePtr input) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) inputSize
 
 readInput :: ReadInput
