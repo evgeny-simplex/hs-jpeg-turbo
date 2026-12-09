@@ -17,7 +17,7 @@ def block_differences(a, b):
     diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
     pixels = diff.load()
     width, height = diff.size
-    largest, worst, blocks, changed = 0, (0, 0), 0, 0
+    largest, worst, blocks, changed, boxes = 0, (0, 0), 0, 0, []
     for by in range(0, height, 8):
         for bx in range(0, width, 8):
             block = 0
@@ -26,21 +26,23 @@ def block_differences(a, b):
                     value = max(pixels[x, y])
                     block = max(block, value)
                     changed += value > 0
-            blocks += block > 0
+            if block > 0:
+                blocks += 1
+                boxes.append((bx, by))
             if block > largest:
                 largest, worst = block, (bx, by)
-    return largest, worst, blocks, changed, diff
+    return largest, worst, blocks, changed, diff, boxes
 
 
 def psnr(a, b):
     diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
-    squares = sum(count * value * value for value, count in enumerate(diff.histogram()))
+    squares = sum(count * (index % 256) ** 2 for index, count in enumerate(diff.histogram()))
     mse = squares / (diff.size[0] * diff.size[1] * 3)
     return float("inf") if mse == 0 else 10 * math.log10(255 * 255 / mse)
 
 
 def compare(path_a, path_b):
-    largest, worst, blocks, changed, _ = block_differences(Image.open(path_a), Image.open(path_b))
+    largest, worst, blocks, changed, _, _ = block_differences(Image.open(path_a), Image.open(path_b))
     print(f"{largest} {blocks} {changed} {worst[0]} {worst[1]}")
 
 
@@ -76,7 +78,7 @@ def panel(image, box, scale, label):
 
 def visual(source_path, c_path, simd_path, prefix, title):
     source, c, simd = Image.open(source_path), Image.open(c_path), Image.open(simd_path)
-    largest, worst, blocks, changed, diff = block_differences(c, simd)
+    largest, worst, blocks, changed, diff, boxes = block_differences(c, simd)
     width, height = c.size
     side = min(48, width, height)
     x0 = min(max(worst[0] + 4 - side // 2, 0), width - side)
@@ -93,6 +95,23 @@ def visual(source_path, c_path, simd_path, prefix, title):
         strip.paste(p, (x, 26))
         x += p.size[0] + 8
     strip.save(f"{prefix}-crop.png")
+    overview_scale = 2
+    halves = []
+    for image, label in ((c, "C forward DCT"), (simd, "SIMD forward DCT, differing 8x8 blocks outlined")):
+        scaled = image.convert("RGB").resize((width * overview_scale, height * overview_scale), Image.NEAREST)
+        draw = ImageDraw.Draw(scaled)
+        if image is simd:
+            for bx, by in boxes:
+                draw.rectangle([bx * overview_scale - 2, by * overview_scale - 2, (bx + 8) * overview_scale + 1, (by + 8) * overview_scale + 1],
+                               outline=(230, 0, 0), width=2)
+        labelled = Image.new("RGB", (scaled.size[0], scaled.size[1] + 22), (255, 255, 255))
+        labelled.paste(scaled, (0, 22))
+        ImageDraw.Draw(labelled).text((4, 3), f"{title}: {label}", fill=(0, 0, 0), font=font(14))
+        halves.append(labelled)
+    overview = Image.new("RGB", (halves[0].size[0], halves[0].size[1] * 2 + 8), (255, 255, 255))
+    overview.paste(halves[0], (0, 0))
+    overview.paste(halves[1], (0, halves[0].size[1] + 8))
+    overview.save(f"{prefix}-overview.png")
     amplified.save(f"{prefix}-difference.png")
     c.convert("RGB").save(f"{prefix}-c.png")
     simd.convert("RGB").save(f"{prefix}-simd.png")

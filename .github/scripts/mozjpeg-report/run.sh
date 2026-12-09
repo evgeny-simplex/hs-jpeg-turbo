@@ -176,7 +176,7 @@ repros() {
 
 visuals() {
   local name best best_quality quality stats
-  for name in noise text drawing; do
+  for name in noise text drawing vertical-edge rows-0167; do
     for mode in $modes; do
       best=-1
       best_quality=
@@ -184,8 +184,8 @@ visuals() {
         if ! cmp -s "$work/jpeg/master-$mode-$name-q$quality.jpg" "$work/jpeg/master-c-c-$name-q$quality.jpg"; then
           stats=$("$python" -I "$here/images.py" compare "$work/jpeg/master-c-c-$name-q$quality.pnm" "$work/jpeg/master-$mode-$name-q$quality.pnm")
           set -- $stats
-          if [ "$1" -gt "$best" ]; then
-            best=$1
+          if [ "$2" -ge "$best" ]; then
+            best=$2
             best_quality=$quality
           fi
         fi
