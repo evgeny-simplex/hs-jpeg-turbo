@@ -81,48 +81,100 @@ def run(driver, path, mb, repeat=1, out=None):
     return r.stdout.strip().split("\t")
 
 
+def fitted_size(w, h, side):
+    if w <= side and h <= side:
+        return w, h
+    shorter = max(1, int(min(w, h) * side / max(w, h) + 0.5))
+    return (side, shorter) if w >= h else (shorter, side)
+
+
+def covering_scale(w, h, size):
+    scale = 1
+    while scale < 8 and -(-w // (scale * 2)) >= size[0] and -(-h // (scale * 2)) >= size[1]:
+        scale *= 2
+    return scale
+
+
+def regions(aspect):
+    found = []
+    for long_side in range(1024, 16385, 16):
+        w, h = size_of(long_side, aspect)
+        scale = covering_scale(w, h, fitted_size(w, h, 2000))
+        if found and found[-1][2] == scale:
+            found[-1][1] = long_side
+        else:
+            found.append([long_side, long_side, scale])
+    return found
+
+
 def boundary(driver, source, folder, sampling, aspect, mb):
     probes = os.path.join(folder, f"probes-{sampling.replace(':', '')}-{aspect.replace(':', 'x')}-{mb}")
     os.makedirs(probes)
-    lo, hi = 1024, 16384
     rows = []
-    while hi - lo > 16:
-        mid = (lo + hi) // 2 // 16 * 16
-        path = make(source, probes, sampling, aspect, mid)
+
+    def prepares(long_side):
+        path = make(source, probes, sampling, aspect, long_side)
         row = run(driver, path, mb)
-        rows.append((mid, row[5], row[6]))
-        if row[5] == "0":
-            lo = mid
-        else:
-            hi = mid
+        rows.append((long_side, row[5], row[6]))
         os.remove(path)
+        return row[5] == "0"
+
+    intervals = []
+    for start, end, scale in regions(aspect):
+        if not prepares(start):
+            intervals.append({"head_scale": scale, "long_sides": [start, end], "prepared_up_to": None})
+            continue
+        lo, hi = start, end + 16
+        if prepares(end):
+            lo = end
+        else:
+            hi = end
+            while hi - lo > 16:
+                mid = (lo + hi) // 2 // 16 * 16
+                if prepares(mid):
+                    lo = mid
+                else:
+                    hi = mid
+        intervals.append({"head_scale": scale, "long_sides": [start, end], "prepared_up_to": lo})
     os.rmdir(probes)
-    w, h = size_of(lo, aspect)
-    return {"sampling": sampling, "aspect": aspect, "memory_mb": mb, "width": w, "height": h, "megapixels": round(w * h / 1e6, 2), "long_side": lo,
-            "first_failing_long_side": hi, "probes": rows}
+    largest = max((i["prepared_up_to"] for i in intervals if i["prepared_up_to"]), default=None)
+    w, h = size_of(largest, aspect) if largest else (None, None)
+    return {"sampling": sampling, "aspect": aspect, "memory_mb": mb, "width": w, "height": h, "megapixels": round(w * h / 1e6, 2) if w else None,
+            "long_side": largest, "intervals": intervals, "probes": rows}
+
+
+def read_sofs(folder):
+    found = {}
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".jpg"):
+            info = sof(os.path.join(folder, name))
+            info["coefficient_bytes_if_buffered"] = coefficient_bytes(info)
+            info["bytes"] = os.path.getsize(os.path.join(folder, name))
+            found[name] = info
+    return found
 
 
 def main():
-    driver, corpus, out = sys.argv[1:4]
+    driver, corpus, camera, out = sys.argv[1:5]
     os.makedirs(out, exist_ok=True)
     synthetic = os.path.join(out, "synthetic")
     os.makedirs(synthetic, exist_ok=True)
-    report = {"corpus_sof": {}}
-    for name in sorted(os.listdir(corpus)):
-        if name.endswith(".jpg"):
-            info = sof(os.path.join(corpus, name))
-            info["coefficient_bytes_if_buffered"] = coefficient_bytes(info)
-            report["corpus_sof"][name] = info
+    report = {"corpus_sof": read_sofs(corpus), "camera_sof": read_sofs(camera)}
+    json.dump([{"id": os.path.splitext(f)[0], "file": f} for f in report["camera_sof"]], open(os.path.join(camera, "manifest.json"), "w"), indent=1)
     print(json.dumps(report["corpus_sof"]["other-progressive.jpg"], indent=1), flush=True)
+    print(json.dumps(report["camera_sof"], indent=1), flush=True)
     source = Image.open(os.path.join(corpus, "photo-detail.jpg")).convert("RGB")
     jobs = [(s, a, m) for s in SAMPLINGS for a in ASPECTS for m in MEMORIES]
     with concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count()) as pool:
         futures = [pool.submit(boundary, driver, source, synthetic, s, a, m) for s, a, m in jobs]
         report["boundaries"] = [f.result() for f in futures]
     for b in report["boundaries"]:
-        path = make(source, synthetic, b["sampling"], b["aspect"], b["long_side"])
-        b.update({"file": os.path.basename(path), "bytes": os.path.getsize(path), "coefficient_bytes": coefficient_bytes(sof(path))})
-        print(b["sampling"], b["aspect"], b["memory_mb"], b["width"], b["height"], b["megapixels"], flush=True)
+        for i in b["intervals"]:
+            if i["prepared_up_to"]:
+                path = make(source, synthetic, b["sampling"], b["aspect"], i["prepared_up_to"])
+                i.update({"file": os.path.basename(path), "bytes": os.path.getsize(path), "coefficient_bytes": coefficient_bytes(sof(path))})
+        print(b["sampling"], b["aspect"], b["memory_mb"], b["width"], b["height"], b["megapixels"],
+              [(i["head_scale"], i["long_sides"], i["prepared_up_to"]) for i in b["intervals"]], flush=True)
     grid = []
     for s in SAMPLINGS:
         for mp in GRID_MP:

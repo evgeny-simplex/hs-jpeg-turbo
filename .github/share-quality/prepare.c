@@ -908,58 +908,100 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   return NULL;
 }
 
-static uint8_t *q85_round_trip(const uint8_t *rgb, Size size)
+static void round_trip(uint8_t *pixels, uint32_t width, uint32_t height, size_t n, int subsampled)
 {
-  static char error[JMSG_LENGTH_MAX];
-  struct jpeg_decompress_struct cinfo;
+  struct jpeg_compress_struct c;
+  struct jpeg_decompress_struct d;
   struct jpeg_error_mgr jerr;
   unsigned char *jpeg = NULL;
-  size_t jpeg_size = 0;
-  uint8_t *out;
+  unsigned long jpeg_size = 0;
   JSAMPROW row;
 
-  if (jpeg_turbo_encode(rgb, (int)size.width, (int)size.height, TJPF_RGB, 85, NULL, 0, &jpeg, &jpeg_size, error) ||
-      !(out = malloc((size_t)size.width * size.height * 3 + 1))) {
-    free(jpeg);
-    return NULL;
+  c.err = jpeg_std_error(&jerr);
+  jpeg_create_compress(&c);
+  jpeg_c_set_int_param(&c, JINT_COMPRESS_PROFILE, JCP_FASTEST);
+  c.image_width = width;
+  c.image_height = height;
+  c.input_components = (int)n;
+  c.in_color_space = n == 4 ? JCS_EXT_RGBX : JCS_EXT_RGB;
+  jpeg_set_defaults(&c);
+  jpeg_set_quality(&c, 85, TRUE);
+  if (!subsampled)
+    c.comp_info[0].h_samp_factor = c.comp_info[0].v_samp_factor = 1;
+  jpeg_mem_dest(&c, &jpeg, &jpeg_size);
+  jpeg_start_compress(&c, TRUE);
+  while (c.next_scanline < c.image_height) {
+    row = pixels + (size_t)c.next_scanline * width * n;
+    jpeg_write_scanlines(&c, &row, 1);
   }
-  cinfo.err = jpeg_std_error(&jerr);
-  jpeg_create_decompress(&cinfo);
-  jpeg_mem_src(&cinfo, jpeg, (unsigned long)jpeg_size);
-  jpeg_read_header(&cinfo, TRUE);
-  cinfo.out_color_space = JCS_EXT_RGB;
-  jpeg_start_decompress(&cinfo);
-  while (cinfo.output_scanline < cinfo.output_height) {
-    row = out + (size_t)cinfo.output_scanline * size.width * 3;
-    jpeg_read_scanlines(&cinfo, &row, 1);
+  jpeg_finish_compress(&c);
+  jpeg_destroy_compress(&c);
+  d.err = jpeg_std_error(&jerr);
+  jpeg_create_decompress(&d);
+  jpeg_mem_src(&d, jpeg, jpeg_size);
+  jpeg_read_header(&d, TRUE);
+  d.out_color_space = n == 4 ? JCS_EXT_RGBX : JCS_EXT_RGB;
+  jpeg_start_decompress(&d);
+  while (d.output_scanline < d.output_height) {
+    row = pixels + (size_t)d.output_scanline * width * n;
+    jpeg_read_scanlines(&d, &row, 1);
   }
-  jpeg_finish_decompress(&cinfo);
-  jpeg_destroy_decompress(&cinfo);
+  jpeg_finish_decompress(&d);
+  jpeg_destroy_decompress(&d);
   free(jpeg);
-  return out;
 }
 
-static uint8_t *preview_pixels(const Image *image, uint32_t width, uint32_t height)
+static uint8_t channel(double v)
+{
+  const double r = floor(v + 0.5);
+
+  return (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r);
+}
+
+static void average_chroma(uint8_t *pixels, uint32_t width, uint32_t height, size_t n)
+{
+  uint32_t x, y, dx, dy, k;
+  double cb, cr, luma;
+  uint8_t *p;
+
+  for (y = 0; y < height; y += 2)
+    for (x = 0; x < width; x += 2) {
+      cb = cr = 0;
+      k = 0;
+      for (dy = 0; dy < 2 && y + dy < height; dy++)
+        for (dx = 0; dx < 2 && x + dx < width; dx++, k++) {
+          p = pixels + ((size_t)(y + dy) * width + x + dx) * n;
+          cb += -0.168736 * p[0] - 0.331264 * p[1] + 0.5 * p[2];
+          cr += 0.5 * p[0] - 0.418688 * p[1] - 0.081312 * p[2];
+        }
+      cb /= k;
+      cr /= k;
+      for (dy = 0; dy < 2 && y + dy < height; dy++)
+        for (dx = 0; dx < 2 && x + dx < width; dx++) {
+          p = pixels + ((size_t)(y + dy) * width + x + dx) * n;
+          luma = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+          p[0] = channel(luma + 1.402 * cr);
+          p[1] = channel(luma - 0.344136 * cb - 0.714136 * cr);
+          p[2] = channel(luma + 1.772 * cb);
+        }
+    }
+}
+
+static void preview_source(Image *image, uint32_t width, uint32_t height)
 {
   const Size size = {width, height};
-  uint8_t *rgb = image->layout == LAYOUT_RGB8 ? NULL : to_rgb(image, width, height), *out;
-  const uint8_t *pixels = rgb ? rgb : image->pixels;
+  const size_t n = channels(image->layout);
 
-  if (SHARE_PREVIEW_SOURCE == 1) {
-    out = q85_round_trip(pixels, size);
-    free(rgb);
-    return out;
-  }
-  if (!(out = rgb)) {
-    if (!(out = malloc((size_t)width * height * 3 + 1)))
-      return NULL;
-    memcpy(out, image->pixels, (size_t)width * height * 3);
-  }
-  if (!sharpen(out, size, 3)) {
-    free(out);
-    return NULL;
-  }
-  return out;
+  if (image->layout != LAYOUT_RGB8 && image->layout != LAYOUT_RGBA8)
+    return;
+  if (SHARE_PREVIEW_SOURCE == 1 || SHARE_PREVIEW_SOURCE == 5)
+    sharpen(image->pixels, size, n);
+  if (SHARE_PREVIEW_SOURCE == 2 || SHARE_PREVIEW_SOURCE == 5)
+    round_trip(image->pixels, width, height, n, 1);
+  if (SHARE_PREVIEW_SOURCE == 3)
+    round_trip(image->pixels, width, height, n, 0);
+  if (SHARE_PREVIEW_SOURCE == 4)
+    average_chroma(image->pixels, width, height, n);
 }
 
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
@@ -967,10 +1009,9 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 {
   size_t n;
   int orientation, p3;
-  uint8_t *pixels, *source = NULL;
+  uint8_t *pixels;
   const char *error;
   uint32_t i;
-  Image preview;
 
   if (!channels(image->layout))
     return "unsupported pixel layout";
@@ -991,13 +1032,13 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     free(image->pixels);
     image->pixels = pixels;
   }
-  preview = *image;
-  if (fitted && SHARE_PREVIEW_SOURCE && !alpha_format(image, width, height) && (source = preview_pixels(image, width, height))) {
-    preview.pixels = source;
-    preview.layout = LAYOUT_RGB8;
-  }
   for (i = 0; i < count; i++)
-    errors[i] = fit_image((requests[i] & PREPARE_DATA_URI) ? &preview : image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
-  free(source);
+    if (!fitted || !(requests[i] & PREPARE_DATA_URI))
+      errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
+  if (fitted && SHARE_PREVIEW_SOURCE && !alpha_format(image, width, height))
+    preview_source(image, width, height);
+  for (i = 0; i < count; i++)
+    if (fitted && (requests[i] & PREPARE_DATA_URI))
+      errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
   return NULL;
 }
