@@ -808,11 +808,63 @@ static void *watch(void *argument)
   return NULL;
 }
 
+#if defined(__ANDROID__) && !defined(__LP64__)
+typedef uint64_t Mask;
+
+static void block_signals(Mask *previous)
+{
+  Mask all = ~(Mask)0;
+  int reserved;
+
+  for (reserved = __SIGRTMIN + 1; reserved < SIGRTMIN; reserved++)
+    all &= ~(1ull << (reserved - 1));
+  syscall(__NR_rt_sigprocmask, SIG_SETMASK, &all, previous, sizeof(all));
+}
+
+static void restore_signals(const Mask *previous)
+{
+  syscall(__NR_rt_sigprocmask, SIG_SETMASK, previous, NULL, sizeof(*previous));
+}
+
+static void unblock_signals(void)
+{
+  const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
+
+  syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, NULL, sizeof(signals));
+}
+#else
+typedef sigset_t Mask;
+
+static void block_signals(Mask *previous)
+{
+  sigset_t all;
+
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, previous);
+}
+
+static void restore_signals(const Mask *previous)
+{
+  pthread_sigmask(SIG_SETMASK, previous, NULL);
+}
+
+static void unblock_signals(void)
+{
+  sigset_t signals;
+
+  sigemptyset(&signals);
+  sigaddset(&signals, DEADLINE_SIGNAL);
+  sigaddset(&signals, SIGSEGV);
+  sigaddset(&signals, SIGBUS);
+  pthread_sigmask(SIG_UNBLOCK, &signals, NULL);
+}
+#endif
+
 static void start_watchdog(void)
 {
   pthread_attr_t attributes;
   struct sigaction action;
-  sigset_t all, mask;
+  Mask mask;
   pthread_t thread;
 
   memset(&action, 0, sizeof(action));
@@ -824,10 +876,9 @@ static void start_watchdog(void)
 #ifdef __APPLE__
   pthread_attr_set_qos_class_np(&attributes, QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
-  sigfillset(&all);
-  pthread_sigmask(SIG_SETMASK, &all, &mask);
+  block_signals(&mask);
   watchdog.started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, watch, NULL) == 0;
-  pthread_sigmask(SIG_SETMASK, &mask, NULL);
+  restore_signals(&mask);
   pthread_attr_destroy(&attributes);
 }
 
@@ -879,16 +930,15 @@ static void *work(void *argument)
 static int create_thread(worker *w)
 {
   pthread_attr_t attributes;
-  sigset_t all, mask;
+  Mask mask;
   int created;
 
   if (pthread_attr_init(&attributes) != 0)
     return 0;
-  sigfillset(&all);
-  pthread_sigmask(SIG_SETMASK, &all, &mask);
+  block_signals(&mask);
   created = pthread_attr_setstacksize(&attributes, WORKER_STACK) == 0 && pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 &&
             pthread_create(&w->thread, &attributes, work, w) == 0;
-  pthread_sigmask(SIG_SETMASK, &mask, NULL);
+  restore_signals(&mask);
   pthread_attr_destroy(&attributes);
   return created;
 }
@@ -929,25 +979,6 @@ static void find_stack(worker *w)
 }
 #endif
 
-#if defined(__ANDROID__) && !defined(__LP64__)
-static void unblock_signals(void)
-{
-  const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
-
-  syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, NULL, sizeof(signals));
-}
-#else
-static void unblock_signals(void)
-{
-  sigset_t signals;
-
-  sigemptyset(&signals);
-  sigaddset(&signals, DEADLINE_SIGNAL);
-  sigaddset(&signals, SIGSEGV);
-  sigaddset(&signals, SIGBUS);
-  pthread_sigmask(SIG_UNBLOCK, &signals, NULL);
-}
-#endif
 #endif
 
 #if !WASM_RT_MEMCHECK_GUARD_PAGES
