@@ -14,6 +14,9 @@
 #endif
 #if defined(__APPLE__) && defined(SANDBOX)
 #include <dispatch/dispatch.h>
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <sys/mman.h>
 #endif
 
 typedef struct {
@@ -834,6 +837,61 @@ static int spin_queue(void)
   printf("spin on a dispatch queue\tstatus %d %s\n", queued.status, queued.message);
   return queued.status != SANDBOX_DEADLINE;
 }
+
+static int confine(mach_vm_address_t end)
+{
+  task_vm_info_data_t info;
+  vm_region_basic_info_data_64_t region_info;
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  mach_vm_address_t address = end, region;
+  mach_vm_size_t size;
+  mach_port_t object;
+
+  if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS)
+    return 0;
+  while (address < info.max_address) {
+    region = address;
+    count = VM_REGION_BASIC_INFO_COUNT_64;
+    if (mach_vm_region(mach_task_self(), &region, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&region_info, &count, &object) != KERN_SUCCESS) {
+      region = info.max_address;
+      size = 0;
+    }
+    if (region > address && mmap((void *)address, region - address, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != (void *)address)
+      return 0;
+    address = region + size;
+  }
+  return 1;
+}
+
+static int confined(uint64_t gib, int needed, const char *path)
+{
+  sandbox *sessions[64];
+  size_t size;
+  unsigned char *data = read_file(path, &size);
+  Result r;
+  int opened = 0, i;
+
+  if (!confine((mach_vm_address_t)gib << 30)) {
+    printf("sessions in an address space that ends at %llu GiB\tthe address space beyond it not reserved\n", (unsigned long long)gib);
+    return 1;
+  }
+  memset(&r, 0, sizeof(r));
+  while (opened < 64) {
+    sessions[opened] = open_and_decode(data, size, &display_size, call_limits(sandbox_now_ns()), &r);
+    release(&r);
+    if (r.status != 0) {
+      sandbox_close(sessions[opened]);
+      break;
+    }
+    opened++;
+  }
+  printf("sessions open at once in an address space that ends at %llu GiB, %u-bit pointers\t%d of at most 64, %d needed\tlast status %d %s\n", (unsigned long long)gib,
+         (unsigned)(sizeof(void *) * 8), opened, needed, r.status, r.message);
+  for (i = 0; i < opened; i++)
+    sandbox_close(sessions[i]);
+  free(data);
+  return opened < needed;
+}
 #endif
 
 #ifdef __linux__
@@ -1170,6 +1228,8 @@ static int run(int argc, char **argv)
 #ifdef __APPLE__
   if (argc == 2 && !strcmp(argv[1], "spin-queue"))
     return spin_queue();
+  if (argc == 5 && !strcmp(argv[1], "confined"))
+    return confined(strtoull(argv[2], NULL, 10), atoi(argv[3]), argv[4]);
 #endif
 #ifdef __linux__
   if (argc == 4 && !strcmp(argv[1], "memory"))
@@ -1187,7 +1247,7 @@ static int run(int argc, char **argv)
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
                   "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | prepare-time REPEAT MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "prepare-check DIR MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | stack|frames-stack SIZE FILE... | "
+                  "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | confined GIB SESSIONS FILE | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | "
                   "signals THREADS MILLISECONDS FOREIGN FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
