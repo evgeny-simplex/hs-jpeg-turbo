@@ -1,0 +1,84 @@
+name: speed-integ
+
+on:
+  push:
+    branches:
+      - ep/sandbox-speed-ci
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  steps:
+    name: speed steps on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48193794750
+          github-token: ${{ github.token }}
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Time each step
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: |
+          bash .github/scripts/speed-integ-steps.sh "$RUNNER_TEMP/steps" \
+            da23b3999a3b00ba6035c8beaad1514e911cd11f \
+            4b0560ff951b8ec481a266ca4881f9d39e0dcd81+guard \
+            473febbb789c27ef5c16f6392166f0551d117851 \
+            05efe6f1c8686ddf92b2192185bc0bf3af6be6c4+guard
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: steps-${{ matrix.os }}
+          path: ${{ runner.temp }}/steps
+
+  profile:
+    name: profile of the slowest prepared picture on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install clang and perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          perf --version
+
+      - name: Time the variants and profile
+        run: bash .github/scripts/speed-integ-profile.sh "$RUNNER_TEMP/profile" "${{ matrix.os }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ matrix.os }}
+          path: ${{ runner.temp }}/profile
