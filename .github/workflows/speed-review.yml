@@ -1,0 +1,108 @@
+name: speed review
+
+on:
+  push:
+    branches:
+      - ep/speed-simd-review
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  encode:
+    name: encodes on ${{ matrix.platform }}, shard ${{ matrix.shard }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x86-64, aarch64]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        include:
+          - platform: x86-64
+            os: ubuntu-24.04
+            offset: 0
+            wasi_sdk: wasi-sdk-34.0-x86_64-linux.tar.gz
+            wasi_sdk_sha256: b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
+            wasmtime: wasmtime-v51.0.0-x86_64-linux
+            wasmtime_sha256: a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32
+          - platform: aarch64
+            os: ubuntu-24.04-arm
+            offset: 8
+            wasi_sdk: wasi-sdk-34.0-arm64-linux.tar.gz
+            wasi_sdk_sha256: f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971
+            wasmtime: wasmtime-v51.0.0-aarch64-linux
+            wasmtime_sha256: a263f34aefad1b24ba4d9ca635ddfea415f4acfe3f3f1bb6d4525c34fc6a7397
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download wasi-sdk 34 and wasmtime 51.0.0
+        env:
+          WASI_SDK_ARCHIVE: ${{ matrix.wasi_sdk }}
+          WASI_SDK_SHA256: ${{ matrix.wasi_sdk_sha256 }}
+          WASMTIME_ARCHIVE: ${{ matrix.wasmtime }}
+          WASMTIME_SHA256: ${{ matrix.wasmtime_sha256 }}
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasmtime"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/$WASI_SDK_ARCHIVE"
+          curl -fsSL -o "$tools/wasmtime.tar.xz" "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/$WASMTIME_ARCHIVE.tar.xz"
+          sha256sum --check <<EOF
+          $WASI_SDK_SHA256  $tools/wasi-sdk.tar.gz
+          $WASMTIME_SHA256  $tools/wasmtime.tar.xz
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xJf "$tools/wasmtime.tar.xz" -C "$tools/wasmtime" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASMTIME=$tools/wasmtime/wasmtime"
+          } >> "$GITHUB_ENV"
+
+      - name: Encode pictures with mozjpeg patched and unpatched, natively and in WebAssembly, and compare the outputs
+        env:
+          OFFSET: ${{ matrix.offset }}
+          SHARD: ${{ matrix.shard }}
+        run: bash .github/scripts/speed-review/run.sh encode $(((OFFSET + SHARD) * 32000)) 32000 $((SHARD == 0))
+
+  pipeline:
+    name: prepared pictures on ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86-64
+            os: ubuntu-24.04
+            config: gcc|gcc -O2 -ffp-contract=off
+          - platform: Linux aarch64
+            os: ubuntu-24.04-arm
+            config: gcc|gcc -O2 -ffp-contract=off
+          - platform: armv7 static on ubuntu-24.04-arm
+            os: ubuntu-24.04-arm
+            config: gcc|arm-linux-gnueabihf-gcc -static -march=armv7-a -mfpu=neon -mfloat-abi=hard -O2 -ffp-contract=off
+            size: arm-linux-gnueabihf-size
+          - platform: macOS aarch64
+            os: macos-26
+            config: clang|cc -O2 -ffp-contract=off
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install the armv7 cross compiler
+        if: matrix.size
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf
+
+      - name: Prepare pictures with the committed module and with the unpatched native code, and compare the outputs
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          CONFIG: ${{ matrix.config }}
+          SIZE: ${{ matrix.size }}
+        run: bash .github/scripts/speed-review/run.sh pipeline "$PLATFORM" "$CONFIG"
