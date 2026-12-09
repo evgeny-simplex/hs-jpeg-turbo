@@ -37,6 +37,10 @@ jobs:
             platform: i386
             os: ubuntu-24.04
             packages: nasm gcc-multilib
+          - command: identity
+            platform: i386-sse
+            os: ubuntu-24.04
+            packages: nasm gcc-multilib
     steps:
       - uses: actions/checkout@v6
 

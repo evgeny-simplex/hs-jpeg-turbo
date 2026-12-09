@@ -14,10 +14,11 @@ jobs=$(getconf _NPROCESSORS_ONLN)
 python=$work/venv/bin/python
 rounds=${ROUNDS:-7}
 cases=${CASES:-16000}
-cflags=
-if [ "$platform" = i386 ]; then
-  cflags=-m32
-fi
+case $platform in
+  i386) cflags=-m32 ;;
+  i386-sse) cflags="-m32 -msse2 -mfpmath=sse" ;;
+  *) cflags= ;;
+esac
 arith=0
 if [ "$command" = identity ]; then
   arith=1
