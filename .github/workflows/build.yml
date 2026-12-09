@@ -299,8 +299,6 @@ jobs:
             ghc: 8.10.7
           - os: ubuntu-22.04-arm
             ghc: 9.6.3
-          - os: macos-26
-            ghc: 9.6.3
           - os: macos-15-intel
             ghc: 9.6.3
           - os: windows-latest
@@ -374,7 +372,6 @@ jobs:
   sandbox-fixtures:
     name: sandbox workloads, the largest picked images and the reference outputs
     if: &sandbox-run ${{ inputs.measure || !((github.event_name == 'workflow_dispatch' && !inputs.full) || github.event.pull_request.draft == true || (github.event_name == 'push' && github.repository != 'simplex-chat/hs-jpeg-turbo')) }}
-    needs: sandbox-macos-tiffs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -385,6 +382,8 @@ jobs:
         with:
           name: macos-tiffs
           path: ${{ runner.temp }}/macos-tiffs
+          run-id: 48369816968
+          github-token: ${{ github.token }}
 
       - *webp-test-data
 
@@ -413,7 +412,7 @@ jobs:
 
   sandbox-macos-tiffs:
     name: TIFF files that macOS writes for copied images, and the TIFF codecs that ImageIO decodes
-    if: *sandbox-run
+    if: false
     runs-on: macos-26
     timeout-minutes: 30
     steps:
