@@ -163,6 +163,8 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
     if (format == FORMAT_JPEG && SHARE_FALLBACK_EIGHTHS) {
       eighths = 8 / covering_scale(width, height, decoded);
       least = 8 / covering_scale(width, height, size);
+      while (SHARE_FALLBACK_EIGHTHS == 2 && least > 1 && eighths_scaled(width, least - 1) >= size.width && eighths_scaled(height, least - 1) >= size.height)
+        least--;
       while (eighths > least &&
              !decodes_within(format, eighths_scaled(width, eighths), eighths_scaled(height, eighths), size, memory, memory_mb))
         eighths--;
