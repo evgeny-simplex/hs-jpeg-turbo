@@ -270,11 +270,11 @@ for config in "$@"; do
     echo '```'
     for variant in native sandbox; do
       for file in $largest; do
-        echo "$variant 256 MiB $(SANDBOX_MEMORY_MB=256 SANDBOX_DEADLINE_MS=0 "$out/$variant-$name.exe" time 1 4320 "$file" || echo "$(basename "$file") failed")"
+        echo "$variant 256 MiB $(SANDBOX_MEMORY_MB=256 SANDBOX_DEADLINE_MS=600000 "$out/$variant-$name.exe" time 1 4320 "$file" || echo "$(basename "$file") failed")"
       done
       for memory in 512 1024; do
         for file in "$FIXTURES"/largest/*progressive*; do
-          echo "$variant $memory MiB $(SANDBOX_MEMORY_MB=$memory SANDBOX_DEADLINE_MS=0 "$out/$variant-$name.exe" time 1 4320 "$file" || echo "$(basename "$file") failed")"
+          echo "$variant $memory MiB $(SANDBOX_MEMORY_MB=$memory SANDBOX_DEADLINE_MS=600000 "$out/$variant-$name.exe" time 1 4320 "$file" || echo "$(basename "$file") failed")"
         done
       done
     done
