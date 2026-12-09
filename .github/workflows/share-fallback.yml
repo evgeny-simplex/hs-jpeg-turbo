@@ -157,6 +157,15 @@ jobs:
           - variant: sharpfb
             harness: true
             defines: SHARE_FALLBACK_SHARPEN=1
+          - variant: sharp11
+            harness: true
+            defines: SHARE_SHARPEN_NEAR=11
+          - variant: sharp12
+            harness: true
+            defines: SHARE_SHARPEN_NEAR=12
+          - variant: q4
+            harness: true
+            defines: SHARE_FALLBACK_QUARTER=1
           - variant: m8
             harness: true
             defines: SHARE_FALLBACK_EIGHTHS=1
@@ -289,7 +298,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, sharpfb, m8, m8t]
+        variant: [base, sharpfb, sharp11, sharp12, q4, m8, m8t]
         set: [corpus, pictures]
     steps:
       - uses: actions/checkout@v6
@@ -352,12 +361,12 @@ jobs:
       - name: Show the CPU
         run: lscpu
 
-      - name: Time each variant on each picture within 70 MiB, one after the other
+      - name: Time each variant on the corpus and the progressive pictures within 70 MiB, one after the other
         run: |
           chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
           mkdir -p "$RUNNER_TEMP/timing"
-          for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*.jpg; do
-            for variant in base sharpfb m8 m8t; do
+          for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*-progressive.jpg; do
+            for variant in base sharpfb sharp11 sharp12 q4 m8 m8t; do
               "$RUNNER_TEMP/drivers/driver-$variant/share-prepare" run - 70 2000 2 3 "$file" | sed "s/^/$variant\t/" >> "$RUNNER_TEMP/timing/timing.tsv"
             done
           done

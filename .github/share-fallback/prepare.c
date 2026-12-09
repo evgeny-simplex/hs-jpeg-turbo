@@ -29,6 +29,12 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #ifndef SHARE_FALLBACK_TIGHT
 #define SHARE_FALLBACK_TIGHT 0
 #endif
+#ifndef SHARE_SHARPEN_NEAR
+#define SHARE_SHARPEN_NEAR 0
+#endif
+#ifndef SHARE_FALLBACK_QUARTER
+#define SHARE_FALLBACK_QUARTER 0
+#endif
 
 static int share_fallback;
 
@@ -166,6 +172,9 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
       while (scale < covering_scale(width, height, size) && !decodes_within(format, dct_scaled(width, scale), dct_scaled(height, scale), size, memory, memory_mb))
         scale *= 2;
       share_fallback = scale > covering_scale(width, height, decoded);
+      if (SHARE_FALLBACK_QUARTER && share_fallback && scale < 8 && dct_scaled(width, scale) * 10 <= size.width * 11 &&
+          dct_scaled(height, scale) * 10 <= size.height * 11)
+        scale *= 2;
     } else if (!decodes_within(format, decoded.width, decoded.height, size, memory, memory_mb)) {
       decoded = size;
     }
@@ -916,15 +925,18 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
                           uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
 {
   size_t n;
-  int orientation, p3;
+  int orientation, p3, near;
   uint8_t *pixels;
   const char *error;
   uint32_t i;
 
   if (!channels(image->layout))
     return "unsupported pixel layout";
+  near = SHARE_SHARPEN_NEAR && fitted && (width != display_width || height != display_height) &&
+         (uint64_t)width * 10 <= (uint64_t)display_width * SHARE_SHARPEN_NEAR && (uint64_t)height * 10 <= (uint64_t)display_height * SHARE_SHARPEN_NEAR;
   if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
+  near = near && (image->layout == LAYOUT_RGB8 || image->layout == LAYOUT_RGBA8);
   if (SHARE_FALLBACK_SHARPEN && fitted && share_fallback && (image->layout == LAYOUT_RGB8 || image->layout == LAYOUT_RGBA8)) {
     const Size sharpened = {width, height};
 
@@ -947,6 +959,16 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     image->pixels = pixels;
   }
   for (i = 0; i < count; i++)
-    errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
+    if (!near || (requests[i] & PREPARE_DATA_URI))
+      errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
+  if (near) {
+    const Size sharpened = {width, height};
+
+    if (!sharpen(image->pixels, sharpened, n))
+      return "out of memory";
+    for (i = 0; i < count; i++)
+      if (!(requests[i] & PREPARE_DATA_URI))
+        errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
+  }
   return NULL;
 }
