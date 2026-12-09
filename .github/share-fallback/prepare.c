@@ -35,6 +35,12 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #ifndef SHARE_FALLBACK_QUARTER
 #define SHARE_FALLBACK_QUARTER 0
 #endif
+#ifndef SHARE_FALLBACK_HYBRID
+#define SHARE_FALLBACK_HYBRID 0
+#endif
+#ifndef SHARE_FALLBACK_HYBRID_SHARPEN
+#define SHARE_FALLBACK_HYBRID_SHARPEN 0
+#endif
 
 static int share_fallback;
 
@@ -149,6 +155,16 @@ static int decodes_within(uint32_t format, int64_t width, int64_t height, Size s
   return memory->held + resized * pixel_bytes + (decoded > fit ? decoded : fit) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
 }
 
+static int tight_within(int64_t width, int64_t height, Size size, const DecodeMemory *memory, uint32_t memory_mb)
+{
+  const uint64_t pixel_bytes = channels(memory->layout) + (memory->layout == LAYOUT_RGB8 || memory->layout == LAYOUT_RGBA8 ? 0 : 3),
+                 decoded = (uint64_t)width * height * pixel_bytes, resized = (uint64_t)size.width * size.height, fit = resized * FIT_BYTES,
+                 linear = (uint64_t)__builtin_wasm_memory_size(0) << 16, decoding = memory->held - linear + decoded,
+                 fitting = resized * pixel_bytes + (decoded > fit ? decoded : fit);
+
+  return linear + (decoding > fitting ? decoding : fitting) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
+}
+
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
                          uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height)
 {
@@ -177,6 +193,12 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
       if (SHARE_FALLBACK_QUARTER && share_fallback && scale < 8 && dct_scaled(width, scale) * 10 <= size.width * 11 &&
           dct_scaled(height, scale) * 10 <= size.height * 11)
         scale *= 2;
+      if (SHARE_FALLBACK_HYBRID && share_fallback && dct_scaled(width, scale) * 4 < size.width * 5 && dct_scaled(height, scale) * 4 < size.height * 5) {
+        for (least = 16 / scale; least > 8 / scale && !tight_within(eighths_scaled(width, least), eighths_scaled(height, least), size, memory, memory_mb); least--)
+          ;
+        if (least > 8 / scale)
+          eighths = least;
+      }
     } else if (!decodes_within(format, decoded.width, decoded.height, size, memory, memory_mb)) {
       decoded = size;
     }
@@ -936,6 +958,9 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     return "unsupported pixel layout";
   near = SHARE_SHARPEN_NEAR && fitted && (width != display_width || height != display_height) &&
          (uint64_t)width * 10 <= (uint64_t)display_width * SHARE_SHARPEN_NEAR && (uint64_t)height * 10 <= (uint64_t)display_height * SHARE_SHARPEN_NEAR;
+  if (SHARE_FALLBACK_HYBRID_SHARPEN)
+    near = fitted && share_fallback && (width != display_width || height != display_height) && (uint64_t)width * 10 <= (uint64_t)display_width * 12 &&
+           (uint64_t)height * 10 <= (uint64_t)display_height * 12;
   if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
   near = near && (image->layout == LAYOUT_RGB8 || image->layout == LAYOUT_RGBA8);

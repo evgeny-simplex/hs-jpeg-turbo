@@ -16,8 +16,168 @@ defaults:
 
 env:
   FIRST_RUN: 48375222613
+  SECOND_RUN: 48396544760
 
 jobs:
+  master-arm:
+    name: master's share thumbnails (arm)
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Show the runner
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes
+
+      - name: Build the thumbnail tool for the iOS simulator
+        run: |
+          xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" -O .github/share-fallback/thumbnail.swift -o "$RUNNER_TEMP/thumbnail"
+
+      - name: Make master's thumbnails in an iPhone simulator, as downsampleImage and resizeImageWithCore do in the share extension
+        run: |
+          out=$RUNNER_TEMP/master/arm
+          mkdir -p "$out/corpus" "$out/pictures"
+          read -r runtime device < <(xcrun simctl list runtimes --json | python3 -I -c '
+          import json, sys
+          version = lambda v: [int(x) for x in v.split(".")]
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+          sdk = [r for r in runtimes if r["version"].startswith(sys.argv[1])]
+          r = (sdk or sorted(runtimes, key=lambda r: version(r["version"])))[-1]
+          print(r["identifier"], [t["identifier"] for t in r["supportedDeviceTypes"] if t["productFamily"] == "iPhone" and "Pro" not in t["name"] and "Plus" not in t["name"] and "e" != t["name"][-1]][-1])' "$(xcrun --sdk iphonesimulator --show-sdk-version)")
+          udid=$(xcrun simctl create share-fallback "$device" "$runtime")
+          {
+            sw_vers
+            uname -m
+            xcodebuild -version
+            echo "simulator $device, runtime $runtime"
+          } | tee "$out/runner.txt"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          files=$(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|")
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/corpus" $files | tee "$out/corpus.tsv"
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/pictures" "$RUNNER_TEMP"/pictures/*.jpg | tee "$out/pictures.tsv"
+          xcrun simctl shutdown "$udid"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: master-arm
+          path: ${{ runner.temp }}/master
+          retention-days: 7
+
+  master-fit-arm:
+    name: master's fit of the arm thumbnails
+    needs: master-arm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-base
+          path: ${{ runner.temp }}/driver
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: master-arm
+          path: ${{ runner.temp }}/master
+
+      - name: Prepare each thumbnail as master's core does, within 4320 pixels and 261120 bytes, with its 14000-character preview
+        run: |
+          driver=$RUNNER_TEMP/driver/share-prepare
+          chmod +x "$driver"
+          cat "$RUNNER_TEMP/master/arm/runner.txt"
+          for set in corpus pictures; do
+            out=$RUNNER_TEMP/results/$set/master-arm/512
+            mkdir -p "$out"
+            "$driver" run "$out" 512 4320 0 1 "$RUNNER_TEMP/master/arm/$set"/* > "$RUNNER_TEMP/results/$set/master-arm/run-512.tsv"
+          done
+          mkdir -p "$RUNNER_TEMP/results/thumbnails/arm"
+          cp "$RUNNER_TEMP/master/arm"/*.txt "$RUNNER_TEMP/master/arm"/*.tsv "$RUNNER_TEMP/results/thumbnails/arm/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-master-arm
+          path: ${{ runner.temp }}/results
+          retention-days: 7
+
+  score-arm:
+    needs: master-fit-arm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Restore ssimulacra2
+        uses: actions/cache@v4
+        with:
+          path: ~/ssimulacra2
+          key: ssimulacra2-libjxl-v0.11.1-ubuntu-24.04
+
+      - name: Install the libraries of ssimulacra2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpng-dev libjpeg-turbo8-dev libgif-dev
+          ls -l ~/ssimulacra2/ssimulacra2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: results-master-arm
+          path: ${{ runner.temp }}/results
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Score master's arm outputs
+        run: |
+          pip install Pillow==10.4.0
+          mkdir -p "$RUNNER_TEMP/scores"
+          for set in corpus pictures; do
+            python -I .github/share-fallback/score.py "$RUNNER_TEMP/$set" "$RUNNER_TEMP/results/$set" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/scores/$set-arm-scores.json"
+          done
+          cp -R "$RUNNER_TEMP/results/thumbnails" "$RUNNER_TEMP/scores/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scores-arm
+          path: ${{ runner.temp }}/scores
+          retention-days: 7
+
   generate:
     name: module and driver (${{ matrix.variant }})
     runs-on: ubuntu-24.04
@@ -25,8 +185,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: m8tf
-            defines: SHARE_FALLBACK_EIGHTHS=2 SHARE_FALLBACK_TIGHT=1
+          - variant: hyb
+            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_SHARPEN=1
+          - variant: hybns
+            defines: SHARE_FALLBACK_HYBRID=1
     steps:
       - uses: actions/checkout@v6
         with:
@@ -98,45 +260,6 @@ jobs:
           path: ${{ runner.temp }}/driver
           retention-days: 7
 
-  master-fit-intel:
-    name: master's fit of the Intel thumbnails of the first run
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: driver-base
-          path: ${{ runner.temp }}/driver
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: master-intel
-          path: ${{ runner.temp }}/master
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - name: Prepare each thumbnail as master's core does, within 4320 pixels and 261120 bytes, with its 14000-character preview
-        run: |
-          driver=$RUNNER_TEMP/driver/share-prepare
-          chmod +x "$driver"
-          cat "$RUNNER_TEMP/master/intel/runner.txt"
-          for set in corpus pictures; do
-            out=$RUNNER_TEMP/results/$set/master-intel/512
-            mkdir -p "$out"
-            "$driver" run "$out" 512 4320 0 1 "$RUNNER_TEMP/master/intel/$set"/* > "$RUNNER_TEMP/results/$set/master-intel/run-512.tsv"
-          done
-          mkdir -p "$RUNNER_TEMP/results/thumbnails/intel"
-          cp "$RUNNER_TEMP/master/intel"/*.txt "$RUNNER_TEMP/master/intel"/*.tsv "$RUNNER_TEMP/results/thumbnails/intel/"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: results-master-intel
-          path: ${{ runner.temp }}/results
-          retention-days: 7
-
   outputs:
     name: outputs and least memory (${{ matrix.variant }}, ${{ matrix.set }})
     needs: generate
@@ -145,7 +268,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [m8tf]
+        variant: [hyb, hybns]
         set: [corpus, pictures]
     steps:
       - uses: actions/checkout@v6
@@ -215,25 +338,23 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: driver-m8t
-          path: ${{ runner.temp }}/drivers/driver-m8t
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
+          name: driver-hyb
+          path: ${{ runner.temp }}/drivers/driver-hyb
 
       - uses: actions/download-artifact@v4
         with:
-          name: driver-m8tf
-          path: ${{ runner.temp }}/drivers/driver-m8tf
+          name: driver-hybns
+          path: ${{ runner.temp }}/drivers/driver-hybns
 
       - name: Show the CPU
         run: lscpu
 
-      - name: Time base, m8t and m8tf on the corpus and the progressive pictures within 70 MiB, one after the other
+      - name: Time base, hyb and hybns on the corpus and the progressive pictures within 70 MiB, one after the other
         run: |
           chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
           mkdir -p "$RUNNER_TEMP/timing"
           for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*-progressive.jpg; do
-            for variant in base m8t m8tf; do
+            for variant in base hyb hybns; do
               "$RUNNER_TEMP/drivers/driver-$variant/share-prepare" run - 70 2000 2 3 "$file" | sed "s/^/$variant\t/" >> "$RUNNER_TEMP/timing/timing.tsv"
             done
           done
@@ -246,7 +367,7 @@ jobs:
           retention-days: 7
 
   score:
-    needs: [outputs, master-fit-intel]
+    needs: outputs
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -291,7 +412,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: results-corpus-*
+          pattern: results-*-base
           path: ${{ runner.temp }}/results
           merge-multiple: true
           run-id: ${{ env.FIRST_RUN }}
@@ -299,15 +420,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: results-pictures-*
+          name: results-master-intel
           path: ${{ runner.temp }}/results
-          merge-multiple: true
-          run-id: ${{ env.FIRST_RUN }}
+          run-id: ${{ env.SECOND_RUN }}
           github-token: ${{ github.token }}
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: results-*
+          pattern: results-*-hyb*
           path: ${{ runner.temp }}/results
           merge-multiple: true
 
