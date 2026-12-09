@@ -804,7 +804,7 @@ unit_deadlineInReadCallback = do
 unit_growthDeadline :: IO ()
 unit_growthDeadline = do
   growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 0} 0 >>= assertBool "memory grown to 16 MiB without a deadline" . isRight
-  growSandbox defaultLimits {memoryLimitMB = 16, timeoutMs = 20} (2 ^ (29 :: Int)) >>= (@?= Left "deadline exceeded")
+  growSandbox defaultLimits {memoryLimitMB = 1024, timeoutMs = 1} 0 >>= (@?= Left "deadline exceeded")
 
 unit_concurrent :: IO ()
 unit_concurrent = do
