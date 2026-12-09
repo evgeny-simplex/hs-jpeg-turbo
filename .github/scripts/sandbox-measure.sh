@@ -185,6 +185,12 @@ check() {
     mkdir -p "$out/check-$variant-$name-4320"
     "$out/$variant-$name.exe" check "$out/check-$variant-$name-4320" 4320 $largest
   fi
+  if [ $variant = sandbox ]; then
+    mkdir -p "$out/check-sandbox-$name-2000"
+    for request in "4320 0 0 261120" "4320 0 4 14000" "4320 1 4 12500" "2000 2 0 261120" "2000 2 4 14000"; do
+      SANDBOX_MEMORY_MB=512 "$out/sandbox-$name.exe" prepare-check "$out/check-sandbox-$name-${request%% *}" $request "$FIXTURES"/prepare/*
+    done
+  fi
 }
 
 check_jpeg_c_paths() {
