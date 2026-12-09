@@ -17,7 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 #endif
-#if defined(__ANDROID__) && !defined(__LP64__)
+#ifdef __linux__
 #include <sys/syscall.h>
 #endif
 #ifdef __APPLE__
@@ -127,6 +127,10 @@ struct worker {
 #endif
 #ifdef __APPLE__
   qos_class_t qos;
+  atomic_uint sent;
+  atomic_int sending;
+#elif defined(__linux__)
+  pid_t tid;
 #endif
 };
 
@@ -724,10 +728,55 @@ static void wait_until(uint64_t ns)
 }
 #endif
 
+#ifdef __APPLE__
 static void interrupt(sandbox *session)
 {
-  pthread_kill(session->worker->thread, DEADLINE_SIGNAL);
+  worker *w = session->worker;
+
+  atomic_store(&w->sending, 1);
+  atomic_fetch_add(&w->sent, 1);
+  if (pthread_kill(w->thread, DEADLINE_SIGNAL) != 0)
+    atomic_fetch_sub(&w->sent, 1);
+  atomic_store(&w->sending, 0);
 }
+
+static int sent_by_watchdog(worker *w, const siginfo_t *info)
+{
+  unsigned int sent;
+  sigset_t pending;
+
+  (void)info;
+  do {
+    while (atomic_load(&w->sending))
+      ;
+    sent = atomic_load(&w->sent);
+  } while (atomic_load(&w->sending));
+  if (!sent)
+    return 0;
+  if (sigpending(&pending) == 0 && !sigismember(&pending, DEADLINE_SIGNAL))
+    atomic_fetch_sub(&w->sent, sent);
+  return 1;
+}
+#else
+static void interrupt(sandbox *session)
+{
+  siginfo_t info;
+
+  memset(&info, 0, sizeof(info));
+  info.si_signo = DEADLINE_SIGNAL;
+  info.si_code = SI_QUEUE;
+  info.si_pid = getpid();
+  info.si_uid = getuid();
+  info.si_value.sival_ptr = &watchdog;
+  syscall(SYS_rt_tgsigqueueinfo, getpid(), session->worker->tid, DEADLINE_SIGNAL, &info);
+}
+
+static int sent_by_watchdog(worker *w, const siginfo_t *info)
+{
+  (void)w;
+  return info->si_code == SI_QUEUE && info->si_pid == getpid() && info->si_value.sival_ptr == &watchdog;
+}
+#endif
 
 static void chain(const struct sigaction *previous, int signal, siginfo_t *info, void *context)
 {
@@ -741,11 +790,12 @@ static void chain(const struct sigaction *previous, int signal, siginfo_t *info,
 
 static void deadline_signal(int signal, siginfo_t *info, void *context)
 {
-  sandbox *session = current();
+  worker *w = this_worker();
+  sandbox *session;
 
-  if (!session || !session->expired)
+  if (!w || !sent_by_watchdog(w, info))
     chain(&previous_deadline, signal, info, context);
-  else if (session->in_module)
+  else if ((session = w->session) && session->expired && session->in_module)
     stop(&session->env, SANDBOX_DEADLINE);
 }
 
@@ -1083,6 +1133,9 @@ static void measure_stack(worker *w)
 static void serve(worker *w)
 {
   set_worker(w);
+#if defined(__linux__)
+  w->tid = (pid_t)syscall(SYS_gettid);
+#endif
   if (stacks_measured)
     paint_stack(w);
   lock_worker(w);
