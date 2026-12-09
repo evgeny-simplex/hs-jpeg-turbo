@@ -1,0 +1,105 @@
+From 532f28a741eaeedfc10a4abda81b3efda9308093 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 01:27:12 +0000
+Subject: [PATCH 16/16] jcphuff.c: find the nonzero coefficients of blocks in
+ natural order inline too
+
+During the trellis passes, the blocks are in natural order, so that the row encoders still called the data preparation for each block of the scans that gather statistics for the trellis.  With WebAssembly SIMD, the progressive encoder now builds, once per image, a table of the zigzag positions of each set of nonzero coefficients of a row of 8 in natural order, so that the masks of a block in natural order are the unions of 8 table entries of its rows.  The output is identical.
+---
+ jcphuff.c | 61 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/jcphuff.c b/jcphuff.c
+index 742f298..2cea197 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -98,6 +98,10 @@ typedef struct {
+ 
+   /* Statistics tables for optimization; again, one set is enough */
+   long *count_ptrs[NUM_HUFF_TBLS];
++
++#ifdef __wasm_simd128__
++  unsigned long long *zigzag_bits;
++#endif
+ } phuff_entropy_encoder;
+ 
+ typedef phuff_entropy_encoder *phuff_entropy_ptr;
+@@ -868,6 +872,20 @@ nonzero_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+     }
+     return (mask >> cinfo->Ss) & ((1ULL << Sl) - 1);
+   }
++  if (cinfo->master->block_order == jpeg_natural_order) {
++    unsigned long long mask = 0;
++    int v;
++
++    for (v = 0; v < DCTSIZE; v++) {
++      const v128_t coefs = wasm_v128_load(block + DCTSIZE * v);
++      const v128_t zero = wasm_i16x8_eq(
++        wasm_u16x8_shr(wasm_i16x8_abs(coefs), cinfo->Al), wasm_i16x8_splat(0));
++
++      mask |= entropy->zigzag_bits[256 * v +
++                                   (~wasm_i16x8_bitmask(zero) & 0xFF)];
++    }
++    return (mask >> cinfo->Ss) & ((1ULL << Sl) - 1);
++  }
+ #endif
+   entropy->AC_first_prepare(block, cinfo->master->block_order + cinfo->Ss,
+                             Sl, cinfo->Al, values, bits);
+@@ -1303,6 +1321,25 @@ nonzero_AC_refine(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+     *eob = ones ? 63 - __builtin_clzll(ones) : 0;
+     return (nonzero >> cinfo->Ss) & band;
+   }
++  if (cinfo->master->block_order == jpeg_natural_order) {
++    const unsigned long long band = (1ULL << Sl) - 1;
++    unsigned long long nonzero = 0, ones = 0;
++    int v;
++
++    for (v = 0; v < DCTSIZE; v++) {
++      const v128_t absolute =
++        wasm_u16x8_shr(wasm_i16x8_abs(wasm_v128_load(block + DCTSIZE * v)),
++                       cinfo->Al);
++
++      nonzero |= entropy->zigzag_bits[256 * v + (~wasm_i16x8_bitmask(
++        wasm_i16x8_eq(absolute, wasm_i16x8_splat(0))) & 0xFF)];
++      ones |= entropy->zigzag_bits[256 * v + wasm_i16x8_bitmask(
++        wasm_i16x8_eq(absolute, wasm_i16x8_splat(1)))];
++    }
++    ones = (ones >> cinfo->Ss) & band;
++    *eob = ones ? 63 - __builtin_clzll(ones) : 0;
++    return (nonzero >> cinfo->Ss) & band;
++  }
+ #endif
+   *eob = entropy->AC_refine_prepare(block,
+                                     cinfo->master->block_order + cinfo->Ss,
+@@ -1545,6 +1582,30 @@ jinit_phuff_encoder(j_compress_ptr cinfo)
+     entropy->count_ptrs[i] = NULL;
+   }
+   entropy->bit_buffer = NULL;   /* needed only in AC refinement scan */
++
++#ifdef __wasm_simd128__
++  {
++    int zigzag_index[DCTSIZE2];
++    int row, lanes, lane;
++
++    for (i = 0; i < DCTSIZE2; i++)
++      zigzag_index[jpeg_natural_order[i]] = i;
++    entropy->zigzag_bits = (unsigned long long *)
++      (*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_IMAGE,
++                                  DCTSIZE * 256 * sizeof(unsigned long long));
++    for (row = 0; row < DCTSIZE; row++) {
++      for (lanes = 0; lanes < 256; lanes++) {
++        unsigned long long bits = 0;
++
++        for (lane = 0; lane < DCTSIZE; lane++) {
++          if (lanes & (1 << lane))
++            bits |= 1ULL << zigzag_index[DCTSIZE * row + lane];
++        }
++        entropy->zigzag_bits[256 * row + lanes] = bits;
++      }
++    }
++  }
++#endif
+ }
+ 
+ #endif /* C_PROGRESSIVE_SUPPORTED */
