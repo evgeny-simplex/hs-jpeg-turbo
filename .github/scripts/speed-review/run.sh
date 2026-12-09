@@ -231,7 +231,7 @@ neon_functions() {
   local neon=$jpeg/mozjpeg/simd/arm/aarch64/jsimd.c function source objects=$root/$work/neon-obj
   local functions=(rgb_ycc h2v2_downsample h2v1_downsample convsamp fdct_islow quantize huff_encode_one_block encode_mcu_AC_first_prepare
     encode_mcu_AC_refine_prepare)
-  diff "$work/out/native-ref.txt" "$work/out/native-neon.txt" | awk '/^>/ { print $2 }' > "$work/out/neon-cases"
+  { diff "$work/out/native-ref.txt" "$work/out/native-neon.txt" || true; } | awk '/^>/ { print $2 }' > "$work/out/neon-cases"
   if [ ! -s "$work/out/neon-cases" ]; then
     return
   fi
