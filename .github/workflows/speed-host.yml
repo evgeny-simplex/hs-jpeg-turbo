@@ -91,12 +91,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        if: runner.os == 'macOS'
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
       - id: setup
         uses: simplex-chat/setup-haskell-action@v2
@@ -205,6 +209,9 @@ jobs:
             os: ubuntu-24.04-arm
             size: arm-linux-gnueabihf-size
             config: gcc|arm-linux-gnueabihf-gcc -static -march=armv7-a -mfpu=neon -mfloat-abi=hard -O2
+          - platform: macOS x86-64
+            os: macos-15-intel
+            config: clang|cc -O2
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
