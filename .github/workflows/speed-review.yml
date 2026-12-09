@@ -1,18 +1,48 @@
 name: speed review
 
 on:
-  push:
-    branches:
-      - ep/speed-simd-review
   workflow_dispatch:
+    inputs:
+      encode:
+        description: Compare the encoder outputs
+        type: boolean
+        default: true
+      pipeline:
+        description: Compare the prepared pictures
+        type: boolean
+        default: true
+      neon:
+        description: Compare the Neon code of master's native aarch64 build with the C code
+        type: boolean
+        default: true
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  neon:
+    name: master's Neon encoder on aarch64, shard ${{ matrix.shard }}
+    if: inputs.neon
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Encode pictures with master's native aarch64 build, with and without Neon, and compare the outputs with the C code
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bash .github/scripts/speed-review/run.sh neon $(((16 + SHARD) * 32000)) 32000
+
   encode:
     name: encodes on ${{ matrix.platform }}, shard ${{ matrix.shard }}
+    if: inputs.encode
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -70,6 +100,7 @@ jobs:
 
   pipeline:
     name: prepared pictures on ${{ matrix.platform }}
+    if: inputs.pipeline
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -94,11 +125,11 @@ jobs:
         with:
           submodules: true
 
-      - name: Install the armv7 cross compiler
+      - name: Install the armv7 cross compilers of C and C++
         if: matrix.size
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
       - name: Prepare pictures with the committed module and with the unpatched native code, and compare the outputs
         env:

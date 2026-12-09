@@ -239,17 +239,12 @@ static void fill(const Case *c, uint8_t *rgb)
       b[0] /= 4;
       b[1] /= 4;
       b[2] /= 4;
-      switch (below(&rng, 3)) {
-      case 0:
-        rectangle(rgb, w, h, (int)below(&rng, (uint32_t)w), 0, 1 + (int)below(&rng, 3), h, b);
-        break;
-      case 1:
-        rectangle(rgb, w, h, 0, (int)below(&rng, (uint32_t)h), w, 1 + (int)below(&rng, 3), b);
-        break;
-      default:
-        rectangle(rgb, w, h, (int)below(&rng, (uint32_t)w), (int)below(&rng, (uint32_t)h), 1 + (int)below(&rng, (uint32_t)w),
-                  1 + (int)below(&rng, (uint32_t)h), b);
-      }
+      split = (int)below(&rng, 3);
+      ox = (int)below(&rng, (uint32_t)w);
+      oy = (int)below(&rng, (uint32_t)h);
+      dx = split == 1 ? w : 1 + (int)below(&rng, split ? (uint32_t)w : 3);
+      dy = split == 0 ? h : 1 + (int)below(&rng, split == 1 ? 3 : (uint32_t)h);
+      rectangle(rgb, w, h, split == 1 ? 0 : ox, split == 0 ? 0 : oy, dx, dy, b);
     }
     break;
   case 9:
@@ -290,7 +285,9 @@ static void fill(const Case *c, uint8_t *rgb)
       b[0] = next(&rng) & 1 ? 255 : 0;
       b[1] = next(&rng) & 1 ? 255 : 0;
       b[2] = next(&rng) & 1 ? 255 : 0;
-      memcpy(rgb + ((size_t)below(&rng, (uint32_t)h) * w + below(&rng, (uint32_t)w)) * 3, b, 3);
+      y = (int)below(&rng, (uint32_t)h);
+      x = (int)below(&rng, (uint32_t)w);
+      memcpy(rgb + ((size_t)y * w + x) * 3, b, 3);
     }
     break;
   case 14:
@@ -693,7 +690,7 @@ static void decode_to_ppm(const char *input, const char *output)
   }
 }
 
-#ifdef __wasm_simd128__
+#if defined(__wasm_simd128__) || defined(SPEED_DIFF_UNITS)
 void jsimd_rgb_ycc_convert(j_compress_ptr cinfo, JSAMPARRAY input_buf, JSAMPIMAGE output_buf, JDIMENSION output_row, int num_rows);
 void jsimd_fdct_islow(short *data);
 void jpeg_fdct_islow(short *data);
@@ -922,7 +919,7 @@ int main(int argc, char **argv)
   } else if (argc == 4 && !strcmp(argv[1], "ppm")) {
     decode_to_ppm(argv[2], argv[3]);
     return 0;
-#ifdef __wasm_simd128__
+#if defined(__wasm_simd128__) || defined(SPEED_DIFF_UNITS)
   } else if (argc == 3 && !strcmp(argv[1], "units")) {
     const int colour_failure = colours();
 

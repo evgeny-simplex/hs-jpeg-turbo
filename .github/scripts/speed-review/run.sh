@@ -151,8 +151,10 @@ encode() {
   statistics "$work/out/native-ref.txt" | tee -a "$summary"
   for variant in native-patched patched.wasm frames.wasm; do
     compare native-ref $variant txt
+    breakdown native-ref $variant txt
   done
   compare frames.wasm patched.wasm txt
+  breakdown frames.wasm patched.wasm txt
   if [ "$extra" = 1 ]; then
     echo "### Large pictures, unit checks of the SIMD functions" | tee -a "$summary"
     for variant in native-ref native-patched patched.wasm frames.wasm; do
@@ -164,6 +166,63 @@ encode() {
     done
     runner patched.wasm units 2000000 | tee -a "$summary" || failed=1
   fi
+  exit $failed
+}
+
+compare_prepared() {
+  local index=$1 settings=$2 reference=$3 exe=$4 file dir=$work/prepared/$1
+  if diff -rq "$dir/$reference" "$dir/$exe" > "$dir/$reference-$exe.diff"; then
+    echo "- settings $settings: $exe identical to $reference for $(ls "$dir/$reference" | wc -l) inputs" | tee -a "$summary"
+  else
+    {
+      echo "- settings $settings: $exe differs from $reference for $(wc -l < "$dir/$reference-$exe.diff") inputs"
+      echo '```'
+      sed -n 's|^Files .*/\([^/]*\) and .* differ$|\1|p' "$dir/$reference-$exe.diff" | head -20 | while read -r file; do
+        echo "$file: $reference $(head -1 "$dir/$reference/$file"), $exe $(head -1 "$dir/$exe/$file")"
+      done
+      head -20 "$dir/$reference-$exe.diff"
+      echo '```'
+    } | tee -a "$summary"
+    failed=1
+  fi
+}
+
+build_neon() {
+  ${CC:-gcc} -O2 -ffp-contract=off -DNEON_INTRINSICS -DSPEED_DIFF_UNITS -DBMP_SUPPORTED -DPPM_SUPPORTED -I $jpeg -I $jpeg/mozjpeg \
+    $(mozjpeg_sources $jpeg/mozjpeg) $(sed -n '/if arch(aarch64)/,/if arch(arm)/p' jpeg-turbo/jpeg-turbo.cabal | sed -n "s|^ *cbits/\\(.*\\.c\\)$|$jpeg/\\1|p") \
+    $jpeg/encode.c $here/speed-diff.c -lm -o "$work/native-neon"
+  printf '#!/bin/sh\nJSIMD_FORCENONE=1 exec "%s" "$@"\n' "$root/$work/native-neon" > "$work/native-neon-c"
+  chmod +x "$work/native-neon-c"
+}
+
+breakdown() {
+  diff "$work/out/$1.$3" "$work/out/$2.$3" | awk '/^>/ { print "mode " $3 ", content " $7 }' | sort | uniq -c | sed 's/^/  /' | tee -a "$summary" || true
+}
+
+neon() {
+  local start=$1 count=$2 variant
+  prepare_work
+  download test.jpg 8889b4f251094801ab9ecb4eabea123250b4514f68366d8cc7546607162a6361
+  build_native native-ref $jpeg/mozjpeg
+  build_neon
+  photos
+  echo "### Encodes $start to $((start + count - 1)) with the Neon code of master's native aarch64 build" | tee -a "$summary"
+  for variant in native-ref native-neon native-neon-c; do
+    run_range $variant "$start" "$count"
+  done
+  statistics "$work/out/native-ref.txt" | tee -a "$summary"
+  for variant in native-neon native-neon-c; do
+    compare native-ref $variant txt
+    breakdown native-ref $variant txt
+  done
+  for variant in native-ref native-neon native-neon-c; do
+    runner $variant large $(photo_arguments "") > "$work/out/$variant.large" || failed=1
+  done
+  for variant in native-neon native-neon-c; do
+    compare native-ref $variant large
+  done
+  echo "### Neon functions of master's native aarch64 build against the C code" | tee -a "$summary"
+  "$work/native-neon" units 2000000 | tee -a "$summary" || true
   exit $failed
 }
 
@@ -220,21 +279,11 @@ pipeline() {
       wait "$k" || failed=1
     done
     for exe in "${exes[@]:1}"; do
-      if diff -rq "$work/prepared/$index/native" "$work/prepared/$index/$exe" > "$work/prepared/$index/$exe.diff"; then
-        echo "- settings $settings: $exe identical to native for $(ls "$work/prepared/$index/native" | wc -l) inputs" | tee -a "$summary"
-      else
-        {
-          echo "- settings $settings: $exe differs from native for $(wc -l < "$work/prepared/$index/$exe.diff") inputs"
-          echo '```'
-          sed -n 's|^Files .*/\([^/]*\) and .* differ$|\1|p' "$work/prepared/$index/$exe.diff" | head -20 | while read -r file; do
-            echo "$file: native $(head -1 "$work/prepared/$index/native/$file"), $exe $(head -1 "$work/prepared/$index/$exe/$file")"
-          done
-          head -20 "$work/prepared/$index/$exe.diff"
-          echo '```'
-        } | tee -a "$summary"
-        failed=1
-      fi
+      compare_prepared "$index" "$settings" native "$exe"
     done
+    if [ "$arm" = true ]; then
+      compare_prepared "$index" "$settings" native-c sandbox
+    fi
     for file in "$work/prepared/$index/native"/*.out; do
       head -n 1 "$file" | cut -d ' ' -f 1-2
     done | sort | uniq -c | tr -s ' \n' ' ' | sed 's/^/  native statuses (ok 1 JPEG, ok 2 PNG):/' | tee -a "$summary"
@@ -245,9 +294,10 @@ pipeline() {
 
 case $command in
   encode) encode "$@" ;;
+  neon) neon "$@" ;;
   pipeline) pipeline "$@" ;;
   *)
-    echo "usage: $0 encode START COUNT EXTRA | pipeline PLATFORM CONFIG" >&2
+    echo "usage: $0 encode START COUNT EXTRA | neon START COUNT | pipeline PLATFORM CONFIG" >&2
     exit 2
     ;;
 esac
