@@ -1,0 +1,40 @@
+name: mozjpeg forward DCT overflow
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  report:
+    name: mozjpeg's SIMD forward DCT on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install NASM
+        if: runner.arch == 'X64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
+
+      - name: Show the CPU
+        run: lscpu
+
+      - name: Build mozjpeg, its pull request 453, two candidate fixes and libjpeg-turbo, and compare their SIMD and C outputs
+        run: bash .github/scripts/mozjpeg-report/run.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mozjpeg-report-${{ runner.arch }}
+          path: dist-newstyle/mozjpeg-report/out

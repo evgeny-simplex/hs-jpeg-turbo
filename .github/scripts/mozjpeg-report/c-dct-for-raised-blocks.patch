@@ -1,0 +1,38 @@
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -682,6 +682,20 @@
+ }
+ 
+ 
++#ifdef WITH_SIMD
++LOCAL(boolean)
++exceeds_sample_range(const DCTELEM *data)
++{
++  int i;
++
++  for (i = 0; i < DCTSIZE2; i++)
++    if (data[i] > 255 - CENTERJSAMPLE)
++      return TRUE;
++  return FALSE;
++}
++#endif
++
++
+ /*
+  * Perform forward DCT on one or more blocks of a component.
+  *
+@@ -723,7 +737,13 @@
+     }
+ 
+     /* Perform the DCT */
+-    (*do_dct) (workspace);
++#ifdef WITH_SIMD
++    if (do_preprocess && do_dct == jsimd_fdct_islow &&
++        exceeds_sample_range(workspace))
++      _jpeg_fdct_islow(workspace);
++    else
++#endif
++      (*do_dct) (workspace);
+ 
+     /* Save unquantized transform coefficients for later trellis quantization */
+     if (dst) {

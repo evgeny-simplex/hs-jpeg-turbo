@@ -1,0 +1,27 @@
+--- a/simd/arm/jfdctint-neon.c
++++ b/simd/arm/jfdctint-neon.c
+@@ -274,12 +274,19 @@
+   tmp11 = vaddq_s16(tmp1, tmp2);
+   tmp12 = vsubq_s16(tmp1, tmp2);
+ 
+-  row0 = vrshrq_n_s16(vaddq_s16(tmp10, tmp11), PASS1_BITS);
+-  row4 = vrshrq_n_s16(vsubq_s16(tmp10, tmp11), PASS1_BITS);
++  int32x4_t row0_l = vaddl_s16(vget_low_s16(tmp10), vget_low_s16(tmp11));
++  int32x4_t row0_h = vaddl_s16(vget_high_s16(tmp10), vget_high_s16(tmp11));
++  int32x4_t row4_l = vsubl_s16(vget_low_s16(tmp10), vget_low_s16(tmp11));
++  int32x4_t row4_h = vsubl_s16(vget_high_s16(tmp10), vget_high_s16(tmp11));
++  row0 = vcombine_s16(vrshrn_n_s32(row0_l, PASS1_BITS),
++                      vrshrn_n_s32(row0_h, PASS1_BITS));
++  row4 = vcombine_s16(vrshrn_n_s32(row4_l, PASS1_BITS),
++                      vrshrn_n_s32(row4_h, PASS1_BITS));
+ 
+-  tmp12_add_tmp13 = vaddq_s16(tmp12, tmp13);
+-  z1_l = vmull_lane_s16(vget_low_s16(tmp12_add_tmp13), consts.val[0], 2);
+-  z1_h = vmull_lane_s16(vget_high_s16(tmp12_add_tmp13), consts.val[0], 2);
++  z1_l = vmull_lane_s16(vget_low_s16(tmp12), consts.val[0], 2);
++  z1_h = vmull_lane_s16(vget_high_s16(tmp12), consts.val[0], 2);
++  z1_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp13), consts.val[0], 2);
++  z1_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp13), consts.val[0], 2);
+ 
+   int32x4_t row2_scaled_l =
+     vmlal_lane_s16(z1_l, vget_low_s16(tmp13), consts.val[0], 3);
