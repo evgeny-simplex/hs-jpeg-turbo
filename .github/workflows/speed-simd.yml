@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        list: [generate-3]
+        list: [generate-4]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -97,7 +97,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [Linux x86-64, Linux aarch64]
-        list: [steps-3]
+        list: [steps-4]
         include:
           - platform: Linux x86-64
             os: ubuntu-24.04
@@ -117,11 +117,10 @@ jobs:
           run-id: 48107589698
           github-token: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: modules-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/modules
+      - name: Download the modules of this run and of the listed runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/speed-modules.sh "$RUNNER_TEMP/modules" ${{ github.run_id }} $(cat .github/speed-simd/modules-run.txt)
 
       - name: Install clang and perf
         run: |
