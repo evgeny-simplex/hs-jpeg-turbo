@@ -73,7 +73,7 @@ library
   hs-source-dirs:
       src
   ghc-options: -Wmissing-export-lists
-  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -DSANDBOX_SIGNAL_TRACE
   include-dirs:
       cbits
       cbits/wasm2c

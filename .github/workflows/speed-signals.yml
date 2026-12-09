@@ -58,7 +58,6 @@ jobs:
 
       - name: Trace the deadline signals of the test suite, with memory reserved by mmap and grown by realloc
         run: |
-          printf 'package JuicyPixels-sandbox\n  cc-options: -DSANDBOX_SIGNAL_TRACE\n' > cabal.project.local
           mkdir -p "$RUNNER_TEMP/signals"
           for variant in mmap grow; do
             constraint=()
