@@ -209,6 +209,11 @@ stops() {
   if [ "$(uname)" = Darwin ]; then
     expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin-queue
   fi
+  if [ "${RUNNER_OS:-}" != Windows ]; then
+    for foreign in 0 1; do
+      expect "$sandbox" signals 8 3000 $foreign "$FIXTURES/workloads/photo-1280x720.jpg"
+    done
+  fi
   if [ "$(uname)" = Linux ]; then
     for failure in limit growth; do
       expect "$sandbox" memory $failure "$FIXTURES/workloads/photo-2560x1440.jpg"

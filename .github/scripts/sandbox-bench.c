@@ -7,7 +7,10 @@
 #endif
 #ifndef _WIN32
 #include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 #if defined(__APPLE__) && defined(SANDBOX)
 #include <dispatch/dispatch.h>
@@ -934,6 +937,121 @@ static int grow(void)
          peak_resident_mib());
   return status != 0;
 }
+
+#ifdef __APPLE__
+#define DEADLINE_SIGNAL SIGUSR1
+#else
+#define DEADLINE_SIGNAL (SIGRTMAX - 4)
+#endif
+
+typedef struct {
+  const uint8_t *data;
+  size_t size;
+  uint64_t decode_ns;
+  int calls, stopped, decoded, other;
+} Racer;
+
+static atomic_int foreign_calls;
+static volatile int racing;
+
+static void foreign_signal(int signal)
+{
+  (void)signal;
+  foreign_calls++;
+}
+
+static void *race(void *argument)
+{
+  Racer *racer = argument;
+  char message[SANDBOX_MESSAGE_SIZE];
+  Result r;
+  uint64_t start, ms;
+  int status, i;
+
+  for (i = 0; racing; i++) {
+    sandbox_limits near = limits;
+
+    start = sandbox_now_ns();
+    if (i % 2) {
+      ms = 1 + (uint64_t)(i % 5);
+      near.deadline_ns = start + ms * 1000000u;
+      status = sandbox_spin(&near, message);
+    } else {
+      near.deadline_ns = start + racer->decode_ns / 2 + racer->decode_ns * (uint64_t)(i % 11) / 10;
+      sandbox_close(open_and_decode(racer->data, racer->size, &display_size, &near, &r));
+      release(&r);
+      status = r.status;
+    }
+    racer->calls++;
+    if (status == SANDBOX_DEADLINE)
+      racer->stopped++;
+    else if (status == 0)
+      racer->decoded++;
+    else
+      racer->other++;
+  }
+  return NULL;
+}
+
+static int signals(int threads, int milliseconds, int foreign, const char *path)
+{
+  Racer *racers = calloc(threads, sizeof(*racers));
+  pthread_t *ids = calloc(threads, sizeof(*ids));
+  struct sigaction action;
+  size_t size;
+  unsigned char *data = read_file(path, &size);
+  uint64_t start, decode_ns, end;
+  Result r;
+  int i, sent = 0, calls = 0, stopped = 0, decoded = 0, other = 0, failed;
+
+  memset(&action, 0, sizeof(action));
+  action.sa_handler = foreign_signal;
+  sigemptyset(&action.sa_mask);
+  if (!racers || !ids || sigaction(DEADLINE_SIGNAL, &action, NULL) != 0)
+    return 1;
+  start = sandbox_now_ns();
+  sandbox_close(open_and_decode(data, size, &display_size, call_limits(start), &r));
+  decode_ns = sandbox_now_ns() - start;
+  release(&r);
+  if (r.status != 0)
+    return 1;
+  racing = 1;
+  for (i = 0; i < threads; i++) {
+    racers[i] = (Racer){data, size, decode_ns, 0, 0, 0, 0};
+    if (pthread_create(&ids[i], NULL, race, &racers[i]))
+      return 1;
+  }
+  end = sandbox_now_ns() + (uint64_t)milliseconds * 1000000u;
+  while (sandbox_now_ns() < end) {
+    if (foreign) {
+      kill(getpid(), DEADLINE_SIGNAL);
+      sent++;
+    }
+    usleep(2000);
+  }
+  racing = 0;
+  for (i = 0; i < threads; i++) {
+    pthread_join(ids[i], NULL);
+    calls += racers[i].calls;
+    stopped += racers[i].stopped;
+    decoded += racers[i].decoded;
+    other += racers[i].other;
+  }
+  usleep(100000);
+#ifdef __APPLE__
+  failed = foreign ? foreign_calls == 0 || foreign_calls > sent : foreign_calls != 0;
+#else
+  failed = foreign_calls != sent;
+#endif
+  failed = failed || other != 0 || stopped == 0 || decoded == 0;
+  printf("deadline signals beside a handler of signal %d of the process\t%d threads, %d calls, %d stopped, %d decoded, %d otherwise\t%d signals sent to the process, "
+         "%d received by its handler\n",
+         DEADLINE_SIGNAL, threads, calls, stopped, decoded, other, sent, (int)foreign_calls);
+  free(data);
+  free(ids);
+  free(racers);
+  return failed;
+}
 #endif
 #endif
 
@@ -1013,13 +1131,16 @@ static int run(int argc, char **argv)
     return concurrent(atoi(argv[2]), argv[3]);
   if (argc == 2 && !strcmp(argv[1], "grow"))
     return grow();
+  if (argc == 6 && !strcmp(argv[1], "signals"))
+    return signals(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), argv[5]);
 #endif
 #endif
   fprintf(stderr, "usage: %s check|check-changed DIR SIZE FILE... | time REPEAT SIZE FILE... | count|count-changed SIZE FILE... | "
                   "frames DIR SIZE FILE... | frames-time REPEAT SIZE FILE... | prepare-time REPEAT MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | "
+                  "signals THREADS MILLISECONDS FOREIGN FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
 }
