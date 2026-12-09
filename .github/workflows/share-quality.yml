@@ -1,0 +1,339 @@
+name: share-quality
+
+on:
+  push:
+    branches:
+      - ep/share-preview
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+          repository: evgeny-simplex/simplex-chat
+          run-id: 47938529830
+          github-token: ${{ github.token }}
+
+      - name: Check the pictures against the records of the comparison page
+        run: |
+          cd "$RUNNER_TEMP/corpus"
+          sha256sum --check "$GITHUB_WORKSPACE/.github/share-quality/corpus.sha256"
+          mkdir "$RUNNER_TEMP/measured"
+          cp manifest.json $(cut -c 67- "$GITHUB_WORKSPACE/.github/share-quality/corpus.sha256") "$RUNNER_TEMP/measured/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/measured
+          retention-days: 14
+
+  generate:
+    name: module and driver (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cand
+          - variant: eq
+            harness: true
+            defines: SHARE_PREVIEW_EQ=1
+          - variant: q85
+            harness: true
+            defines: SHARE_PREVIEW_SOURCE=1
+          - variant: q85eq
+            harness: true
+            defines: SHARE_PREVIEW_SOURCE=1 SHARE_PREVIEW_EQ=1
+          - variant: sharp
+            harness: true
+            defines: SHARE_PREVIEW_SOURCE=2
+          - variant: sharpeq
+            harness: true
+            defines: SHARE_PREVIEW_SOURCE=2 SHARE_PREVIEW_EQ=1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download wasi-sdk 34, wabt 1.0.42, the SSE2 headers of Emscripten and the profiles of Compact-ICC-Profiles
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
+          curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
+          for header in xmmintrin.h emmintrin.h; do
+            curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
+          done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
+          sha256sum --check <<EOF
+          b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131  $tools/wabt.tar.gz
+          a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30  $tools/wabt-src.tar.xz
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
+          tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
+            echo "WABT=$tools/wabt"
+            echo "WABT_SRC=$tools/wabt-src"
+            echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
+          } >> "$GITHUB_ENV"
+
+      - name: Put the variant's guest files in place
+        if: matrix.harness
+        env:
+          DEFINES: ${{ matrix.defines }}
+        run: |
+          guest=JuicyPixels-sandbox/guest
+          cp .github/share-quality/guest.c "$guest/"
+          {
+            for define in $DEFINES; do
+              echo "#define ${define%%=*} ${define#*=}"
+            done
+            cat .github/share-quality/prepare.c
+          } > "$guest/prepare.c"
+          git status --short
+
+      - name: Generate the module
+        run: bash .github/scripts/wasm-generate.sh
+
+      - name: Compare the module with the committed module
+        if: ${{ !matrix.harness }}
+        run: |
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+      - name: Build the driver as the core builds the sandbox on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          clang --version
+          cbits=JuicyPixels-sandbox/cbits
+          mkdir -p "$RUNNER_TEMP/driver"
+          time clang -O2 -ffp-contract=off -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 \
+            -I "$cbits" -I "$cbits/wasm2c" "$cbits/aeabi.c" "$cbits/clock.c" "$cbits/host.c" "$cbits/module.c" "$cbits/wasm2c/wasm-rt-mem-impl.c" \
+            .github/share-quality/share-prepare.c -lpthread -lm -o "$RUNNER_TEMP/driver/share-prepare"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driver-${{ matrix.variant }}
+          path: ${{ runner.temp }}/driver
+          retention-days: 14
+
+  timing:
+    needs: [corpus, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: driver-*
+          path: ${{ runner.temp }}/drivers
+
+      - name: Show the CPU
+        run: lscpu
+
+      - name: Time each side on each picture within 512 and 70 MiB, one after the other
+        run: |
+          chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
+          mkdir -p "$RUNNER_TEMP/timing"
+          for file in $(cut -c 67- .github/share-quality/corpus.sha256); do
+            for mb in 512 70; do
+              for side in cand q85 sharp; do
+                "$RUNNER_TEMP/drivers/driver-$side/share-prepare" run - $mb 2000 2 3 "$RUNNER_TEMP/corpus/$file" | sed "s/^/$side\t/" | tee -a "$RUNNER_TEMP/timing/timing.tsv"
+              done
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timing
+          path: ${{ runner.temp }}/timing
+          retention-days: 14
+
+  outputs:
+    name: outputs and least memory (${{ matrix.side }})
+    needs: [corpus, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [cand, eq, q85, q85eq, sharp, sharpeq]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - name: Select the driver, the preview limit and the bisection
+        run: |
+          read -r _ variant limit least < <(grep "^${{ matrix.side }} " .github/share-quality/sides.txt)
+          echo "variant=$variant" >> "$GITHUB_ENV"
+          echo "PREVIEW_MAX=$limit" >> "$GITHUB_ENV"
+          echo "least=$least" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-${{ env.variant }}
+          path: ${{ runner.temp }}/driver
+
+      - name: Prepare each picture within 512 and 70 MiB, and find the least memory of each by bisection
+        run: |
+          driver=$RUNNER_TEMP/driver/share-prepare
+          chmod +x "$driver"
+          out=$RUNNER_TEMP/results/${{ matrix.side }}
+          files=$(cut -c 67- .github/share-quality/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|")
+          for mb in 512 70; do
+            mkdir -p "$out/$mb"
+            "$driver" run "$out/$mb" $mb 2000 2 1 $files | tee "$out/run-$mb.tsv"
+          done
+          if [ "$least" = 1 ]; then
+            printf '%s\n' $files | xargs -P "$(nproc)" -n 1 "$driver" least 2000 2 | tee "$out/least.tsv"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.side }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  progressive:
+    needs: [corpus, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-cand
+          path: ${{ runner.temp }}/driver
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the SOF of the corpus JPEGs, and find the largest progressive JPEGs that the share path prepares within 70 and 82 MiB
+        run: |
+          chmod +x "$RUNNER_TEMP/driver/share-prepare"
+          pip install Pillow==10.4.0
+          python -I .github/share-quality/progressive.py "$RUNNER_TEMP/driver/share-prepare" "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/progressive"
+
+      - name: Least memory of the grid and of the boundary pictures, and their outputs and times within 70 and 82 MiB
+        run: |
+          driver=$RUNNER_TEMP/driver/share-prepare
+          synthetic=$RUNNER_TEMP/progressive/synthetic
+          out=$RUNNER_TEMP/progressive/results/cand
+          ls "$synthetic"/*.jpg | xargs -P "$(nproc)" -n 1 env LEAST_SCAN=0 "$driver" least 2000 2 | tee "$RUNNER_TEMP/progressive/least.tsv"
+          for mb in 82 70; do
+            mkdir -p "$out/$mb"
+            "$driver" run "$out/$mb" $mb 2000 2 3 "$synthetic"/*.jpg | tee "$out/run-$mb.tsv"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: progressive
+          path: ${{ runner.temp }}/progressive
+          retention-days: 14
+
+  score:
+    needs: [corpus, outputs, progressive]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Restore ssimulacra2
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ssimulacra2
+          key: ssimulacra2-libjxl-v0.11.1-ubuntu-24.04
+
+      - name: Install the libraries of ssimulacra2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libpng-dev libjpeg-turbo8-dev libgif-dev
+
+      - name: Build ssimulacra2
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch v0.11.1 --recursive --shallow-submodules https://github.com/libjxl/libjxl.git "$RUNNER_TEMP/libjxl"
+          cmake -S "$RUNNER_TEMP/libjxl" -B "$RUNNER_TEMP/libjxl-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+            -DJPEGXL_ENABLE_DEVTOOLS=ON -DJPEGXL_ENABLE_TOOLS=ON -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_MANPAGES=OFF \
+            -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF
+          cmake --build "$RUNNER_TEMP/libjxl-build" --target ssimulacra2
+          mkdir -p ~/ssimulacra2
+          cp "$RUNNER_TEMP/libjxl-build/tools/ssimulacra2" ~/ssimulacra2/
+          ldd ~/ssimulacra2/ssimulacra2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: progressive
+          path: ${{ runner.temp }}/progressive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Score the outputs as the comparison page scores them
+        run: |
+          pip install Pillow==10.4.0
+          python -I .github/share-quality/score.py "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/results" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/results/scores.json"
+          python -I .github/share-quality/score.py "$RUNNER_TEMP/progressive/synthetic" "$RUNNER_TEMP/progressive/results" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/progressive/scores.json"
+          cp "$RUNNER_TEMP/progressive/scores.json" "$RUNNER_TEMP/results/progressive-scores.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scores
+          path: ${{ runner.temp }}/results
+          retention-days: 14

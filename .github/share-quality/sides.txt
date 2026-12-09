@@ -1,0 +1,6 @@
+cand cand 14000 1
+eq eq 30000 0
+q85 q85 14000 1
+q85eq q85eq 30000 0
+sharp sharp 14000 1
+sharpeq sharpeq 30000 0
