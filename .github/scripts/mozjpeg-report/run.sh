@@ -72,8 +72,8 @@ build() {
   pick "$work/build/$name" djpeg
   library=$(find "$work/build/$name" -name libjpeg.a | head -n 1)
   cc -O2 -I "$work/build/$name" -I "$work/build/$name/src" -I "$src" -I "$src/src" "$here/repro.c" "$library" -lm -o "$work/build/$name/repro"
-  if [ "$simd" = 1 ]; then
-    cc -O2 "$here/dctcheck.c" "$library" -lm -o "$work/build/$name/dctcheck"
+  if [ "$simd" = 1 ] && ! cc -O2 "$here/dctcheck.c" "$library" -lm -o "$work/build/$name/dctcheck" 2> "$work/dctcheck-$name.log"; then
+    say "- $name: dctcheck.c does not link, as the library has no jsimd_fdct_islow() or jsimd_can_fdct_islow()"
   fi
   say "- built $name with WITH_SIMD=$simd: $(grep -m1 -i 'SIMD extensions' "$log" || echo 'no SIMD message')"
 }
@@ -140,7 +140,7 @@ checks() {
   say ""
   say '```'
   for build in master pr453 v4.1.5 neon-widen libjpeg-turbo; do
-    if [ "$arch" = x86-64 ] && [ "$build" = neon-widen ]; then
+    if [ ! -x "$work/build/$build/dctcheck" ]; then
       continue
     fi
     for mode in $modes; do
