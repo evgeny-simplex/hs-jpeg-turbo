@@ -48,14 +48,28 @@ sources() {
   say "- compilers: $(cc --version | head -1), $(cmake --version | head -1)$(command -v nasm > /dev/null && echo ", $(nasm -v)")"
 }
 
+pick() {
+  local file
+  for file in "$1/$2-static" "$1/$2"; do
+    if [ -f "$file" ] && [ -x "$file" ]; then
+      cp "$file" "$1/$2.exe"
+      return 0
+    fi
+  done
+  echo "$1: no $2" >&2
+  return 1
+}
+
 build() {
   local name=$1 src=$2 simd=$3 log=$work/build-$1.log
-  if ! cmake -S "$src" -B "$work/build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_SHARED=0 -DWITH_SIMD=$simd \
-    -DWITH_TURBOJPEG=0 -DPNG_SUPPORTED=0 > "$log" 2>&1 ||
-    ! cmake --build "$work/build/$name" --parallel "$jobs" --target cjpeg-static djpeg-static jpeg-static >> "$log" 2>&1; then
+  if ! cmake -S "$src" -B "$work/build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=0 -DENABLE_SHARED=0 \
+    -DENABLE_STATIC=1 -DWITH_SIMD=$simd -DWITH_TURBOJPEG=0 -DPNG_SUPPORTED=0 > "$log" 2>&1 ||
+    ! cmake --build "$work/build/$name" --parallel "$jobs" >> "$log" 2>&1; then
     tail -n 80 "$log"
     return 1
   fi
+  pick "$work/build/$name" cjpeg
+  pick "$work/build/$name" djpeg
   cc -O2 -I "$work/build/$name" -I "$src" "$here/repro.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/repro"
   if [ "$simd" = 1 ]; then
     cc -O2 "$here/dctcheck.c" "$work/build/$name/libjpeg.a" -lm -o "$work/build/$name/dctcheck"
@@ -79,14 +93,14 @@ inputs() {
 }
 
 decode() {
-  "$work/build/master-c/djpeg-static" -outfile "${1%.jpg}.pnm" "$1"
+  "$work/build/master-c/djpeg.exe" -outfile "${1%.jpg}.pnm" "$1"
 }
 
 encode() {
   local build=$1 mode=$2 input=$3 quality=$4 name
   name=$(basename "${input%.*}")
   if [ ! -f "$work/jpeg/$build-$mode-$name-q$quality.jpg" ]; then
-    env $(mode_env "$mode") "$work/build/$build/cjpeg-static" -quality "$quality" -outfile "$work/jpeg/$build-$mode-$name-q$quality.jpg" "$input"
+    env $(mode_env "$mode") "$work/build/$build/cjpeg.exe" -quality "$quality" -outfile "$work/jpeg/$build-$mode-$name-q$quality.jpg" "$input"
   fi
   echo "$work/jpeg/$build-$mode-$name-q$quality.jpg"
 }
