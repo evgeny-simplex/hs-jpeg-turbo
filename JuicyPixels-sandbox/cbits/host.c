@@ -679,6 +679,9 @@ static void start_watchdog(void)
   sigemptyset(&action.sa_mask);
   if (!prepare_wait() || sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) != 0 || pthread_attr_init(&attributes) != 0)
     return;
+#ifdef __APPLE__
+  pthread_attr_set_qos_class_np(&attributes, QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, &mask);
   watchdog.started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, watch, NULL) == 0;
