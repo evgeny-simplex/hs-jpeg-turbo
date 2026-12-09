@@ -16,6 +16,9 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <sys/event.h>
+#endif
 
 #if defined(_WIN32) && !defined(_M_X64) && !defined(__x86_64__)
 #error "JuicyPixels-sandbox stops calls at the deadline on Windows only on x86-64"
@@ -544,7 +547,11 @@ static void release_thread(sandbox *session)
 #else
 static struct {
   pthread_mutex_t lock;
+#ifdef __APPLE__
+  int queue;
+#else
   pthread_cond_t changed;
+#endif
   sandbox *armed;
   uint64_t wake_ns;
   int started;
@@ -564,6 +571,48 @@ static void unlock_watchdog(void)
   pthread_mutex_unlock(&watchdog.lock);
 }
 
+#ifdef __APPLE__
+static int prepare_wait(void)
+{
+  struct kevent wake;
+
+  EV_SET(&wake, 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+  return (watchdog.queue = kqueue()) >= 0 && kevent(watchdog.queue, &wake, 1, NULL, 0, NULL) == 0;
+}
+
+static void wake_watchdog(void)
+{
+  struct kevent wake;
+
+  EV_SET(&wake, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+  kevent(watchdog.queue, &wake, 1, NULL, 0, NULL);
+}
+
+static void wait_until(uint64_t ns)
+{
+  const uint64_t now = sandbox_now_ns();
+  struct kevent timer, event;
+
+  if (ns != UINT64_MAX && ns <= now)
+    return;
+  EV_SET(&timer, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_NSECONDS | NOTE_CRITICAL, (intptr_t)(ns - now), NULL);
+  unlock_watchdog();
+  kevent(watchdog.queue, &timer, ns == UINT64_MAX ? 0 : 1, &event, 1, NULL);
+  lock_watchdog();
+}
+#else
+static int prepare_wait(void)
+{
+  pthread_condattr_t condition;
+  int ready;
+
+  if (pthread_condattr_init(&condition) != 0)
+    return 0;
+  ready = pthread_condattr_setclock(&condition, CLOCK_MONOTONIC) == 0 && pthread_cond_init(&watchdog.changed, &condition) == 0;
+  pthread_condattr_destroy(&condition);
+  return ready;
+}
+
 static void wake_watchdog(void)
 {
   pthread_cond_signal(&watchdog.changed);
@@ -577,20 +626,11 @@ static void wait_until(uint64_t ns)
     pthread_cond_wait(&watchdog.changed, &watchdog.lock);
     return;
   }
-#ifdef __APPLE__
-  const uint64_t now = sandbox_now_ns();
-
-  if (ns <= now)
-    return;
-  t.tv_sec = (time_t)((ns - now) / 1000000000u);
-  t.tv_nsec = (long)((ns - now) % 1000000000u);
-  pthread_cond_timedwait_relative_np(&watchdog.changed, &watchdog.lock, &t);
-#else
   t.tv_sec = (time_t)(ns / 1000000000u);
   t.tv_nsec = (long)(ns % 1000000000u);
   pthread_cond_timedwait(&watchdog.changed, &watchdog.lock, &t);
-#endif
 }
+#endif
 
 static void interrupt(sandbox *session)
 {
@@ -628,26 +668,16 @@ static void *watch(void *argument)
 
 static void start_watchdog(void)
 {
-  pthread_condattr_t condition;
   pthread_attr_t attributes;
   struct sigaction action;
   sigset_t all, mask;
   pthread_t thread;
-  int ready;
 
-  if (pthread_condattr_init(&condition) != 0)
-    return;
-#ifdef __APPLE__
-  ready = pthread_cond_init(&watchdog.changed, &condition) == 0;
-#else
-  ready = pthread_condattr_setclock(&condition, CLOCK_MONOTONIC) == 0 && pthread_cond_init(&watchdog.changed, &condition) == 0;
-#endif
-  pthread_condattr_destroy(&condition);
   memset(&action, 0, sizeof(action));
   action.sa_sigaction = deadline_signal;
   action.sa_flags = SA_SIGINFO | SA_RESTART;
   sigemptyset(&action.sa_mask);
-  if (!ready || sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) != 0 || pthread_attr_init(&attributes) != 0)
+  if (!prepare_wait() || sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) != 0 || pthread_attr_init(&attributes) != 0)
     return;
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, &mask);
