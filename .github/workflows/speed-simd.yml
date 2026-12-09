@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        list: [generate-1, generate-2]
+        list: [generate-3]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -97,7 +97,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [Linux x86-64, Linux aarch64]
-        list: [steps-1, steps-2]
+        list: [steps-3]
         include:
           - platform: Linux x86-64
             os: ubuntu-24.04
