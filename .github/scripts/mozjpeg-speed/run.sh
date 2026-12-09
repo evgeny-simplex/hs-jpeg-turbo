@@ -18,6 +18,10 @@ cflags=
 if [ "$platform" = i386 ]; then
   cflags=-m32
 fi
+arith=0
+if [ "$command" = identity ]; then
+  arith=1
+fi
 trellis=("$here"/trellis/*.patch)
 progressive=("$here"/progressive/*.patch)
 variants=(base)
@@ -40,6 +44,15 @@ say() {
 fail() {
   say "- FAILED: $*"
   status=1
+}
+
+parent_of() {
+  case $1 in
+    base | t1 | p1) echo base ;;
+    t*) echo "t$((${1#t} - 1))" ;;
+    p*) echo "p$((${1#p} - 1))" ;;
+    all) echo "p${#progressive[@]}" ;;
+  esac
 }
 
 patches_of() {
@@ -67,7 +80,8 @@ sources() {
 build() {
   local name=$1 log=$work/build-$1.log
   if ! CFLAGS="$cflags" LDFLAGS="$cflags" cmake -S "$work/src/$name" -B "$work/build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DBUILD_SHARED_LIBS=0 -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DWITH_SIMD=1 -DWITH_TURBOJPEG=0 -DPNG_SUPPORTED=0 > "$log" 2>&1 ||
+    -DBUILD_SHARED_LIBS=0 -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DWITH_SIMD=1 -DWITH_TURBOJPEG=0 -DPNG_SUPPORTED=0 -DWITH_ARITH_ENC=$arith \
+    -DWITH_ARITH_DEC=$arith > "$log" 2>&1 ||
     ! cmake --build "$work/build/$name" --parallel "$jobs" >> "$log" 2>&1; then
     tail -n 80 "$log"
     return 1
@@ -99,16 +113,17 @@ inputs() {
 }
 
 timing() {
-  local variant programs=
+  local variant programs= names=
   for variant in "${variants[@]}"; do
     programs="$programs${programs:+,}$work/build/$variant/cjpeg.exe"
+    names="$names${names:+,}$variant:$(parent_of "$variant")"
   done
   say ""
   say "#### $platform: cjpeg with the default settings over the 24 Kodak images"
   say ""
   lscpu | grep -E 'Model name|^CPU\(s\)' | sed 's/^/- /' | tee -a "$summary" >> "$out/results.md"
   say ""
-  "$python" -I "$here/bench.py" "$rounds" "$out/timing.md" "$(IFS=,; echo "${variants[*]}")" "$programs" "$work"/inputs/kodim*.ppm
+  "$python" -I "$here/bench.py" "$rounds" "$out/timing.md" "$names" "$programs" "$work"/inputs/kodim*.ppm
   cat "$out/timing.md" | tee -a "$summary" >> "$out/results.md"
 }
 
