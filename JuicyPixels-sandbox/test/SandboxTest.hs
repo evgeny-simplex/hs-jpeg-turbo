@@ -39,8 +39,9 @@ import GHC.ByteOrder (ByteOrder(..))
 import GHC.Float (castFloatToWord32)
 import Reference (JpegDecoder(..), OutputKind(..), referencePrepare)
 import System.Directory (listDirectory)
-import System.Environment (getEnv)
+import System.Environment (getEnv, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
+import System.Info (arch)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, (@?=))
 
 type Samples = (String, Int, Int, V.Vector Word8)
@@ -1019,6 +1020,8 @@ unit_prepareSameAsReference = do
   p3Jpeg <- insertJpegSegments [(0xE2, "ICC_PROFILE\0\1\1" <> displayP3)] <$> baselineJpeg 0 (photo (640, 480))
   screenshot <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (screen (5120, 2880))
   wideAlpha <- either assertFailure pure =<< Spng.encodePng (Spng.EncodeOptions 1 False Nothing) (gradient (4400, 1200))
+  nearWhiteJpeg <- encodeRGB 20 Nothing nearWhite
+  nativeCPaths <- (\forced -> arch /= "aarch64" || forced == Just "1") <$> lookupEnv "JSIMD_FORCENONE"
   let grey = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (generateImage (\x y -> fromIntegral (x * 5 + y * 3) :: Pixel8) 300 200)
       opaquePng = BL.toStrict $ JP.encodePng $ photo (900, 700)
       alphaPng = BL.toStrict $ JP.encodePng $ gradient (500, 300)
@@ -1072,6 +1075,8 @@ unit_prepareSameAsReference = do
              , ("BMP", snd $ head juicyBitmaps, picked)
              , ("TIFF", snd $ head juicyTiffs, picked)
              ]
+          <> [("near-white PNG with dark detail, its data URI at quality 20", BL.toStrict $ JP.encodePng nearWhite, [(halved, False, [bytes PrepareAuto 261120, dataUri nearWhiteUri])]) | nativeCPaths]
+      nearWhiteUri = 22 + 4 * ((B.length nearWhiteJpeg + 2) `div` 3)
       limits = defaultLimits {timeoutMs = 120000}
       decodedInTheSandbox = ["JPEG with an Adobe RGB profile", "Adobe CMYK JPEG"]
   mismatches <- fmap concat $ forM cases \(name, input, requests) -> fmap concat $ forM requests \(box, square, outputs) -> do
@@ -1095,6 +1100,7 @@ unit_prepareSameAsReference = do
     littleEndianExif o = "II*\0" <> le 4 8 <> le 2 1 <> le 2 0x0112 <> le 2 3 <> le 4 1 <> le 2 o <> le 2 0 <> le 4 0
     noise :: Int -> Int -> Int
     noise x y = let v = x * 73856093 `xor` y * 19349663 in v * 668265263 `xor` v `shiftR` 13
+    nearWhite = generateImage (\_ y -> if y >= 64 && y < 192 && y `mod` 8 `elem` [1, 2, 5, 6] then PixelRGB8 0 0 0 else PixelRGB8 255 255 255) 512 384
 
 unit_readerSameAsBytes :: IO ()
 unit_readerSameAsBytes = do
