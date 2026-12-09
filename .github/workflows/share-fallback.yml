@@ -1,0 +1,437 @@
+name: share-fallback
+
+on:
+  push:
+    branches:
+      - ep/share-fallback-ci
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+          repository: evgeny-simplex/simplex-chat
+          run-id: 47938529830
+          github-token: ${{ github.token }}
+
+      - name: Check the pictures against the records of the comparison page
+        run: |
+          cd "$RUNNER_TEMP/corpus"
+          sha256sum --check "$GITHUB_WORKSPACE/.github/share-fallback/corpus.sha256"
+          mkdir "$RUNNER_TEMP/measured"
+          cp manifest.json $(cut -c 67- "$GITHUB_WORKSPACE/.github/share-fallback/corpus.sha256") "$RUNNER_TEMP/measured/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/measured
+          retention-days: 7
+
+  pictures:
+    needs: corpus
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Crop three corpus photos to 10-16 MP and encode each crop as 4:2:0 and 4:2:2, baseline and progressive JPEG at quality 92
+        run: |
+          pip install Pillow==10.4.0
+          python -I .github/share-fallback/pictures.py "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/pictures"
+          du -sh "$RUNNER_TEMP/pictures"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 7
+
+  master:
+    name: master's share thumbnails (${{ matrix.arch }})
+    needs: [corpus, pictures]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: intel
+            runner: macos-15-intel
+            xcode: /Applications/Xcode_26.3.app
+          - arch: arm
+            runner: macos-26
+            xcode: ''
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+
+      - name: Select Xcode and show the runner
+        env:
+          XCODE: ${{ matrix.xcode }}
+        run: |
+          if [ -n "$XCODE" ]; then
+            sudo xcode-select -s "$XCODE"
+          fi
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes
+
+      - name: Build the thumbnail tool for the iOS simulator
+        run: |
+          xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" -O .github/share-fallback/thumbnail.swift -o "$RUNNER_TEMP/thumbnail"
+
+      - name: Make master's thumbnails in an iPhone simulator, as downsampleImage and resizeImageWithCore do in the share extension
+        run: |
+          out=$RUNNER_TEMP/master/${{ matrix.arch }}
+          mkdir -p "$out/corpus" "$out/pictures"
+          read -r runtime device < <(xcrun simctl list runtimes --json | python3 -I -c '
+          import json, sys
+          version = lambda v: [int(x) for x in v.split(".")]
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+          sdk = [r for r in runtimes if r["version"].startswith(sys.argv[1])]
+          r = (sdk or sorted(runtimes, key=lambda r: version(r["version"])))[-1]
+          print(r["identifier"], [t["identifier"] for t in r["supportedDeviceTypes"] if t["productFamily"] == "iPhone" and "Pro" not in t["name"] and "Plus" not in t["name"] and "e" != t["name"][-1]][-1])' "$(xcrun --sdk iphonesimulator --show-sdk-version)")
+          udid=$(xcrun simctl create share-fallback "$device" "$runtime")
+          {
+            sw_vers
+            uname -m
+            xcodebuild -version
+            echo "simulator $device, runtime $runtime"
+          } | tee "$out/runner.txt"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          files=$(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|")
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/corpus" $files | tee "$out/corpus.tsv"
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/pictures" "$RUNNER_TEMP"/pictures/*.jpg | tee "$out/pictures.tsv"
+          xcrun simctl shutdown "$udid"
+          ls "$out/corpus" | wc -l
+          ls "$out/pictures" | wc -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: master-${{ matrix.arch }}
+          path: ${{ runner.temp }}/master
+          retention-days: 7
+
+  generate:
+    name: module and driver (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: base
+          - variant: sharpfb
+            harness: true
+            defines: SHARE_FALLBACK_SHARPEN=1
+          - variant: m8
+            harness: true
+            defines: SHARE_FALLBACK_EIGHTHS=1
+          - variant: m8t
+            harness: true
+            defines: SHARE_FALLBACK_EIGHTHS=1 SHARE_FALLBACK_TIGHT=1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Download wasi-sdk 34, wabt 1.0.42, the SSE2 headers of Emscripten and the profiles of Compact-ICC-Profiles
+        run: |
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/wasi-sdk" "$tools/wasi-libc" "$tools/wabt" "$tools/wabt-src" "$tools/emscripten" "$tools/compact-icc-profiles"
+          curl -fsSL -o "$tools/wasi-sdk.tar.gz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          curl -fsSL -o "$tools/wasi-libc/musl-COPYRIGHT" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-top-half/musl/COPYRIGHT
+          curl -fsSL -o "$tools/wasi-libc/cloudlibc-LICENSE" https://raw.githubusercontent.com/WebAssembly/wasi-libc/2e6fb9d8ee0cdf9e431fbcabe8af3115de000a13/libc-bottom-half/cloudlibc/LICENSE
+          curl -fsSL -o "$tools/wabt.tar.gz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          curl -fsSL -o "$tools/wabt-src.tar.xz" https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42.tar.xz
+          for header in xmmintrin.h emmintrin.h; do
+            curl -fsSL -o "$tools/emscripten/$header" "https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/system/include/compat/$header"
+          done
+          curl -fsSL -o "$tools/emscripten/LICENSE" https://raw.githubusercontent.com/emscripten-core/emscripten/e13ee988ce3d87a738dd8f3661d02223308c412a/LICENSE
+          for file in profiles/sRGB-v4.icc profiles/DisplayP3-v4.icc profiles/sGrey-v4.icc license; do
+            curl -fsSL -o "$tools/compact-icc-profiles/$(basename "$file")" "https://raw.githubusercontent.com/saucecontrol/Compact-ICC-Profiles/bdd84663061bc4ae95ca70decff54f581e27f702/$file"
+          done
+          sha256sum --check <<EOF
+          b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $tools/wasi-sdk.tar.gz
+          84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131  $tools/wabt.tar.gz
+          a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30  $tools/wabt-src.tar.xz
+          EOF
+          tar -xzf "$tools/wasi-sdk.tar.gz" -C "$tools/wasi-sdk" --strip-components=1
+          tar -xzf "$tools/wabt.tar.gz" -C "$tools/wabt" --strip-components=1
+          tar -xJf "$tools/wabt-src.tar.xz" -C "$tools/wabt-src" --strip-components=1
+          {
+            echo "WASI_SDK=$tools/wasi-sdk"
+            echo "WASI_LIBC_NOTICES=$tools/wasi-libc"
+            echo "WABT=$tools/wabt"
+            echo "WABT_SRC=$tools/wabt-src"
+            echo "EMSCRIPTEN_COMPAT=$tools/emscripten"
+            echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
+          } >> "$GITHUB_ENV"
+
+      - name: Put the variant's guest files in place
+        if: matrix.harness
+        env:
+          DEFINES: ${{ matrix.defines }}
+        run: |
+          guest=JuicyPixels-sandbox/guest
+          cp .github/share-fallback/jpeg.c "$guest/"
+          {
+            for define in $DEFINES; do
+              echo "#define ${define%%=*} ${define#*=}"
+            done
+            cat .github/share-fallback/prepare.c
+          } > "$guest/prepare.c"
+          git status --short
+
+      - name: Generate the module
+        run: bash .github/scripts/wasm-generate.sh
+
+      - name: Compare the module with the committed module
+        if: ${{ !matrix.harness }}
+        run: |
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+      - name: Build the driver as the core builds the sandbox on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          clang --version
+          cbits=JuicyPixels-sandbox/cbits
+          mkdir -p "$RUNNER_TEMP/driver"
+          clang -O2 -ffp-contract=off -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 \
+            -I "$cbits" -I "$cbits/wasm2c" "$cbits/aeabi.c" "$cbits/clock.c" "$cbits/host.c" "$cbits/module.c" "$cbits/wasm2c/wasm-rt-mem-impl.c" \
+            .github/share-fallback/share-prepare.c -lpthread -lm -o "$RUNNER_TEMP/driver/share-prepare"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driver-${{ matrix.variant }}
+          path: ${{ runner.temp }}/driver
+          retention-days: 7
+
+  master-fit:
+    name: master's fit of the thumbnails
+    needs: [generate, master]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-base
+          path: ${{ runner.temp }}/driver
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: master-*
+          path: ${{ runner.temp }}/master
+          merge-multiple: true
+
+      - name: Prepare each thumbnail as master's core does, within 4320 pixels and 261120 bytes, with its 14000-character preview
+        run: |
+          driver=$RUNNER_TEMP/driver/share-prepare
+          chmod +x "$driver"
+          for arch in intel arm; do
+            cat "$RUNNER_TEMP/master/$arch/runner.txt"
+            for set in corpus pictures; do
+              out=$RUNNER_TEMP/results/$set/master-$arch/512
+              mkdir -p "$out"
+              "$driver" run "$out" 512 4320 0 1 "$RUNNER_TEMP/master/$arch/$set"/* | tee "$RUNNER_TEMP/results/$set/master-$arch/run-512.tsv"
+            done
+            mkdir -p "$RUNNER_TEMP/results/thumbnails/$arch"
+            cp "$RUNNER_TEMP/master/$arch"/*.txt "$RUNNER_TEMP/master/$arch"/*.tsv "$RUNNER_TEMP/results/thumbnails/$arch/"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-master
+          path: ${{ runner.temp }}/results
+          retention-days: 7
+
+  outputs:
+    name: outputs and least memory (${{ matrix.variant }}, ${{ matrix.set }})
+    needs: [corpus, pictures, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, sharpfb, m8, m8t]
+        set: [corpus, pictures]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.set }}
+          path: ${{ runner.temp }}/set
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-${{ matrix.variant }}
+          path: ${{ runner.temp }}/driver
+
+      - name: Prepare each picture within 512, 82 and 70 MiB, and find the least memory of each by bisection
+        run: |
+          driver=$RUNNER_TEMP/driver/share-prepare
+          chmod +x "$driver"
+          out=$RUNNER_TEMP/results/${{ matrix.set }}/${{ matrix.variant }}
+          if [ "${{ matrix.set }}" = corpus ]; then
+            files=$(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/set/|")
+          else
+            files=$(ls "$RUNNER_TEMP"/set/*.jpg)
+          fi
+          for mb in 512 82 70; do
+            mkdir -p "$out/$mb"
+            "$driver" run "$out/$mb" $mb 2000 2 1 $files > "$out/run-$mb.tsv"
+          done
+          printf '%s\n' $files | xargs -P "$(nproc)" -n 1 env LEAST_SCAN=0 "$driver" least 2000 2 > "$out/least.tsv"
+          awk -F '\t' '$6 != 0 {print $1, $6, $7}' "$out/run-82.tsv" "$out/run-70.tsv"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.set }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/results
+          retention-days: 7
+
+  timing:
+    needs: [corpus, pictures, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: driver-*
+          path: ${{ runner.temp }}/drivers
+
+      - name: Show the CPU
+        run: lscpu
+
+      - name: Time each variant on each picture within 70 MiB, one after the other
+        run: |
+          chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
+          mkdir -p "$RUNNER_TEMP/timing"
+          for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*.jpg; do
+            for variant in base sharpfb m8 m8t; do
+              "$RUNNER_TEMP/drivers/driver-$variant/share-prepare" run - 70 2000 2 3 "$file" | sed "s/^/$variant\t/" >> "$RUNNER_TEMP/timing/timing.tsv"
+            done
+          done
+          wc -l "$RUNNER_TEMP/timing/timing.tsv"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timing
+          path: ${{ runner.temp }}/timing
+          retention-days: 7
+
+  score:
+    needs: [corpus, pictures, outputs, master-fit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Restore ssimulacra2
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ssimulacra2
+          key: ssimulacra2-libjxl-v0.11.1-ubuntu-24.04
+
+      - name: Install the libraries of ssimulacra2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libpng-dev libjpeg-turbo8-dev libgif-dev
+
+      - name: Build ssimulacra2
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch v0.11.1 --recursive --shallow-submodules https://github.com/libjxl/libjxl.git "$RUNNER_TEMP/libjxl"
+          cmake -S "$RUNNER_TEMP/libjxl" -B "$RUNNER_TEMP/libjxl-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+            -DJPEGXL_ENABLE_DEVTOOLS=ON -DJPEGXL_ENABLE_TOOLS=ON -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_MANPAGES=OFF \
+            -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF
+          cmake --build "$RUNNER_TEMP/libjxl-build" --target ssimulacra2
+          mkdir -p ~/ssimulacra2
+          cp "$RUNNER_TEMP/libjxl-build/tools/ssimulacra2" ~/ssimulacra2/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: ${{ runner.temp }}/corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Score the outputs as the comparison page scores them
+        run: |
+          pip install Pillow==10.4.0
+          mkdir -p "$RUNNER_TEMP/scores"
+          for set in corpus pictures; do
+            python -I .github/share-fallback/score.py "$RUNNER_TEMP/$set" "$RUNNER_TEMP/results/$set" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/scores/$set-scores.json"
+            cp -R "$RUNNER_TEMP/results/$set" "$RUNNER_TEMP/scores/$set-results"
+            find "$RUNNER_TEMP/scores/$set-results" -name '*.sent' -delete
+          done
+          cp -R "$RUNNER_TEMP/results/thumbnails" "$RUNNER_TEMP/scores/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scores
+          path: ${{ runner.temp }}/scores
+          retention-days: 7
