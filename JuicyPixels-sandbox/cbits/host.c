@@ -44,7 +44,7 @@
 #define UNPAINTED_STACK ((size_t)64 << 10)
 #define STACK_PAINT 0xA5
 #if WASM_RT_MEMCHECK_GUARD_PAGES
-#define GUARDED_BYTES ((size_t)1 << 33)
+#define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
 #ifdef __APPLE__
 #define DEADLINE_SIGNAL SIGUSR1
