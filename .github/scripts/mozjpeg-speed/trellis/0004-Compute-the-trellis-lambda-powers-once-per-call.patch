@@ -1,8 +1,8 @@
-From acad836a91b977f5d4f454bf75f3ad191e0aff6a Mon Sep 17 00:00:00 2001
+From 6862947b3cfa4047d66cf6b40a5efa8d191f6d09 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:57:16 +0000
-Subject: [PATCH 4/6] Compute the trellis lambda powers once per call
+Subject: [PATCH 4/5] Compute the trellis lambda powers once per call
 
 quantize_trellis() computed pow(2.0, lambda_log_scale1) and
 pow(2.0, lambda_log_scale2) for every block.  It now computes them once

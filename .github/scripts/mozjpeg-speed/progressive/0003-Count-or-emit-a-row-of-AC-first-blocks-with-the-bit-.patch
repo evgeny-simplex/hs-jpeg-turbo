@@ -1,8 +1,8 @@
-From 006e420b76305f1cf88f6e692c815a1626b4db3f Mon Sep 17 00:00:00 2001
+From f3cba198fcd12998782214801434829aaf6ace11 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:59:10 +0000
-Subject: [PATCH 4/8] Count or emit a row of AC first blocks with the bit
+Subject: [PATCH 3/5] Count or emit a row of AC first blocks with the bit
  buffer in locals
 
 encode_blocks_AC_first() encoded each block with the code of
@@ -14,11 +14,11 @@ bit buffer and the output pointer in local variables, which are stored
 into the entropy encoder around emit_eobrun() and dump_buffer().
 encode_mcu_AC_first() is restored.  The output is unchanged.
 ---
- jcphuff.c | 193 +++++++++++++++++++++++++++++++++++++++++++++++-------
- 1 file changed, 170 insertions(+), 23 deletions(-)
+ jcphuff.c | 192 +++++++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 169 insertions(+), 23 deletions(-)
 
 diff --git a/jcphuff.c b/jcphuff.c
-index e56c6a3a..8ed32a73 100644
+index 36df1fbb..72809d22 100644
 --- a/jcphuff.c
 +++ b/jcphuff.c
 @@ -653,11 +653,10 @@ label \
@@ -51,17 +51,16 @@ index e56c6a3a..8ed32a73 100644
  #ifdef WITH_SIMD
    cvalue = values = (UJCOEF *)PAD((JUINTPTR)values_unaligned, 16);
  #else
-@@ -682,7 +689,8 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+@@ -682,7 +689,7 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
  #endif
  
    /* Prepare data */
--  entropy->AC_first_prepare(block, cinfo->master->block_order + cinfo->Ss,
-+  entropy->AC_first_prepare(MCU_data[0][0],
-+                            cinfo->master->block_order + cinfo->Ss,
+-  entropy->AC_first_prepare(block, jpeg_natural_order + cinfo->Ss,
++  entropy->AC_first_prepare(MCU_data[0][0], jpeg_natural_order + cinfo->Ss,
                              Sl, Al, values, bits);
  
    zerobits = bits[0];
-@@ -720,22 +728,6 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+@@ -720,22 +727,6 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
      if (entropy->EOBRUN == 0x7FFF)
        emit_eobrun(entropy);     /* force it out to avoid overflow */
    }
@@ -84,7 +83,7 @@ index e56c6a3a..8ed32a73 100644
  
    cinfo->dest->next_output_byte = entropy->next_output_byte;
    cinfo->dest->free_in_buffer = entropy->free_in_buffer;
-@@ -753,18 +745,173 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+@@ -753,18 +744,173 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
    return TRUE;
  }
  
@@ -138,7 +137,7 @@ index e56c6a3a..8ed32a73 100644
    phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
 +  int Sl = cinfo->Se - cinfo->Ss + 1;
 +  int Al = cinfo->Al;
-+  const int *order = cinfo->master->block_order + cinfo->Ss;
++  const int *order = jpeg_natural_order + cinfo->Ss;
 +  int max_coef_bits = cinfo->data_precision + 2;
 +  int temp2, nbits, r, k, next, word;
 +  UJCOEF values_unaligned[2 * DCTSIZE2 + 15];

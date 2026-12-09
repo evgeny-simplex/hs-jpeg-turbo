@@ -1,8 +1,8 @@
-From a85f0149fd2f3a7beab365e7edf78ce4e7a46c40 Mon Sep 17 00:00:00 2001
+From b3463bb6b872ae0bc404ae7f777bc04420e1e756 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:57:15 +0000
-Subject: [PATCH 3/6] Count DC trellis bits with JPEG_NBITS()
+Subject: [PATCH 3/5] Count DC trellis bits with JPEG_NBITS()
 
 The DC trellis of quantize_trellis() counted the bits of each difference
 between two candidates in a loop, and stored each better predecessor and

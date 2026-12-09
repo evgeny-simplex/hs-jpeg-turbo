@@ -1,8 +1,8 @@
-From 05a6c9367f8c9c26632975efd909701082ada399 Mon Sep 17 00:00:00 2001
+From c1e72d83d81d75c1280c7a296e9680d61f656bc0 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:56:53 +0000
-Subject: [PATCH 2/6] Keep the best AC trellis candidate in local variables
+Subject: [PATCH 2/5] Keep the best AC trellis candidate in local variables
 
 The search of quantize_trellis() for each AC coefficient stored every
 better candidate into the coefficient block, accumulated_cost[] and

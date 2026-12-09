@@ -1,8 +1,8 @@
-From 09e37b1b36d6de1227eef1ffc232168d25b17b64 Mon Sep 17 00:00:00 2001
+From 16201b0aad7084377e5071ec764845c5cb2c0485 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:57:26 +0000
-Subject: [PATCH 5/6] Visit only nonzero coefficients at the end of the AC
+Subject: [PATCH 5/5] Visit only nonzero coefficients at the end of the AC
  trellis
 
 After the search of a block, quantize_trellis() looked through all

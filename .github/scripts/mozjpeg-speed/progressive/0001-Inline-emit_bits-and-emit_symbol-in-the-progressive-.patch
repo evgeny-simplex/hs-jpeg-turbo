@@ -1,8 +1,8 @@
-From b5a77b5dc428a155f86a6d36f4c83b4ce3ce3fb8 Mon Sep 17 00:00:00 2001
+From 4c9c0851ab34cf031339aad01ffe6da42707ec28 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 13:58:34 +0000
-Subject: [PATCH 2/8] Inline emit_bits() and emit_symbol() in the progressive
+Subject: [PATCH 1/5] Inline emit_bits() and emit_symbol() in the progressive
  encoder
 
 The progressive Huffman encoder calls emit_symbol() and emit_bits() for
@@ -14,7 +14,7 @@ inlined, as count_zeroes() is.  The output is unchanged.
  1 file changed, 2 insertions(+)
 
 diff --git a/jcphuff.c b/jcphuff.c
-index 522a07aa..3499e960 100644
+index e1a2f707..b9865e1e 100644
 --- a/jcphuff.c
 +++ b/jcphuff.c
 @@ -319,6 +319,7 @@ dump_buffer(phuff_entropy_ptr entropy)

@@ -1,8 +1,8 @@
-From 9510cbb1a91e268c6639a7846719f652bd63b9b2 Mon Sep 17 00:00:00 2001
+From ebd6a0697d644cfebb8825f05ec4c92cb1f6be71 Mon Sep 17 00:00:00 2001
 From: "Evgeny @ SimpleX Chat"
  <259188159+evgeny-simplex@users.noreply.github.com>
-Date: Wed, 9 Dec 2026 14:00:00 +0000
-Subject: [PATCH 7/8] Keep the EOB run of a row of AC first blocks in a local
+Date: Wed, 9 Dec 2026 14:21:09 +0000
+Subject: [PATCH 5/5] Keep the EOB run of a row of AC first blocks in a local
  variable
 
 encode_blocks_AC_first() stored its local bit buffer into the entropy
@@ -17,10 +17,10 @@ The output is unchanged.
  1 file changed, 49 insertions(+), 51 deletions(-)
 
 diff --git a/jcphuff.c b/jcphuff.c
-index 26a8f0ce..ea4a946a 100644
+index 510a0e4b..48106ca9 100644
 --- a/jcphuff.c
 +++ b/jcphuff.c
-@@ -793,6 +793,41 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+@@ -792,6 +792,41 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
    put_bits = entropy->put_bits; \
  }
  
@@ -59,30 +59,30 @@ index 26a8f0ce..ea4a946a 100644
 +  } \
 +}
 +
- INLINE
- LOCAL(int)
- lowest_bit(unsigned long long x)
-@@ -834,6 +869,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
-   const int *order = cinfo->master->block_order + cinfo->Ss;
+ METHODDEF(void)
+ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+                        JDIMENSION num_blocks)
+@@ -802,6 +837,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+   const int *order = jpeg_natural_order + cinfo->Ss;
    int max_coef_bits = cinfo->data_precision + 2;
-   int temp, temp2, nbits, r, k, next;
+   int temp2, nbits, r, k, next, word;
 +  unsigned int EOBRUN = entropy->EOBRUN;
 +  unsigned int BE = entropy->BE;
    UJCOEF values_unaligned[2 * DCTSIZE2 + 15];
    UJCOEF *values;
-   unsigned long long zerobits;
-@@ -864,8 +901,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
-     for (i = 0; i < num_blocks; i++) {
-       zerobits = nonzero_AC_first(cinfo, entropy, blocks[i], Sl, values, bits);
- 
+   size_t zerobits;
+@@ -836,8 +873,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+ #if SIZEOF_SIZE_T == 4
+       zerobits |= bits[1];
+ #endif
 -      if (zerobits && (entropy->EOBRUN > 0))
 -        emit_eobrun(entropy);
 +      if (zerobits)
 +        COUNT_EOBRUN_LOCAL
  
        next = 0;
-       while (zerobits) {
-@@ -886,9 +923,9 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+       for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
+@@ -860,9 +897,9 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
        }
  
        if (next < Sl) {
@@ -95,10 +95,10 @@ index 26a8f0ce..ea4a946a 100644
        }
      }
    } else {
-@@ -898,11 +935,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
-     for (i = 0; i < num_blocks; i++) {
-       zerobits = nonzero_AC_first(cinfo, entropy, blocks[i], Sl, values, bits);
- 
+@@ -876,11 +913,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+ #if SIZEOF_SIZE_T == 4
+       zerobits |= bits[1];
+ #endif
 -      if (zerobits && (entropy->EOBRUN > 0)) {
 -        STORE_LOCAL_STATE
 -        emit_eobrun(entropy);
@@ -108,8 +108,8 @@ index 26a8f0ce..ea4a946a 100644
 +        EMIT_EOBRUN_LOCAL
  
        next = 0;
-       while (zerobits) {
-@@ -929,17 +963,16 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+       for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
+@@ -906,17 +940,16 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
        }
  
        if (next < Sl) {
@@ -132,7 +132,7 @@ index 26a8f0ce..ea4a946a 100644
    cinfo->dest->next_output_byte = entropy->next_output_byte;
    cinfo->dest->free_in_buffer = entropy->free_in_buffer;
  }
-@@ -1225,41 +1258,6 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+@@ -1201,41 +1234,6 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
    return TRUE;
  }
  
@@ -171,6 +171,6 @@ index 26a8f0ce..ea4a946a 100644
 -  } \
 -}
 -
- INLINE
- LOCAL(unsigned long long)
- nonzero_AC_refine(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+ METHODDEF(void)
+ encode_blocks_AC_refine(j_compress_ptr cinfo, JBLOCKROW blocks,
+                         JDIMENSION num_blocks)
