@@ -1,0 +1,82 @@
+name: speed-signals
+
+on:
+  push:
+    branches:
+      - ep/sandbox-speed-signals
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  signals:
+    name: deadline signals traced with SIGUSR1 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-${{ matrix.os }}-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-${{ matrix.os }}-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Encode tall WebP files with their source pixels
+        run: |
+          libwebp=JuicyPixels-sandbox/guest/libwebp
+          mkdir -p dist-newstyle
+          cc -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c -lm -o dist-newstyle/webp-encode.exe
+          dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
+
+      - name: Clone the GIF test suite of pygif
+        run: |
+          git clone --quiet https://github.com/robert-ancell/pygif "$RUNNER_TEMP/pygif"
+          git -C "$RUNNER_TEMP/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
+          echo "GIF_TEST_SUITE=$RUNNER_TEMP/pygif/test-suite" >> "$GITHUB_ENV"
+
+      - name: Trace the deadline signals of the test suite, with memory reserved by mmap and grown by realloc
+        run: |
+          printf 'package JuicyPixels-sandbox\n  cc-options: -DSANDBOX_SIGNAL_TRACE\n' > cabal.project.local
+          mkdir -p "$RUNNER_TEMP/signals"
+          for variant in mmap grow; do
+            constraint=()
+            if [ $variant = grow ]; then
+              constraint=(--constraint 'JuicyPixels-sandbox +grow-memory')
+            fi
+            rm -rf dist-newstyle/build/*/*/JuicyPixels-sandbox-*
+            cabal build --enable-tests "${constraint[@]}" JuicyPixels-sandbox
+            for round in 1 2 3 4; do
+              log=$RUNNER_TEMP/signals/$variant-$round.log
+              cabal test --enable-tests --test-show-details=direct "${constraint[@]}" JuicyPixels-sandbox > "$log" 2>&1 || echo "$variant round $round failed"
+              echo "$variant round $round: $(grep -c 'signal trace: sent' "$log") sent, $(grep -c 'signal trace: chained' "$log") chained, $(grep -c 'SignalException' "$log") signal exceptions, $(grep -E 'tests (passed|failed)' "$log" | tail -1)"
+              grep 'signal trace: chained' "$log" | head -5 || true
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signals-${{ matrix.os }}
+          path: ${{ runner.temp }}/signals

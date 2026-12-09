@@ -39,10 +39,22 @@
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES ((size_t)1 << 33)
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) || (defined(SANDBOX_SIGNAL_TRACE) && !defined(_WIN32))
 #define DEADLINE_SIGNAL SIGUSR1
 #elif !defined(_WIN32)
 #define DEADLINE_SIGNAL (SIGRTMAX - 4)
+#endif
+#ifdef SANDBOX_SIGNAL_TRACE
+#include <unistd.h>
+#define TRACE(...)                                                                         \
+  do {                                                                                     \
+    char trace_line[256];                                                                  \
+    const int trace_n = snprintf(trace_line, sizeof(trace_line), __VA_ARGS__);             \
+    if (trace_n > 0)                                                                       \
+      (void)!write(2, trace_line, trace_n < (int)sizeof(trace_line) ? (size_t)trace_n : sizeof(trace_line) - 1); \
+  } while (0)
+#else
+#define TRACE(...)
 #endif
 
 struct w2c_env {
@@ -651,9 +663,12 @@ static void deadline_signal(int signal, siginfo_t *info, void *context)
 {
   sandbox *session = current();
 
-  if (!session || !session->expired)
+  if (!session || !session->expired) {
+    TRACE("signal trace: chained at %llu on thread %p, session %p, expired %d, in_module %d, si_code %d, si_pid %d, pid %d\n",
+          (unsigned long long)sandbox_now_ns(), (void *)pthread_self(), (void *)session, session ? (int)session->expired : -1,
+          session ? (int)session->in_module : -1, info ? info->si_code : -1, info ? (int)info->si_pid : -1, (int)getpid());
     chain(&previous_deadline, signal, info, context);
-  else if (session->in_module)
+  } else if (session->in_module)
     stop(&session->env, SANDBOX_DEADLINE);
 }
 
@@ -825,6 +840,8 @@ static void watch_deadlines(void)
       if (session->interrupt_ns <= now) {
         session->expired = 1;
         interrupt(session);
+        TRACE("signal trace: sent at %llu to thread %p for session %p, %lld ns after its deadline\n", (unsigned long long)now,
+              (void *)session->thread, (void *)session, (long long)(now - session->env.deadline_ns));
         session->interrupt_ns = now + INTERRUPT_INTERVAL_NS;
       }
       if (session->interrupt_ns < next)
@@ -868,6 +885,9 @@ static void disarm(sandbox *session)
     unlock_watchdog();
   }
   release_thread(session);
+  if (session->expired)
+    TRACE("signal trace: released at %llu on thread %p, session %p\n", (unsigned long long)sandbox_now_ns(), (void *)pthread_self(),
+          (void *)session);
 }
 
 static int guarded(sandbox *session, Call call, void *argument)
