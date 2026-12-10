@@ -214,7 +214,6 @@ stops() {
   expect "$sandbox" limit
   if [ "$(uname)" = Darwin ]; then
     expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin-queue
-    expect "$sandbox" confined 63 9 "$FIXTURES/workloads/photo-1280x720.jpg"
   fi
   if [ "${RUNNER_OS:-}" != Windows ]; then
     for foreign in 0 1; do

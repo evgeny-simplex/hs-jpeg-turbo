@@ -15,7 +15,6 @@
 #if defined(__APPLE__) && defined(SANDBOX)
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #include <sys/mman.h>
 #endif
 
@@ -838,13 +837,13 @@ static int spin_queue(void)
   return queued.status != SANDBOX_DEADLINE;
 }
 
-static int confine(mach_vm_address_t end)
+static int confine(vm_address_t end)
 {
   task_vm_info_data_t info;
   vm_region_basic_info_data_64_t region_info;
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-  mach_vm_address_t address = end, region;
-  mach_vm_size_t size;
+  vm_address_t address = end, region;
+  vm_size_t size;
   mach_port_t object;
 
   if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS)
@@ -852,7 +851,7 @@ static int confine(mach_vm_address_t end)
   while (address < info.max_address) {
     region = address;
     count = VM_REGION_BASIC_INFO_COUNT_64;
-    if (mach_vm_region(mach_task_self(), &region, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&region_info, &count, &object) != KERN_SUCCESS) {
+    if (vm_region_64(mach_task_self(), &region, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&region_info, &count, &object) != KERN_SUCCESS) {
       region = info.max_address;
       size = 0;
     }
@@ -871,7 +870,7 @@ static int confined(uint64_t gib, int needed, const char *path)
   Result r;
   int opened = 0, i;
 
-  if (!confine((mach_vm_address_t)gib << 30)) {
+  if (!confine((vm_address_t)gib << 30)) {
     printf("sessions in an address space that ends at %llu GiB\tthe address space beyond it not reserved\n", (unsigned long long)gib);
     return 1;
   }
