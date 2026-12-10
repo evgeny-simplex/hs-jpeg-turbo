@@ -207,7 +207,7 @@ stops() {
   expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin 20
   for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
     "$FIXTURES"/workloads/tall-1024x4096.bmp "$FIXTURES"/workloads/tall-1024x4096-lzw.tiff; do
-    expect env SANDBOX_DEADLINE_MS=5 "$sandbox" stop 20 "$file"
+    expect env SANDBOX_DEADLINE_MS=1 "$sandbox" stop 20 "$file"
   done
   expect env SANDBOX_DEADLINE_MS=100 "$sandbox" tree 30 "deadline exceeded"
   expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
