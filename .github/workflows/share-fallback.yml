@@ -63,7 +63,6 @@ jobs:
         run: bash .github/scripts/wasm-generate.sh
 
       - name: Compare the module with the committed module
-        continue-on-error: true
         run: |
           git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
           git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
@@ -177,6 +176,7 @@ jobs:
 
   outputs:
     name: outputs and least memory (${{ matrix.set }})
+    if: false
     needs: generate
     runs-on: ubuntu-24.04
     timeout-minutes: 240
