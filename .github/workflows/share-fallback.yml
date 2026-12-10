@@ -16,180 +16,11 @@ defaults:
 
 env:
   FIRST_RUN: 48375222613
-  SECOND_RUN: 48396544760
 
 jobs:
-  master-arm:
-    name: master's share thumbnails (arm)
-    if: false
-    runs-on: macos-26
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: corpus
-          path: ${{ runner.temp }}/corpus
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - name: Show the runner
-        run: |
-          sw_vers
-          uname -m
-          xcodebuild -version
-          xcrun --sdk iphonesimulator --show-sdk-version
-          xcrun simctl list runtimes
-
-      - name: Build the thumbnail tool for the iOS simulator
-        run: |
-          xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" -O .github/share-fallback/thumbnail.swift -o "$RUNNER_TEMP/thumbnail"
-
-      - name: Make master's thumbnails in an iPhone simulator, as downsampleImage and resizeImageWithCore do in the share extension
-        run: |
-          out=$RUNNER_TEMP/master/arm
-          mkdir -p "$out/corpus" "$out/pictures"
-          read -r runtime device < <(xcrun simctl list runtimes --json | python3 -I -c '
-          import json, sys
-          version = lambda v: [int(x) for x in v.split(".")]
-          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
-          sdk = [r for r in runtimes if r["version"].startswith(sys.argv[1])]
-          r = (sdk or sorted(runtimes, key=lambda r: version(r["version"])))[-1]
-          print(r["identifier"], [t["identifier"] for t in r["supportedDeviceTypes"] if t["productFamily"] == "iPhone" and "Pro" not in t["name"] and "Plus" not in t["name"] and "e" != t["name"][-1]][-1])' "$(xcrun --sdk iphonesimulator --show-sdk-version)")
-          udid=$(xcrun simctl create share-fallback "$device" "$runtime")
-          {
-            sw_vers
-            uname -m
-            xcodebuild -version
-            echo "simulator $device, runtime $runtime"
-          } | tee "$out/runner.txt"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          files=$(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|")
-          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/corpus" $files | tee "$out/corpus.tsv"
-          xcrun simctl spawn "$udid" "$RUNNER_TEMP/thumbnail" "$out/pictures" "$RUNNER_TEMP"/pictures/*.jpg | tee "$out/pictures.tsv"
-          xcrun simctl shutdown "$udid"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: master-arm
-          path: ${{ runner.temp }}/master
-          retention-days: 7
-
-  master-fit-arm:
-    name: master's fit of the arm thumbnails
-    needs: master-arm
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: driver-base
-          path: ${{ runner.temp }}/driver
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: master-arm
-          path: ${{ runner.temp }}/master
-
-      - name: Prepare each thumbnail as master's core does, within 4320 pixels and 261120 bytes, with its 14000-character preview
-        run: |
-          driver=$RUNNER_TEMP/driver/share-prepare
-          chmod +x "$driver"
-          cat "$RUNNER_TEMP/master/arm/runner.txt"
-          for set in corpus pictures; do
-            out=$RUNNER_TEMP/results/$set/master-arm/512
-            mkdir -p "$out"
-            "$driver" run "$out" 512 4320 0 1 "$RUNNER_TEMP/master/arm/$set"/* > "$RUNNER_TEMP/results/$set/master-arm/run-512.tsv"
-          done
-          mkdir -p "$RUNNER_TEMP/results/thumbnails/arm"
-          cp "$RUNNER_TEMP/master/arm"/*.txt "$RUNNER_TEMP/master/arm"/*.tsv "$RUNNER_TEMP/results/thumbnails/arm/"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: results-master-arm
-          path: ${{ runner.temp }}/results
-          retention-days: 7
-
-  score-arm:
-    needs: master-fit-arm
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Restore ssimulacra2
-        uses: actions/cache@v4
-        with:
-          path: ~/ssimulacra2
-          key: ssimulacra2-libjxl-v0.11.1-ubuntu-24.04
-
-      - name: Install the libraries of ssimulacra2
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpng-dev libjpeg-turbo8-dev libgif-dev
-          ls -l ~/ssimulacra2/ssimulacra2
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: corpus
-          path: ${{ runner.temp }}/corpus
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: results-master-arm
-          path: ${{ runner.temp }}/results
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Score master's arm outputs
-        run: |
-          pip install Pillow==10.4.0
-          mkdir -p "$RUNNER_TEMP/scores"
-          for set in corpus pictures; do
-            python -I .github/share-fallback/score.py "$RUNNER_TEMP/$set" "$RUNNER_TEMP/results/$set" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/scores/$set-arm-scores.json"
-          done
-          cp -R "$RUNNER_TEMP/results/thumbnails" "$RUNNER_TEMP/scores/"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: scores-arm
-          path: ${{ runner.temp }}/scores
-          retention-days: 7
-
   generate:
-    name: module and driver (${{ matrix.variant }})
+    name: module and driver of the branch
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: hyb2
-            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_SHARPEN=1 SHARE_FALLBACK_HYBRID_RESERVE=(2u<<20)
-          - variant: hyb2ns
-            defines: SHARE_FALLBACK_HYBRID=1 SHARE_FALLBACK_HYBRID_RESERVE=(2u<<20)
     steps:
       - uses: actions/checkout@v6
         with:
@@ -228,22 +59,22 @@ jobs:
             echo "COMPACT_ICC_PROFILES=$tools/compact-icc-profiles"
           } >> "$GITHUB_ENV"
 
-      - name: Put the variant's guest files in place
-        env:
-          DEFINES: ${{ matrix.defines }}
-        run: |
-          guest=JuicyPixels-sandbox/guest
-          cp .github/share-fallback/jpeg.c "$guest/"
-          {
-            for define in $DEFINES; do
-              echo "#define ${define%%=*} ${define#*=}"
-            done
-            cat .github/share-fallback/prepare.c
-          } > "$guest/prepare.c"
-          git status --short
-
       - name: Generate the module
         run: bash .github/scripts/wasm-generate.sh
+
+      - name: Compare the module with the committed module
+        continue-on-error: true
+        run: |
+          git add --intent-to-add JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+          git diff --stat --exit-code -- JuicyPixels-sandbox/cbits JuicyPixels-sandbox/guest/profiles.h
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-generated
+          path: |
+            JuicyPixels-sandbox/cbits/image-wasm.c
+            JuicyPixels-sandbox/cbits/image-wasm.h
+          retention-days: 7
 
       - name: Build the driver as the core builds the sandbox on Linux
         run: |
@@ -257,19 +88,101 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: driver-${{ matrix.variant }}
+          name: driver-fix
           path: ${{ runner.temp }}/driver
           retention-days: 7
 
+  bench:
+    name: native and sandbox builds of the bench
+    needs: generate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-generated
+          path: JuicyPixels-sandbox/cbits
+
+      - name: Build the bench natively and with the sandbox, as the measure jobs build it
+        env:
+          BUILD_ONLY: 1
+        run: bash .github/scripts/sandbox-measure.sh "Linux x86-64, build check" "gcc|gcc -O2"
+
+  test:
+    name: sandbox tests with the generated module
+    needs: generate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-generated
+          path: JuicyPixels-sandbox/cbits
+
+      - id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: store-ubuntu-22.04-ghc9.6.3-${{ hashFiles('*/*.cabal') }}
+          restore-keys: store-ubuntu-22.04-ghc9.6.3-
+
+      - name: Clone libwebp test data
+        run: |
+          git clone --quiet https://chromium.googlesource.com/webm/libwebp-test-data "$RUNNER_TEMP/libwebp-test-data"
+          git -C "$RUNNER_TEMP/libwebp-test-data" checkout --quiet 06ddd96e276c2c638a72d39d3c0f340afd61978c
+          echo "WEBP_TEST_DATA=$RUNNER_TEMP/libwebp-test-data" >> "$GITHUB_ENV"
+
+      - name: Encode tall WebP files with their source pixels
+        run: |
+          libwebp=JuicyPixels-sandbox/guest/libwebp
+          mkdir -p dist-newstyle
+          cc -O2 -I "$libwebp" -I "$libwebp/src" "$libwebp"/src/*/*.c "$libwebp"/sharpyuv/*.c .github/scripts/webp-encode.c -lm -o dist-newstyle/webp-encode.exe
+          dist-newstyle/webp-encode.exe "$WEBP_TEST_DATA"
+
+      - name: Clone the GIF test suite of pygif
+        run: |
+          git clone --quiet https://github.com/robert-ancell/pygif "$RUNNER_TEMP/pygif"
+          git -C "$RUNNER_TEMP/pygif" checkout --quiet 741b282047e0dde112e5ac2df0c7f8f923cb5df6
+          echo "GIF_TEST_SUITE=$RUNNER_TEMP/pygif/test-suite" >> "$GITHUB_ENV"
+
+      - run: cabal build --enable-tests JuicyPixels-sandbox
+
+      - name: Test the sandbox
+        run: cabal test --enable-tests --test-show-details=direct JuicyPixels-sandbox 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Compare the prepared pictures with the reference, with no other test running
+        run: cabal test --enable-tests --test-show-details=direct --test-options='-p prepareSameAsReference -j 1' JuicyPixels-sandbox 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+
+      - name: Test the sandbox with the memory grown as the decode needs it, as the core's iOS build
+        run: cabal test --enable-tests --test-show-details=direct --constraint 'JuicyPixels-sandbox +grow-memory' JuicyPixels-sandbox 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-log
+          path: ${{ runner.temp }}/test.log
+          retention-days: 7
+
   outputs:
-    name: outputs and least memory (${{ matrix.variant }}, ${{ matrix.set }})
+    name: outputs and least memory (${{ matrix.set }})
     needs: generate
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        variant: [hyb2, hyb2ns]
         set: [corpus, pictures]
     steps:
       - uses: actions/checkout@v6
@@ -283,14 +196,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: driver-${{ matrix.variant }}
+          name: driver-fix
           path: ${{ runner.temp }}/driver
 
       - name: Prepare each picture within 512, 82 and 70 MiB, and find the least memory of each by bisection
         run: |
           driver=$RUNNER_TEMP/driver/share-prepare
           chmod +x "$driver"
-          out=$RUNNER_TEMP/results/${{ matrix.set }}/${{ matrix.variant }}
+          out=$RUNNER_TEMP/results/${{ matrix.set }}/fix
           if [ "${{ matrix.set }}" = corpus ]; then
             files=$(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/set/|")
           else
@@ -301,155 +214,12 @@ jobs:
             "$driver" run "$out/$mb" $mb 2000 2 1 $files > "$out/run-$mb.tsv"
           done
           printf '%s\n' $files | xargs -P "$(nproc)" -n 1 env LEAST_SCAN=0 "$driver" least 2000 2 > "$out/least.tsv"
-          awk -F '\t' '$6 != 0 {print $1, $6, $7}' "$out/run-82.tsv" "$out/run-70.tsv"
+          cd "$out"
+          sha256sum */*.sent */*.preview > outputs.sha256
+          rm -f */*.sent */*.preview
 
       - uses: actions/upload-artifact@v4
         with:
-          name: results-${{ matrix.set }}-${{ matrix.variant }}
+          name: results-${{ matrix.set }}-fix
           path: ${{ runner.temp }}/results
-          retention-days: 7
-
-  timing:
-    needs: generate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: corpus
-          path: ${{ runner.temp }}/corpus
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: driver-base
-          path: ${{ runner.temp }}/drivers/driver-base
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: driver-hyb2
-          path: ${{ runner.temp }}/drivers/driver-hyb2
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: driver-hyb2ns
-          path: ${{ runner.temp }}/drivers/driver-hyb2ns
-
-      - name: Show the CPU
-        run: lscpu
-
-      - name: Time base, hyb2 and hyb2ns on the corpus and the progressive pictures within 70 MiB, one after the other
-        run: |
-          chmod +x "$RUNNER_TEMP"/drivers/*/share-prepare
-          mkdir -p "$RUNNER_TEMP/timing"
-          for file in $(cut -c 67- .github/share-fallback/corpus.sha256 | sed "s|^|$RUNNER_TEMP/corpus/|") "$RUNNER_TEMP"/pictures/*-progressive.jpg; do
-            for variant in base hyb2 hyb2ns; do
-              "$RUNNER_TEMP/drivers/driver-$variant/share-prepare" run - 70 2000 2 3 "$file" | sed "s/^/$variant\t/" >> "$RUNNER_TEMP/timing/timing.tsv"
-            done
-          done
-          wc -l "$RUNNER_TEMP/timing/timing.tsv"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: timing
-          path: ${{ runner.temp }}/timing
-          retention-days: 7
-
-  score:
-    needs: outputs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Restore ssimulacra2
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: ~/ssimulacra2
-          key: ssimulacra2-libjxl-v0.11.1-ubuntu-24.04
-
-      - name: Install the libraries of ssimulacra2
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libpng-dev libjpeg-turbo8-dev libgif-dev
-
-      - name: Build ssimulacra2
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch v0.11.1 --recursive --shallow-submodules https://github.com/libjxl/libjxl.git "$RUNNER_TEMP/libjxl"
-          cmake -S "$RUNNER_TEMP/libjxl" -B "$RUNNER_TEMP/libjxl-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
-            -DJPEGXL_ENABLE_DEVTOOLS=ON -DJPEGXL_ENABLE_TOOLS=ON -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_MANPAGES=OFF \
-            -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF
-          cmake --build "$RUNNER_TEMP/libjxl-build" --target ssimulacra2
-          mkdir -p ~/ssimulacra2
-          cp "$RUNNER_TEMP/libjxl-build/tools/ssimulacra2" ~/ssimulacra2/
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: corpus
-          path: ${{ runner.temp }}/corpus
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: results-*-base
-          path: ${{ runner.temp }}/results
-          merge-multiple: true
-          run-id: ${{ env.FIRST_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: results-master-intel
-          path: ${{ runner.temp }}/results
-          run-id: ${{ env.SECOND_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: results-*-hyb*
-          path: ${{ runner.temp }}/results
-          merge-multiple: true
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Score the outputs as the comparison page scores them
-        run: |
-          pip install Pillow==10.4.0
-          mkdir -p "$RUNNER_TEMP/scores"
-          for set in corpus pictures; do
-            ls "$RUNNER_TEMP/results/$set"
-            python -I .github/share-fallback/score.py "$RUNNER_TEMP/$set" "$RUNNER_TEMP/results/$set" ~/ssimulacra2/ssimulacra2 "$RUNNER_TEMP/scores/$set-scores.json"
-            cp -R "$RUNNER_TEMP/results/$set" "$RUNNER_TEMP/scores/$set-results"
-            find "$RUNNER_TEMP/scores/$set-results" -name '*.sent' -delete
-          done
-          cp -R "$RUNNER_TEMP/results/thumbnails" "$RUNNER_TEMP/scores/"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: scores
-          path: ${{ runner.temp }}/scores
           retention-days: 7
