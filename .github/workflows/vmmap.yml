@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -22,3 +22,6 @@ jobs:
           uname -m
           cc -O2 .github/scripts/vm-layout.c -o "$RUNNER_TEMP/vm-layout"
           "$RUNNER_TEMP/vm-layout" 63
+          MallocNanoZone=0 "$RUNNER_TEMP/vm-layout" 63 | grep -E "reservations|used 0x[6-9a-c]"
+          sleep 60 &
+          vmmap -wide $! | grep -E -i "^REGION|0000006|0000007|0000008|0000009|000000a|000000b|000000c|reserved|MALLOC" | head -60

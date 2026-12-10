@@ -44,9 +44,15 @@ int main(int argc, char **argv)
   int fits = 0;
   void *p;
 
+  char command[64];
+
   task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
   printf("min address %#llx, max address %#llx\n", (unsigned long long)info.min_address, (unsigned long long)info.max_address);
   regions("regions of at least 256 MiB below the end, before", end + 64 * GIB);
+  fflush(stdout);
+  snprintf(command, sizeof(command), "vmmap -wide %d", (int)getpid());
+  system(command);
+  fflush(stdout);
   while (address < info.max_address) {
     region = address;
     count = VM_REGION_BASIC_INFO_COUNT_64;
