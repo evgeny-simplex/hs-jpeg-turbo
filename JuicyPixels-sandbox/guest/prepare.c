@@ -19,6 +19,7 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #define SHARPEN_RADIUS 2
 #define SHARPEN_AMOUNT 0.5
 #define DECODE_RESERVE (3u << 20)
+#define PHASE_RESERVE (2u << 20)
 #define FIT_BYTES 9
 
 static const char *const does_not_fit = "image does not fit";
@@ -113,12 +114,35 @@ static int64_t covering_scale(int64_t width, int64_t height, Size size)
   return scale;
 }
 
+static int64_t eighths_scaled(int64_t side, int64_t eighths)
+{
+  return (side * eighths + 7) / 8;
+}
+
+static int near_box(int64_t width, int64_t height, Size size)
+{
+  return width * 4 < size.width * 5 && height * 4 < size.height * 5;
+}
+
+static uint64_t pixel_bytes(uint32_t layout)
+{
+  return channels(layout) + (layout == LAYOUT_RGB8 || layout == LAYOUT_RGBA8 ? 0 : 3);
+}
+
 static int decodes_within(int64_t width, int64_t height, Size size, const DecodeMemory *memory, uint32_t memory_mb)
 {
-  const uint64_t pixel_bytes = channels(memory->layout) + (memory->layout == LAYOUT_RGB8 || memory->layout == LAYOUT_RGBA8 ? 0 : 3),
-                 decoded = (uint64_t)width * height * pixel_bytes, resized = (uint64_t)size.width * size.height, fit = resized * FIT_BYTES;
+  const uint64_t bytes = pixel_bytes(memory->layout), decoded = (uint64_t)width * height * bytes, resized = (uint64_t)size.width * size.height,
+                 fit = resized * FIT_BYTES;
 
-  return memory->held + resized * pixel_bytes + (decoded > fit ? decoded : fit) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
+  return memory->in_use + memory->held + resized * bytes + (decoded > fit ? decoded : fit) + DECODE_RESERVE <= (uint64_t)memory_mb << 20;
+}
+
+static int decode_phases_within(int64_t width, int64_t height, Size size, const DecodeMemory *memory, uint32_t memory_mb)
+{
+  const uint64_t bytes = pixel_bytes(memory->layout), decoded = (uint64_t)width * height * bytes, resized = (uint64_t)size.width * size.height,
+                 fit = resized * FIT_BYTES, decoding = memory->held + decoded, fitting = resized * bytes + (decoded > fit ? decoded : fit);
+
+  return memory->in_use + (decoding > fitting ? decoding : fitting) + PHASE_RESERVE <= (uint64_t)memory_mb << 20;
 }
 
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
@@ -126,7 +150,7 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
 {
   int halvings;
   Size size, decoded;
-  int64_t scale = 1;
+  int64_t scale = 1, eighths = 8;
 
   if (fitted) {
     size = fitted_size(width, height, max_side);
@@ -135,6 +159,12 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
       scale = covering_scale(width, height, decoded);
       while (scale < covering_scale(width, height, size) && !decodes_within(dct_scaled(width, scale), dct_scaled(height, scale), size, memory, memory_mb))
         scale *= 2;
+      eighths = 8 / scale;
+      if (scale > covering_scale(width, height, decoded) && near_box(dct_scaled(width, scale), dct_scaled(height, scale), size))
+        for (eighths = 16 / scale;
+             eighths > 8 / scale && !decode_phases_within(eighths_scaled(width, eighths), eighths_scaled(height, eighths), size, memory, memory_mb);
+             eighths--)
+          ;
     } else if (!decodes_within(decoded.width, decoded.height, size, memory, memory_mb)) {
       decoded = size;
     }
@@ -145,14 +175,14 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
   } else if (!display_size(width, height, max_side, &halvings, &size)) {
     return does_not_fit;
   } else {
-    scale = (int64_t)1 << (halvings < 3 ? halvings : 3);
+    eighths = 8 >> (halvings < 3 ? halvings : 3);
     decoded = size;
   }
   *display_width = (uint32_t)size.width;
   *display_height = (uint32_t)size.height;
   if (format == FORMAT_JPEG) {
-    *decode_width = (uint32_t)dct_scaled(width, scale);
-    *decode_height = (uint32_t)dct_scaled(height, scale);
+    *decode_width = (uint32_t)eighths_scaled(width, eighths);
+    *decode_height = (uint32_t)eighths_scaled(height, eighths);
   } else {
     *decode_width = (uint32_t)decoded.width;
     *decode_height = (uint32_t)decoded.height;

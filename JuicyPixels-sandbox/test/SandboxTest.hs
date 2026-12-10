@@ -104,8 +104,8 @@ unit_jpegSameAsJuicyPixels = do
 unit_jpegScales :: IO ()
 unit_jpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 4, 8] \d -> do
-    let size = ((w + d - 1) `div` d, (h + d - 1) `div` d)
+  forM_ [1 .. 8] \eighths -> do
+    let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
     sandboxedWith defaultLimits (const $ Right size) jpeg >>= \case
       Right (ImageRGB8 Image {imageWidth, imageHeight, imageData}, _) -> do
         (imageWidth, imageHeight) @?= size
@@ -1219,10 +1219,13 @@ unit_sharedDecodeWithinMemory = do
   progressive <- sampledJpeg (3, 2, 2) True $ photo (4032, 3024)
   let shared mb = prepareImage (PrepareOptions defaultLimits {memoryLimitMB = mb, timeoutMs = 0} maxImagePixels (FittedWithin 2000) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) progressive
   within <- shared 48
+  eighths <- shared 64
   roomy <- shared 256
   assertBool "prepared within 48 MiB at half the size" $ either (const False) (all isRight) within
+  assertBool "prepared within 64 MiB" $ either (const False) (all isRight) eighths
   assertBool "prepared within 256 MiB" $ either (const False) (all isRight) roomy
   assertBool "decoded at the full size within 256 MiB" $ within /= roomy
+  assertBool "decoded within 64 MiB between half and the full size" $ eighths /= within && eighths /= roomy
 
 jpegDir, pngDir, tiffDir :: FilePath
 jpegDir = "../jpeg-turbo/cbits/mozjpeg/testimages"
