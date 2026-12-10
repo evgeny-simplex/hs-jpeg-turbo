@@ -658,6 +658,9 @@ jobs:
       - name: Check the sandbox objects for symbols and sections of compiler thread-local variables
         run: bash .github/scripts/sandbox-tls.sh "iOS" "$RUNNER_TEMP/cc-ios/bin/cc"
 
+      - name: Open the sessions of the app at once in a process of the iOS simulator confined to the 63 GiB of an iOS app
+        run: bash .github/scripts/sandbox-ios-sessions.sh "$RUNNER_TEMP/sandbox-fixtures/workloads/photo-1280x720.jpg" 9
+
       - name: Check and measure the sandbox against the reference and the native decoders
         env:
           FIXTURES: ${{ runner.temp }}/sandbox-fixtures
