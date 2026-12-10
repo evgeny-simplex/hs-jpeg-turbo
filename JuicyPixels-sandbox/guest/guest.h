@@ -27,6 +27,7 @@ typedef struct {
 typedef struct {
   uint64_t held;
   uint32_t layout;
+  uint64_t in_use;
 } DecodeMemory;
 
 typedef struct {

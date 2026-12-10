@@ -591,7 +591,7 @@ static void prepare_file(const uint8_t *data, size_t size, const Preparation *p,
 {
   Image image = {0};
   PreparedImage prepared = {0};
-  DecodeMemory memory;
+  DecodeMemory memory = {0};
   const char *error, *output_error = NULL;
   uint32_t frames, decode_width, decode_height, display_width, display_height;
 
