@@ -227,7 +227,7 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
                                                                uint32_t request0, uint32_t max_size0, uint32_t request1, uint32_t max_size1)
 {
   const uint32_t requests[SANDBOX_MAX_PREPARED] = {request0, request1}, max_sizes[SANDBOX_MAX_PREPARED] = {max_size0, max_size1};
-  const DecodeMemory decode_memory = {memory.held + ((uint64_t)__builtin_wasm_memory_size(0) << 16), memory.layout};
+  const DecodeMemory decode_memory = {memory.held, memory.layout, (uint64_t)__builtin_wasm_memory_size(0) << 16};
   PreparedImage images[SANDBOX_MAX_PREPARED] = {{0}};
   const char *errors[SANDBOX_MAX_PREPARED] = {NULL};
   uint32_t decode_width, decode_height, display_width, display_height, i;
