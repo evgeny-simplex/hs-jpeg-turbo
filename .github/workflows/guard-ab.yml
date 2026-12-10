@@ -1,0 +1,45 @@
+name: guard-ab
+
+on:
+  push:
+    branches:
+      - ep/sandbox-guard-ab
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  ab:
+    name: guard pages against bounds checks, the compiler of the core's iOS build
+    runs-on: macos-26
+    env:
+      SIMPLEX_CHAT_REV: 9c502559140e62c888f4c6af9e2a3ecdf11963bb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48432973456
+          github-token: ${{ github.token }}
+
+      - name: Install Nix with the caches of the core's builds
+        run: bash .github/scripts/sandbox-nix.sh
+
+      - name: Fetch the C compiler of the core's iOS build
+        run: nix build -L --impure --out-link "$RUNNER_TEMP/cc-ios" --expr "import ./.github/scripts/sandbox-cc.nix { rev = \"$SIMPLEX_CHAT_REV\"; target = \"ios\"; }"
+
+      - name: Time both builds in alternating rounds
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: bash .github/scripts/sandbox-guard-ab.sh "$RUNNER_TEMP/cc-ios/bin/cc" 4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-ab
+          path: dist-newstyle/guard-ab/times.tsv
