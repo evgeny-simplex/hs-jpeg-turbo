@@ -1,0 +1,24 @@
+name: vmmap
+
+on:
+  push:
+    branches:
+      - ep/sandbox-vmmap
+
+jobs:
+  layout:
+    name: address space below 63 GiB, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Reserve 4 GiB and 2 MiB until the space below 63 GiB is full
+        run: |
+          sw_vers
+          uname -m
+          cc -O2 .github/scripts/vm-layout.c -o "$RUNNER_TEMP/vm-layout"
+          "$RUNNER_TEMP/vm-layout" 63
