@@ -7,21 +7,18 @@ on:
 
 jobs:
   layout:
-    name: address space below 63 GiB, ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26]
-    runs-on: ${{ matrix.os }}
+    name: address space below 63 GiB of a process in the iOS simulator on macos-26
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
 
-      - name: Reserve 4 GiB and 2 MiB until the space below 63 GiB is full
+      - name: Reserve 4 GiB and 2 MiB until the space below 63 GiB is full, in the iOS simulator
         run: |
           sw_vers
-          uname -m
-          cc -O2 .github/scripts/vm-layout.c -o "$RUNNER_TEMP/vm-layout"
-          "$RUNNER_TEMP/vm-layout" 63
-          MallocNanoZone=0 "$RUNNER_TEMP/vm-layout" 63 | grep -E "reservations|used 0x[6-9a-c]"
-          sleep 60 &
-          vmmap -wide $! | grep -E -i "^REGION|0000006|0000007|0000008|0000009|000000a|000000b|000000c|reserved|MALLOC" | head -60
+          xcodebuild -version
+          xcrun simctl list runtimes
+          udid=$(xcrun simctl list devices available | grep -E "iPhone" | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcrun simctl list devices available | grep "$udid"
+          xcrun simctl boot "$udid"
+          xcrun -sdk iphonesimulator clang -O2 -target arm64-apple-ios17.0-simulator .github/scripts/vm-layout.c -o "$RUNNER_TEMP/vm-layout-sim"
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/vm-layout-sim" 63

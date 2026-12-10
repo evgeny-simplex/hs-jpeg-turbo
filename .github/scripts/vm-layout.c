@@ -1,3 +1,4 @@
+#include <TargetConditionals.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <stdio.h>
@@ -49,10 +50,14 @@ int main(int argc, char **argv)
   task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
   printf("min address %#llx, max address %#llx\n", (unsigned long long)info.min_address, (unsigned long long)info.max_address);
   regions("regions of at least 256 MiB below the end, before", end + 64 * GIB);
+#if !TARGET_OS_IPHONE
   fflush(stdout);
   snprintf(command, sizeof(command), "vmmap -wide %d", (int)getpid());
   system(command);
   fflush(stdout);
+#else
+  (void)command;
+#endif
   while (address < info.max_address) {
     region = address;
     count = VM_REGION_BASIC_INFO_COUNT_64;
