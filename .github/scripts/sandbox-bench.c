@@ -1038,6 +1038,40 @@ static int grow(void)
   return status != 0;
 }
 
+static sandbox_limits running_limits;
+
+static void *run_until_exit(void *argument)
+{
+  char message[SANDBOX_MESSAGE_SIZE];
+
+  (void)argument;
+  sandbox_spin(&running_limits, message);
+  return NULL;
+}
+
+static int exit_with(const char *workers, const char *path)
+{
+  size_t size;
+  unsigned char *data = read_file(path, &size);
+  pthread_t thread;
+  Result r;
+
+  decode(data, size, &display_size, &r);
+  release(&r);
+  free(data);
+  if (r.status != 0)
+    return 1;
+  if (!strcmp(workers, "running")) {
+    running_limits = *call_limits(sandbox_now_ns());
+    running_limits.deadline_ns = sandbox_now_ns() + 60000000000u;
+    if (pthread_create(&thread, NULL, run_until_exit, NULL) != 0)
+      return 1;
+    usleep(200000);
+  }
+  printf("exit with a call %s\n", !strcmp(workers, "running") ? "running in the module" : "finished and the workers idle");
+  exit(0);
+}
+
 #ifdef __APPLE__
 #define DEADLINE_SIGNAL SIGUSR1
 #else
@@ -1239,6 +1273,8 @@ static int run(int argc, char **argv)
     return concurrent(atoi(argv[2]), argv[3]);
   if (argc == 2 && !strcmp(argv[1], "grow"))
     return grow();
+  if (argc == 4 && !strcmp(argv[1], "exit") && (!strcmp(argv[2], "idle") || !strcmp(argv[2], "running")))
+    return exit_with(argv[2], argv[3]);
   if (argc == 6 && !strcmp(argv[1], "signals"))
     return signals(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), argv[5]);
 #endif
@@ -1248,7 +1284,7 @@ static int run(int argc, char **argv)
                   "prepare-check DIR MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | confined GIB SESSIONS FILE | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | "
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | exit idle|running FILE | "
                   "signals THREADS MILLISECONDS FOREIGN FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
