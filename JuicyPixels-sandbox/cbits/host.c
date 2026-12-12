@@ -41,6 +41,7 @@
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
 #define WORKER_STACK ((size_t)8 << 20)
+#define CALLER_STACK ((size_t)4 << 20)
 #define UNPAINTED_STACK ((size_t)64 << 10)
 #define STACK_PAINT 0xA5
 #if WASM_RT_MEMCHECK_GUARD_PAGES
@@ -161,9 +162,9 @@ static worker *this_worker(void)
   return w;
 }
 
-static void set_worker(worker *w)
+static int set_worker(worker *w)
 {
-  TlsSetValue(key, w);
+  return TlsSetValue(key, w) != 0;
 }
 #else
 static pthread_once_t key_once = PTHREAD_ONCE_INIT;
@@ -172,7 +173,7 @@ static int key_created;
 
 static void create_key(void)
 {
-  key_created = pthread_key_create(&key, NULL) == 0;
+  key_created = pthread_key_create(&key, free) == 0;
 }
 
 static int init_key(void)
@@ -185,9 +186,9 @@ static worker *this_worker(void)
   return pthread_getspecific(key);
 }
 
-static void set_worker(worker *w)
+static int set_worker(worker *w)
 {
-  pthread_setspecific(key, w);
+  return pthread_setspecific(key, w) == 0;
 }
 #endif
 
@@ -836,6 +837,11 @@ static void block_signals(Mask *previous)
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, &all, previous, sizeof(all));
 }
 
+static void save_signals(Mask *mask)
+{
+  syscall(__NR_rt_sigprocmask, SIG_BLOCK, NULL, mask, sizeof(*mask));
+}
+
 static void restore_signals(const Mask *previous)
 {
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, previous, NULL, sizeof(*previous));
@@ -856,6 +862,11 @@ static void block_signals(Mask *previous)
 
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, previous);
+}
+
+static void save_signals(Mask *mask)
+{
+  pthread_sigmask(SIG_BLOCK, NULL, mask);
 }
 
 static void restore_signals(const Mask *previous)
@@ -1231,12 +1242,58 @@ static void give_back(worker *w)
   unlock_pool();
 }
 
-static int guarded(sandbox *session, Call call, void *argument)
+#ifndef _WIN32
+static worker *caller(void)
 {
-  worker *w = take_worker();
+  worker *w = this_worker();
+
+  if (w || !(w = calloc(1, sizeof(*w))))
+    return w;
+  w->thread = pthread_self();
+#ifdef __linux__
+  w->tid = (pid_t)syscall(SYS_gettid);
+#endif
+  find_stack(w);
+  if (!set_worker(w)) {
+    free(w);
+    return NULL;
+  }
+  return w;
+}
+
+static size_t stack_left(const worker *w)
+{
+  uint8_t top;
+
+  return w->stack_low && (uintptr_t)&top > (uintptr_t)w->stack_low ? (size_t)((uintptr_t)&top - (uintptr_t)w->stack_low) : 0;
+}
+
+static int run_here(worker *w, sandbox *session, Call call, void *argument)
+{
+  Mask mask;
   int status;
 
-  if (!w)
+  save_signals(&mask);
+  w->session = session;
+  w->call = call;
+  w->argument = argument;
+  status = execute(w);
+  w->session = NULL;
+  restore_signals(&mask);
+  return status;
+}
+#endif
+
+static int guarded(sandbox *session, Call call, void *argument)
+{
+  worker *w;
+  int status;
+
+#ifndef _WIN32
+  if ((w = caller()) && !w->session && !stacks_measured && stack_left(w) >= CALLER_STACK)
+    return run_here(w, session, call, argument);
+#endif
+  if (!(w = take_worker()))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   lock_worker(w);
   w->session = session;
@@ -1255,18 +1312,26 @@ static int guarded(sandbox *session, Call call, void *argument)
   return status;
 }
 
+typedef struct {
+  Call call;
+  void *argument;
+} First;
+
 static void instantiate(sandbox *session, void *argument)
 {
-  (void)argument;
+  const First *first = argument;
+
   session->instantiated = 1;
   wasm2c_image_instantiate(&session->instance, &session->env, &session->wasi);
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
+  first->call(session, first->argument);
 }
 
-static int start(const sandbox_limits *limits, size_t size, sandbox **result)
+static int start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
   const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE;
+  First first = {call, argument};
   sandbox *session;
 
   *result = NULL;
@@ -1279,10 +1344,12 @@ static int start(const sandbox_limits *limits, size_t size, sandbox **result)
   session->env.deadline_ns = limits->deadline_ns;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
   session->size = (uint32_t)size;
+  session->reader = reader;
+  session->context = context;
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
-  return guarded(session, instantiate, NULL);
+  return guarded(session, instantiate, &first);
 }
 
 typedef struct {
@@ -1337,11 +1404,8 @@ int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, con
   *session = NULL;
   if (size > UINT32_MAX)
     return SANDBOX_INVALID_ARGUMENT;
-  if ((status = start(limits, (size_t)size, session)) != 0)
-    return status;
-  (*session)->reader = reader;
-  (*session)->context = context;
-  if ((status = guarded(*session, probe, &call)) != 0 || (status = read_header(*session, call.header, header)) != 0)
+  if ((status = start(limits, (size_t)size, reader, context, probe, &call, session)) != 0 ||
+      (status = read_header(*session, call.header, header)) != 0)
     return status;
   (*session)->probed = 1;
   return 0;
@@ -1719,11 +1783,9 @@ static void read_placed_output(sandbox *session, void *argument)
 static int run_test(const sandbox_limits *limits, size_t size, Call call, void *argument, char *message)
 {
   sandbox *session;
-  int status = start(limits, size, &session);
+  int status = start(limits, size, NULL, NULL, call, argument, &session);
 
   message[0] = 0;
-  if (status == 0)
-    status = guarded(session, call, argument);
   if (session)
     memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
   sandbox_close(session);
@@ -1769,14 +1831,10 @@ int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *dat
   Probe probing = {0};
   Test growth = {0, 0}, beyond = {UINT32_MAX, 0};
   sandbox *session;
-  int status = start(limits, size, &session);
+  int status = start(limits, size, read_memory, (void *)data, probe, &probing, &session);
 
   message[0] = 0;
-  if (session) {
-    session->reader = read_memory;
-    session->context = (void *)data;
-  }
-  if (status == 0 && (status = guarded(session, probe, &probing)) == 0 && (status = guarded(session, grow, &growth)) == 0)
+  if (status == 0 && (status = guarded(session, grow, &growth)) == 0)
     status = guarded(session, load, &beyond);
   if (session)
     memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);

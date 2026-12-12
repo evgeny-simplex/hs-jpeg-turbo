@@ -40,6 +40,21 @@ static uint64_t setting(const char *name, uint64_t fallback)
   return value && *value ? strtoull(value, NULL, 10) : fallback;
 }
 
+#ifndef _WIN32
+static int start_thread(pthread_t *thread, void *(*body)(void *), void *argument)
+{
+  const uint64_t stack_kb = setting("SANDBOX_STACK_KB", 0);
+  pthread_attr_t attributes;
+  int started;
+
+  if (pthread_attr_init(&attributes))
+    return 0;
+  started = (!stack_kb || !pthread_attr_setstacksize(&attributes, (size_t)stack_kb << 10)) && !pthread_create(thread, &attributes, body, argument);
+  pthread_attr_destroy(&attributes);
+  return started;
+}
+#endif
+
 static void read_limits(void)
 {
   limits.memory_limit = setting("SANDBOX_MEMORY_MB", 256) << 20;
@@ -1049,8 +1064,9 @@ static void *run_until_exit(void *argument)
   return NULL;
 }
 
-static int exit_with(const char *workers, const char *path)
+static int exit_with(const char *calls, const char *path)
 {
+  const int running = !strcmp(calls, "running");
   size_t size;
   unsigned char *data = read_file(path, &size);
   pthread_t thread;
@@ -1061,14 +1077,15 @@ static int exit_with(const char *workers, const char *path)
   free(data);
   if (r.status != 0)
     return 1;
-  if (!strcmp(workers, "running")) {
+  if (running) {
     running_limits = *call_limits(sandbox_now_ns());
     running_limits.deadline_ns = sandbox_now_ns() + 60000000000u;
-    if (pthread_create(&thread, NULL, run_until_exit, NULL) != 0)
+    if (!start_thread(&thread, run_until_exit, NULL))
       return 1;
     usleep(200000);
   }
-  printf("exit with a call %s\n", !strcmp(workers, "running") ? "running in the module" : "finished and the workers idle");
+  printf("exit by exit() %s, the calls on threads with a stack of %llu KiB\n", running ? "with a call running in the module" : "after the calls returned",
+         (unsigned long long)setting("SANDBOX_STACK_KB", 0));
   exit(0);
 }
 
@@ -1152,7 +1169,7 @@ static int signals(int threads, int milliseconds, int foreign, const char *path)
   racing = 1;
   for (i = 0; i < threads; i++) {
     racers[i] = (Racer){data, size, decode_ns, 0, 0, 0, 0};
-    if (pthread_create(&ids[i], NULL, race, &racers[i]))
+    if (!start_thread(&ids[i], race, &racers[i]))
       return 1;
   }
   end = sandbox_now_ns() + (uint64_t)milliseconds * 1000000u;
@@ -1214,6 +1231,31 @@ static int replaced(const char *path)
          DEADLINE_SIGNAL, foreign.status, fallback.status, fallback.message, restored.status);
   free(data);
   return foreign.status != SANDBOX_SIGNAL_HANDLER || fallback.status != SANDBOX_SIGNAL_HANDLER || restored.status != 0;
+}
+
+static pthread_t reading_thread;
+
+static int read_bytes(void *context, uint64_t offset, uint8_t *bytes, uint32_t size)
+{
+  reading_thread = pthread_self();
+  memcpy(bytes, (const uint8_t *)context + offset, size);
+  return 0;
+}
+
+static int thread_of_calls(const char *expected, const char *path)
+{
+  size_t size;
+  unsigned char *data = read_file(path, &size);
+  sandbox *session = NULL;
+  sandbox_header header;
+  const int status = sandbox_open_reader(read_bytes, data, size, call_limits(sandbox_now_ns()), &session, &header);
+  const int here = status == 0 && pthread_equal(reading_thread, pthread_self());
+
+  printf("calls of a thread with a stack of %llu KiB run on %s\tstatus %d\n", (unsigned long long)setting("SANDBOX_STACK_KB", 0),
+         here ? "the calling thread" : "a worker", status);
+  sandbox_close(session);
+  free(data);
+  return status != 0 || here != !strcmp(expected, "caller");
 }
 #endif
 #endif
@@ -1302,10 +1344,12 @@ static int run(int argc, char **argv)
     return concurrent(atoi(argv[2]), argv[3]);
   if (argc == 2 && !strcmp(argv[1], "grow"))
     return grow();
-  if (argc == 4 && !strcmp(argv[1], "exit") && (!strcmp(argv[2], "idle") || !strcmp(argv[2], "running")))
+  if (argc == 4 && !strcmp(argv[1], "exit") && (!strcmp(argv[2], "returned") || !strcmp(argv[2], "running")))
     return exit_with(argv[2], argv[3]);
   if (argc == 3 && !strcmp(argv[1], "replaced"))
     return replaced(argv[2]);
+  if (argc == 4 && !strcmp(argv[1], "thread") && (!strcmp(argv[2], "caller") || !strcmp(argv[2], "worker")))
+    return thread_of_calls(argv[2], argv[3]);
   if (argc == 6 && !strcmp(argv[1], "signals"))
     return signals(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), argv[5]);
 #endif
@@ -1315,7 +1359,8 @@ static int run(int argc, char **argv)
                   "prepare-check DIR MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | confined GIB SESSIONS FILE | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | exit idle|running FILE | replaced FILE | "
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | exit returned|running FILE | "
+                  "replaced FILE | thread caller|worker FILE | "
                   "signals THREADS MILLISECONDS FOREIGN FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;
@@ -1340,12 +1385,10 @@ int main(int argc, char **argv)
   Command command = {argc, argv, 2};
 #ifndef _WIN32
   const uint64_t stack_kb = setting("SANDBOX_STACK_KB", 0);
-  pthread_attr_t attributes;
   pthread_t thread;
 
   if (stack_kb) {
-    if (pthread_attr_init(&attributes) || pthread_attr_setstacksize(&attributes, (size_t)stack_kb << 10) ||
-        pthread_create(&thread, &attributes, run_command, &command) || pthread_join(thread, NULL)) {
+    if (!start_thread(&thread, run_command, &command) || pthread_join(thread, NULL)) {
       fprintf(stderr, "%s: no thread with a stack of %llu KiB\n", argv[0], (unsigned long long)stack_kb);
       return 1;
     }

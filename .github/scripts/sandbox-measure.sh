@@ -131,7 +131,7 @@ import os
 import re
 import sys
 
-WORKER_STACK, HOST_STACK, DEPTH = 8 << 20, 1 << 20, 128
+WORKER_STACK, CALLER_STACK, HOST_STACK, MARGIN, DEPTH = 8 << 20, 4 << 20, 1 << 20, 1 << 20, 128
 title, base = sys.argv[1:]
 frames = []
 if os.path.exists(base + ".su"):
@@ -149,8 +149,9 @@ largest = max(frames) if frames else (256, "static", "none above 256 bytes")
 unbounded = [f for f in frames if f[1] == "dynamic"]
 bound = (DEPTH + 1) * largest[0] + HOST_STACK
 print(f"- native stack of the module, {title}, by {source}: largest frame {largest[0]} bytes ({largest[2]}, {largest[1]}) of {len(frames)} functions; "
-      f"{DEPTH + 1} such frames and 1 MiB for the host take {bound / 1048576:.2f} MiB of the worker's {WORKER_STACK >> 20} MiB; {len(unbounded)} unbounded frames")
-sys.exit(1 if unbounded or bound > WORKER_STACK else 0)
+      f"{DEPTH + 1} such frames and 1 MiB for the host take {bound / 1048576:.2f} MiB, with a margin of 1 MiB within the {CALLER_STACK >> 20} MiB "
+      f"that a call needs left on the calling thread's stack, else it runs on a worker with {WORKER_STACK >> 20} MiB; {len(unbounded)} unbounded frames")
+sys.exit(1 if unbounded or bound + MARGIN > CALLER_STACK else 0)
 PY
   local status=$?
   rm -f "$out/sandbox-$name-module.su" "$out/sandbox-$name-module.frames"
@@ -203,32 +204,37 @@ check_jpeg_c_paths() {
 }
 
 stops() {
-  local sandbox=$out/sandbox-$1.exe file failure
-  expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin 20
-  for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
-    "$FIXTURES"/workloads/tall-1024x4096.bmp "$FIXTURES"/workloads/tall-1024x4096-lzw.tiff; do
-    expect env SANDBOX_DEADLINE_MS=1 "$sandbox" stop 20 "$file"
+  local sandbox=$out/sandbox-$1.exe photo=$FIXTURES/workloads/photo-1280x720.jpg file failure calls foreign stack
+  for stack in $([ "${RUNNER_OS:-}" = Windows ] && echo 256 || echo 256 16384); do
+    export SANDBOX_STACK_KB=$stack
+    expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin 20
+    for file in "$FIXTURES"/workloads/tall-1024x4096.jpg "$FIXTURES"/workloads/tall-1024x4096-rgba.png "$FIXTURES"/workloads/tall-lossless.webp \
+      "$FIXTURES"/workloads/tall-1024x4096.bmp "$FIXTURES"/workloads/tall-1024x4096-lzw.tiff; do
+      expect env SANDBOX_DEADLINE_MS=1 "$sandbox" stop 20 "$file"
+    done
+    expect env SANDBOX_DEADLINE_MS=100 "$sandbox" tree 30 "deadline exceeded"
+    expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
+    expect "$sandbox" limit
+    if [ "$(uname)" = Darwin ]; then
+      expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin-queue
+    fi
+    if [ "${RUNNER_OS:-}" != Windows ]; then
+      expect "$sandbox" thread $([ $stack = 256 ] && echo worker || echo caller) "$photo"
+      for calls in returned running; do
+        expect "$sandbox" exit $calls "$photo"
+      done
+      expect "$sandbox" replaced "$photo"
+      for foreign in 0 1; do
+        expect "$sandbox" signals 8 3000 $foreign "$photo"
+      done
+    fi
+    if [ "$(uname)" = Linux ]; then
+      for failure in limit growth; do
+        expect "$sandbox" memory $failure "$FIXTURES/workloads/photo-2560x1440.jpg"
+      done
+    fi
   done
-  expect env SANDBOX_DEADLINE_MS=100 "$sandbox" tree 30 "deadline exceeded"
-  expect env SANDBOX_DEADLINE_MS=10000 "$sandbox" tree 200 "sandbox trap 10"
-  expect "$sandbox" limit
-  if [ "$(uname)" = Darwin ]; then
-    expect env SANDBOX_DEADLINE_MS=20 "$sandbox" spin-queue
-  fi
-  if [ "${RUNNER_OS:-}" != Windows ]; then
-    for workers in idle running; do
-      expect "$sandbox" exit $workers "$FIXTURES/workloads/photo-1280x720.jpg"
-    done
-    expect "$sandbox" replaced "$FIXTURES/workloads/photo-1280x720.jpg"
-    for foreign in 0 1; do
-      expect "$sandbox" signals 8 3000 $foreign "$FIXTURES/workloads/photo-1280x720.jpg"
-    done
-  fi
-  if [ "$(uname)" = Linux ]; then
-    for failure in limit growth; do
-      expect "$sandbox" memory $failure "$FIXTURES/workloads/photo-2560x1440.jpg"
-    done
-  fi
+  export SANDBOX_STACK_KB=256
 }
 
 stacks() {
