@@ -1,0 +1,44 @@
+name: host-2204
+
+on:
+  push:
+    branches:
+      - ep/sandbox-host-2204
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ubuntu-2204:
+    name: sandbox checks and measurements with gcc and clang of Ubuntu 22.04 on x86-64, the compilers of the core's Docker image
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48976865246
+          github-token: ${{ github.token }}
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Show the CPU
+        run: lscpu
+
+      - name: Check and measure the sandbox against the native decoders
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+          MEASURE: "true"
+        run: bash .github/scripts/sandbox-measure.sh "Linux x86-64, Ubuntu 22.04" "gcc|gcc -O2" "clang|clang -O2"
