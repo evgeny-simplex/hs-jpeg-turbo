@@ -219,6 +219,7 @@ stops() {
     for workers in idle running; do
       expect "$sandbox" exit $workers "$FIXTURES/workloads/photo-1280x720.jpg"
     done
+    expect "$sandbox" replaced "$FIXTURES/workloads/photo-1280x720.jpg"
     for foreign in 0 1; do
       expect "$sandbox" signals 8 3000 $foreign "$FIXTURES/workloads/photo-1280x720.jpg"
     done

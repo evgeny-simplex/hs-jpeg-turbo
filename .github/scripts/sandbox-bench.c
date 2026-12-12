@@ -1186,6 +1186,35 @@ static int signals(int threads, int milliseconds, int foreign, const char *path)
   free(racers);
   return failed;
 }
+
+static int replaced(const char *path)
+{
+  size_t size;
+  unsigned char *data = read_file(path, &size);
+  struct sigaction ours, other;
+  Result first, foreign, fallback, restored;
+
+  decode(data, size, &display_size, &first);
+  release(&first);
+  memset(&other, 0, sizeof(other));
+  other.sa_handler = foreign_signal;
+  sigemptyset(&other.sa_mask);
+  if (first.status != 0 || sigaction(DEADLINE_SIGNAL, &other, &ours) != 0)
+    return 1;
+  decode(data, size, &display_size, &foreign);
+  release(&foreign);
+  other.sa_handler = SIG_DFL;
+  sigaction(DEADLINE_SIGNAL, &other, NULL);
+  decode(data, size, &display_size, &fallback);
+  release(&fallback);
+  sigaction(DEADLINE_SIGNAL, &ours, NULL);
+  decode(data, size, &display_size, &restored);
+  release(&restored);
+  printf("signal %d replaced after the first call\tstatus %d with a handler of the process, %d with the default action: %s\tstatus %d with the host's handler restored\n",
+         DEADLINE_SIGNAL, foreign.status, fallback.status, fallback.message, restored.status);
+  free(data);
+  return foreign.status != SANDBOX_SIGNAL_HANDLER || fallback.status != SANDBOX_SIGNAL_HANDLER || restored.status != 0;
+}
 #endif
 #endif
 
@@ -1275,6 +1304,8 @@ static int run(int argc, char **argv)
     return grow();
   if (argc == 4 && !strcmp(argv[1], "exit") && (!strcmp(argv[2], "idle") || !strcmp(argv[2], "running")))
     return exit_with(argv[2], argv[3]);
+  if (argc == 3 && !strcmp(argv[1], "replaced"))
+    return replaced(argv[2]);
   if (argc == 6 && !strcmp(argv[1], "signals"))
     return signals(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), argv[5]);
 #endif
@@ -1284,7 +1315,7 @@ static int run(int argc, char **argv)
                   "prepare-check DIR MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
                   "frames-count|frames-count-changed SIZE FILE... | spin REPEAT | spin-queue | confined GIB SESSIONS FILE | stack|frames-stack SIZE FILE... | "
                   "prepare-stack MAXSIDE OPTIONS REQUEST MAXBYTES FILE... | "
-                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | exit idle|running FILE | "
+                  "stop REPEAT FILE | tree DEPTH MESSAGE | limit | memory limit|growth FILE | concurrent THREADS FILE | grow | exit idle|running FILE | replaced FILE | "
                   "signals THREADS MILLISECONDS FOREIGN FILE; SIZE is MAXSIDE or WIDTHxHEIGHT\n",
           argv[0]);
   return 2;

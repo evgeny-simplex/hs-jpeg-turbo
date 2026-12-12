@@ -441,6 +441,9 @@ static int failure(sandbox *session, int status)
   case SANDBOX_INPUT:
     set_message(session, "input read error");
     break;
+  case SANDBOX_SIGNAL_HANDLER:
+    set_message(session, "deadline signal handler replaced");
+    break;
   case SANDBOX_TRAP:
     snprintf(session->message, SANDBOX_MESSAGE_SIZE, "sandbox trap %u", session->trap);
     break;
@@ -549,6 +552,11 @@ static LONG CALLBACK deadline_exception(PEXCEPTION_POINTERS exception)
   if ((session = w->session) && session->in_module)
     stop(&session->env, SANDBOX_DEADLINE);
   return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static int deadline_handled(void)
+{
+  return 1;
 }
 
 static void watch_deadlines(void);
@@ -797,6 +805,13 @@ static void deadline_signal(int signal, siginfo_t *info, void *context)
     chain(&previous_deadline, signal, info, context);
   else if ((session = w->session) && session->expired && session->in_module)
     stop(&session->env, SANDBOX_DEADLINE);
+}
+
+static int deadline_handled(void)
+{
+  struct sigaction installed;
+
+  return sigaction(DEADLINE_SIGNAL, NULL, &installed) == 0 && (installed.sa_flags & SA_SIGINFO) && installed.sa_sigaction == deadline_signal;
 }
 
 static void watch_deadlines(void);
@@ -1094,7 +1109,9 @@ static int arm(sandbox *session, worker *w)
   session->expired = 0;
   session->worker = w;
   if (!run_watchdog())
-    return 0;
+    return SANDBOX_OUT_OF_MEMORY;
+  if (!deadline_handled())
+    return SANDBOX_SIGNAL_HANDLER;
   session->interrupt_ns = session->env.deadline_ns;
   lock_watchdog();
   session->next_armed = watchdog.armed;
@@ -1102,7 +1119,7 @@ static int arm(sandbox *session, worker *w)
   if (session->interrupt_ns < watchdog.wake_ns)
     wake_watchdog();
   unlock_watchdog();
-  return 1;
+  return 0;
 }
 
 static void disarm(sandbox *session)
@@ -1125,8 +1142,8 @@ static int execute(worker *w)
   if (session->message_address != 0 && in_memory(session, session->message_address, 1))
     session->env.memory.data[session->message_address] = 0;
   unblock_signals();
-  if (!arm(session, w))
-    return failure(session, SANDBOX_OUT_OF_MEMORY);
+  if ((status = arm(session, w)) != 0)
+    return failure(session, status);
   if (SET_JUMP(session->jump) == 0) {
     enter_module(session);
     w->call(session, w->argument);
