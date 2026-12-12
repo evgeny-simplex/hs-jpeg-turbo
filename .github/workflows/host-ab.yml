@@ -1,0 +1,66 @@
+name: host-ab
+
+on:
+  push:
+    branches:
+      - ep/sandbox-host-ab
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ab:
+    name: calls on the calling thread and one call to open a session on ${{ matrix.os }}, A/B against the host of ac7ea1d
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sandbox-fixtures
+          path: ${{ runner.temp }}/sandbox-fixtures
+          run-id: 48976865246
+          github-token: ${{ github.token }}
+
+      - name: Build the bench with the host of ac7ea1d and with this host, the same module, and time them alternately, five rounds, on a thread of 256 KiB and on the main thread
+        env:
+          FIXTURES: ${{ runner.temp }}/sandbox-fixtures
+        run: |
+          package=JuicyPixels-sandbox
+          out=dist-newstyle/host-ab
+          mkdir -p $out/before $out/times
+          git fetch --quiet --depth 1 origin ac7ea1db11c81a28b37ea53c39667278c053f1b9
+          git show FETCH_HEAD:$package/cbits/host.c > $out/before/host.c
+          git show FETCH_HEAD:$package/cbits/sandbox.h > $out/before/sandbox.h
+          git show FETCH_HEAD:.github/scripts/sandbox-bench.c > $out/before/sandbox-bench.c
+          common="-O2 -DSANDBOX -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -I $package/cbits/wasm2c"
+          cc $common -I $package/cbits -c $package/cbits/module.c -o $out/module.o
+          cc $common -I $out/before -I $package/cbits $out/before/host.c $out/before/sandbox-bench.c $package/cbits/aeabi.c $package/cbits/clock.c \
+            $package/cbits/wasm2c/wasm-rt-mem-impl.c $out/module.o -lpthread -lm -o $out/before.exe
+          cc $common -I $package/cbits $package/cbits/host.c .github/scripts/sandbox-bench.c $package/cbits/aeabi.c $package/cbits/clock.c \
+            $package/cbits/wasm2c/wasm-rt-mem-impl.c $out/module.o -lpthread -lm -o $out/after.exe
+          small=$(ls jpeg-turbo/cbits/mozjpeg/testimages/testorig.jpg jpeg-turbo/cbits/mozjpeg/testimages/testimgint.jpg JuicyPixels-spng/cbits/libspng/tests/images/basn*.png)
+          export SANDBOX_DEADLINE_MS=600000 SANDBOX_MEMORY_MB=512
+          for round in 1 2 3 4 5; do
+            for build in before after; do
+              [ $((round % 2)) = 0 ] && build=$([ $build = before ] && echo after || echo before)
+              for thread in worker main; do
+                stack=$([ $thread = worker ] && echo 256 || echo 0)
+                SANDBOX_STACK_KB=$stack $out/$build.exe time 21 16384 $small > $out/times/$round-$build-decode-small-$thread.tsv
+                SANDBOX_STACK_KB=$stack $out/$build.exe prepare-time 21 4320 0 0 261120 $small > $out/times/$round-$build-prepare-small-$thread.tsv
+                SANDBOX_STACK_KB=$stack $out/$build.exe prepare-time 3 4320 0 0 261120 "$FIXTURES"/prepare/* > $out/times/$round-$build-prepare-large-$thread.tsv
+              done
+            done
+          done
+          python3 -I .github/scripts/host-ab.py $out/times | tee -a "$GITHUB_STEP_SUMMARY"
