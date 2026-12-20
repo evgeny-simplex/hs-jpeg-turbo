@@ -1,6 +1,6 @@
 [submodule "jpeg-turbo/cbits/mozjpeg"]
 	path = jpeg-turbo/cbits/mozjpeg
-	url = https://github.com/mozilla/mozjpeg
+	url = https://github.com/simplex-chat/mozjpeg
 [submodule "JuicyPixels-spng/cbits/libspng"]
 	path = JuicyPixels-spng/cbits/libspng
 	url = https://github.com/randy408/libspng
