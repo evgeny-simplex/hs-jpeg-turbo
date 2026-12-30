@@ -67,6 +67,9 @@ library
   include-dirs:
       cbits
       cbits/mozjpeg
+  install-includes:
+      jpeg_turbo_encode.h
+      turbojpeg.h
   c-sources:
       cbits/encode.c
       cbits/mozjpeg/jaricom.c

@@ -5,6 +5,9 @@
 #include "jpeglib.h"
 #include "jerror.h"
 #include "turbojpeg.h"
+#include "jpeg_turbo_encode.h"
+
+_Static_assert(JPEG_TURBO_ENCODE_ERROR_LENGTH == JMSG_LENGTH_MAX, "error buffer length");
 
 struct encode_error {
   struct jpeg_error_mgr pub;

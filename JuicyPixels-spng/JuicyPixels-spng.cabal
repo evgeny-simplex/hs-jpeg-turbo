@@ -50,6 +50,8 @@ library
       cbits
       cbits/libspng/spng
       cbits/miniz
+  install-includes:
+      spng.h
   c-sources:
       cbits/libspng/spng/spng.c
       cbits/miniz/miniz.c
